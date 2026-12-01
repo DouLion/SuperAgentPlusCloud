@@ -161,6 +161,11 @@ export const api = {
   // 待决问题
   listQuestions: (query) => request('GET', `/questions${queryString(query)}`),
   createQuestion: (input) => request('POST', '/questions', input),
+  getQuestion: (id) => request('GET', `/questions/${encodeURIComponent(id)}`),
+  addQuestionComment: (id, input) =>
+    request('POST', `/questions/${encodeURIComponent(id)}/comments`, input),
+  listQuestionComments: (id) =>
+    request('GET', `/questions/${encodeURIComponent(id)}/comments`),
   answerQuestion: (id, input) =>
     request('POST', `/questions/${encodeURIComponent(id)}/answer`, input),
   dropQuestion: (id, input) =>
@@ -191,6 +196,20 @@ export const api = {
   getAiHealth: () => request('GET', '/ai/health'),
   adviseRequirement: (id) => request('POST', `/requirements/${encodeURIComponent(id)}/advice`, {}),
   planRequirement: (id) => request('POST', `/requirements/${encodeURIComponent(id)}/plan`, {}),
+
+  // 判断点（方向性需求逐条裁决）
+  listJudgments: (id) => request('GET', `/requirements/${encodeURIComponent(id)}/judgments`),
+  addJudgments: (id, input) =>
+    request('POST', `/requirements/${encodeURIComponent(id)}/judgments`, input),
+  judgePoint: (judgmentId, input) =>
+    request('POST', `/judgment-points/${encodeURIComponent(judgmentId)}/judge`, input),
+  deleteJudgment: (judgmentId) =>
+    request('DELETE', `/judgment-points/${encodeURIComponent(judgmentId)}`),
+  judgmentDrafts: (id) =>
+    request('POST', `/requirements/${encodeURIComponent(id)}/judgment-drafts`, {}),
+  adoptJudgments: (suggestionId, input = {}) =>
+    request('POST', `/ai/suggestions/${encodeURIComponent(suggestionId)}/adopt-judgments`, input),
+  taskCoverage: (id) => request('GET', `/requirements/${encodeURIComponent(id)}/task-coverage`),
   adviseTrunkChange: (id) =>
     request('POST', `/trunk-changes/${encodeURIComponent(id)}/advice`, {}),
   listAiSuggestions: (query) => request('GET', `/ai/suggestions${queryString(query)}`),

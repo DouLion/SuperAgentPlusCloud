@@ -2,19 +2,20 @@
 // 设计见 docs/03 §3、docs/04 §6.1。
 
 import {
+  addQuestionComment,
   answerQuestion,
   createQuestion,
   dropQuestion,
-  getQuestion,
+  getQuestionDetail,
   listQuestions,
 } from '../../db/questions.mjs';
 
 function requireQuestion(db, id) {
-  const question = getQuestion(db, id);
-  if (!question) {
+  const detail = getQuestionDetail(db, id);
+  if (!detail) {
     return { status: 404, body: { ok: false, code: 'QUESTION_NOT_FOUND', error: `待决问题不存在：${id}` } };
   }
-  return question;
+  return detail;
 }
 
 export const ROUTES = [
@@ -35,6 +36,20 @@ export const ROUTES = [
     method: 'GET',
     pattern: '/questions/:id',
     handler: ({ db, params }) => requireQuestion(db, params.id),
+  },
+  {
+    method: 'GET',
+    pattern: '/questions/:id/comments',
+    handler: ({ db, params }) => {
+      const detail = requireQuestion(db, params.id);
+      if (detail?.status === 404) return detail;
+      return detail.comments;
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/questions/:id/comments',
+    handler: ({ db, params, body }) => ({ status: 201, body: addQuestionComment(db, params.id, body) }),
   },
   {
     method: 'POST',

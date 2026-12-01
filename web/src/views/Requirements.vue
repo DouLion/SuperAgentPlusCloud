@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../api.js';
-import { formatTime, OPTIONS } from '../status.js';
+import { formatTime, OPTIONS, REQUIREMENT_KIND_TEXT, REQUIREMENT_KIND_TAG, QUESTION_SCENE_TEXT } from '../status.js';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import IdText from '../components/IdText.vue';
@@ -21,13 +21,51 @@ const activeTab = ref('needs_info');
 
 const questionDialog = ref(false);
 const questionSubmitting = ref(false);
-const questionForm = reactive({ text: '', asked_by: '' });
+const questionForm = reactive({ text: '', asked_by: '', raised_in: 'meeting', participants: '' });
+
+const questionDetail = ref(null);
+const questionDetailVisible = ref(false);
+const commentForm = reactive({ author: '', text: '' });
+const commentSubmitting = ref(false);
+
+async function openQuestionDetail(row) {
+  try {
+    questionDetail.value = await api.getQuestion(row.question_id);
+    commentForm.author = questionDetail.value.participants?.[0] || '';
+    commentForm.text = '';
+    questionDetailVisible.value = true;
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加载讨论失败'));
+  }
+}
+
+async function submitComment() {
+  if (!commentForm.author.trim() || !commentForm.text.trim()) {
+    ElMessage.warning('请填写发言人与意见');
+    return;
+  }
+  commentSubmitting.value = true;
+  try {
+    await api.addQuestionComment(questionDetail.value.question_id, {
+      author: commentForm.author.trim(),
+      text: commentForm.text.trim(),
+    });
+    commentForm.text = '';
+    questionDetail.value = await api.getQuestion(questionDetail.value.question_id);
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '追加意见失败'));
+  } finally {
+    commentSubmitting.value = false;
+  }
+}
 const openQuestions = computed(() => questions.value.filter((row) => row.status === 'open'));
 
 const dialogVisible = ref(false);
 const submitting = ref(false);
 const form = reactive({
   raw_text: '',
+  kind: 'other',
   claimed_level: '',
   claimed_reason: '',
   source_ref: '',
@@ -85,7 +123,7 @@ async function load() {
 }
 
 function openQuestionDialog() {
-  Object.assign(questionForm, { text: '', asked_by: '' });
+  Object.assign(questionForm, { text: '', asked_by: '', raised_in: 'meeting', participants: '' });
   questionDialog.value = true;
 }
 
@@ -96,10 +134,16 @@ async function submitQuestion() {
   }
   questionSubmitting.value = true;
   try {
+    const participants = questionForm.participants
+      .split(/[，,、\s]+/)
+      .map((one) => one.trim())
+      .filter(Boolean);
     await api.createQuestion({
       project_id: projectId,
       text: questionForm.text.trim(),
       asked_by: questionForm.asked_by || undefined,
+      raised_in: questionForm.raised_in || undefined,
+      participants: participants.length ? participants : undefined,
     });
     questionDialog.value = false;
     ElMessage.success('待决问题已登记');
@@ -143,6 +187,7 @@ async function dropQuestionRow(row) {
 
 function openCreate() {  Object.assign(form, {
     raw_text: '',
+    kind: 'other',
     claimed_level: '',
     claimed_reason: '',
     source_ref: '',
@@ -157,6 +202,7 @@ async function submitCreate() {
     const created = await api.createRequirement({
       project_id: projectId,
       raw_text: form.raw_text,
+      kind: form.kind || undefined,
       claimed_level: form.claimed_level || undefined,
       claimed_reason: form.claimed_reason || undefined,
       source_ref: form.source_ref || undefined,
@@ -229,6 +275,9 @@ onMounted(load);
           </div>
 
           <div class="requirement-meta">
+            <el-tag size="small" effect="plain" :type="REQUIREMENT_KIND_TAG[row.kind] || 'info'">
+              {{ REQUIREMENT_KIND_TEXT[row.kind] || row.kind }}
+            </el-tag>
             <el-tag size="small" effect="plain" :type="row.claimed_level && row.final_level && row.claimed_level !== row.final_level ? 'warning' : 'info'">
               自报 {{ row.claimed_level || '—' }}
             </el-tag>
@@ -262,11 +311,18 @@ onMounted(load);
       <EmptyState v-if="openQuestions.length === 0" description="无" :height="'80px'" />
       <el-table v-else :data="openQuestions" size="small">
         <el-table-column prop="text" label="问题" min-width="240" show-overflow-tooltip />
-        <el-table-column label="提出" width="120">
+        <el-table-column label="场景" width="100">
+          <template #default="{ row }">{{ QUESTION_SCENE_TEXT[row.raised_in] || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="提出" width="110">
           <template #default="{ row }">{{ row.asked_by || '—' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="200">
+        <el-table-column label="参与" width="160" show-overflow-tooltip>
+          <template #default="{ row }">{{ (row.participants || []).join('、') || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="240">
           <template #default="{ row }">
+            <el-button size="small" text type="primary" @click="openQuestionDetail(row)">讨论</el-button>
             <el-button size="small" text type="primary" @click="answerQuestionRow(row)">填写结论</el-button>
             <el-button size="small" text @click="dropQuestionRow(row)">作废</el-button>
           </template>
@@ -274,13 +330,26 @@ onMounted(load);
       </el-table>
     </div>
 
-    <el-dialog v-model="questionDialog" title="登记待决问题" width="480px">
+    <el-dialog v-model="questionDialog" title="登记待决问题" width="520px">
       <el-form label-width="96px">
         <el-form-item label="问题">
           <el-input v-model="questionForm.text" type="textarea" :rows="3" placeholder="还不确定的事，先记下来" />
         </el-form-item>
+        <el-form-item label="场景">
+          <el-select v-model="questionForm.raised_in" style="width: 100%">
+            <el-option
+              v-for="value in OPTIONS.questionScenes"
+              :key="value"
+              :label="QUESTION_SCENE_TEXT[value] || value"
+              :value="value"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item label="提出人">
           <el-input v-model="questionForm.asked_by" />
+        </el-form-item>
+        <el-form-item label="参与人">
+          <el-input v-model="questionForm.participants" placeholder="用逗号或空格分隔" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -289,10 +358,55 @@ onMounted(load);
       </template>
     </el-dialog>
 
+    <el-drawer v-model="questionDetailVisible" size="480px" :title="questionDetail?.text || '问题讨论'">
+      <div v-if="questionDetail">
+        <div class="requirement-meta">
+          <el-tag size="small" effect="plain">{{ QUESTION_SCENE_TEXT[questionDetail.raised_in] || '其他' }}</el-tag>
+          <el-tag size="small" effect="plain" type="info">{{ questionDetail.status }}</el-tag>
+          <span class="muted">{{ questionDetail.asked_by || '—' }} · {{ formatTime(questionDetail.created_at) }}</span>
+        </div>
+
+        <div style="margin: 12px 0 6px">
+          <span class="muted">参与：{{ (questionDetail.participants || []).join('、') || '—' }}</span>
+        </div>
+
+        <div v-if="questionDetail.answer" class="panel" style="padding: 10px; margin-bottom: 12px">
+          <div class="muted">结论</div>
+          <div>{{ questionDetail.answer }}</div>
+        </div>
+
+        <div class="panel__head" style="margin-top: 12px">
+          <span class="panel__title">讨论</span>
+          <span class="panel__count">{{ questionDetail.comment_count || 0 }}</span>
+        </div>
+        <EmptyState v-if="!(questionDetail.comments || []).length" description="无" :height="'80px'" />
+        <div v-for="comment in questionDetail.comments" :key="comment.comment_id" class="queue-item">
+          <div class="queue-item__title">{{ comment.text }}</div>
+          <div class="queue-item__meta muted">{{ comment.author }} · {{ formatTime(comment.created_at) }}</div>
+        </div>
+
+        <div style="margin-top: 16px; display: flex; flex-direction: column; gap: 8px">
+          <el-input v-model="commentForm.author" placeholder="发言人" />
+          <el-input v-model="commentForm.text" type="textarea" :rows="2" placeholder="意见" />
+          <el-button type="primary" :loading="commentSubmitting" @click="submitComment">追加意见</el-button>
+        </div>
+      </div>
+    </el-drawer>
+
     <el-dialog v-model="dialogVisible" title="提交需求" width="560px">
       <el-form :model="form" :rules="rules" label-width="96px">
         <el-form-item label="需求原文" prop="raw_text">
           <el-input v-model="form.raw_text" type="textarea" :rows="4" placeholder="需求原话" />
+        </el-form-item>
+        <el-form-item label="需求类型">
+          <el-select v-model="form.kind" style="width: 100%">
+            <el-option
+              v-for="value in OPTIONS.requirementKinds"
+              :key="value"
+              :label="REQUIREMENT_KIND_TEXT[value] || value"
+              :value="value"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="自报等级">
           <el-select v-model="form.claimed_level" clearable placeholder="等级">

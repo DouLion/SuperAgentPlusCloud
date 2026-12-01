@@ -7,8 +7,10 @@ import { printError } from '../format.mjs';
 
 export const meta = {
   name: 'submit',
-  usage: 'sap submit --project <id> --text <原文> [--level L0..L4] [--reason ...] [--source ...] [--author <名字>]',
+  usage: 'sap submit --project <id> --text <原文> [--kind bug|optimization|feature|direction|constraint] [--level L0..L4] [--reason ...] [--source ...] [--author <名字>]',
 };
+
+const KINDS = ['bug', 'optimization', 'feature', 'direction', 'constraint', 'other'];
 
 /**
  * @param {string[]} argv
@@ -37,10 +39,17 @@ export async function run(argv, io = {}) {
     return 1;
   }
 
+  const kind = optionalFlag(flags, 'kind');
+  if (kind !== undefined && !KINDS.includes(kind)) {
+    err(`--kind 只能是 ${KINDS.join(' / ')}，当前为：${kind}`);
+    return 1;
+  }
+
   try {
     const requirement = await api.createRequirement({
       project_id: projectId,
       raw_text: text,
+      kind,
       claimed_level: level,
       claimed_reason: optionalFlag(flags, 'reason'),
       source_ref: optionalFlag(flags, 'source'),
@@ -48,7 +57,7 @@ export async function run(argv, io = {}) {
     });
 
     out(`需求已提交：${requirement.requirement_id}`);
-    out(`项目：${requirement.project_id}　状态：${requirement.status}`);
+    out(`项目：${requirement.project_id}　状态：${requirement.status}　类型：${requirement.kind}`);
     if (requirement.claimed_level) out(`自报等级：${requirement.claimed_level}`);
     return 0;
   } catch (error) {

@@ -3,8 +3,11 @@
 
 import {
   ASSESSMENT_LEVELS,
+  CONFIDENCE_LEVELS,
   IMPACT_TARGET_TYPES,
   PROPOSED_ACTIONS,
+  REQUIREMENT_KINDS,
+  TASK_CONCERNS,
 } from '../db/enums.mjs';
 import { codedError, notFound } from '../db/json.mjs';
 import { getRequirement } from '../db/requirements.mjs';
@@ -50,12 +53,13 @@ function stringArray(value) {
   return value.filter((item) => typeof item === 'string' && item.trim() !== '').map((item) => item.trim());
 }
 
-/** 校验并规范化评估建议。 */
+/** 校验并规范化评估建议：固定格式，缺字段直接拒绝，不做猜测补全。 */
 function normalizeAssessment(data, activeItemIds) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     throw badResponse('评估建议响应必须是 JSON 对象');
   }
 
+  const missing = [];
   const assessedLevel = data.assessed_level ?? data.assessedLevel;
   if (!ASSESSMENT_LEVELS.includes(assessedLevel)) {
     throw badResponse('评估建议缺少合法的 assessed_level（L0..L4 或 undecided）');
@@ -69,6 +73,57 @@ function normalizeAssessment(data, activeItemIds) {
     throw badResponse(`评估建议的 proposed_action 非法：${proposedAction}`);
   }
 
+  // 固定格式字段：缺一即 AI_BAD_RESPONSE，并指出缺什么。
+  const kindConfirmed = data.kind_confirmed ?? data.kindConfirmed;
+  if (!REQUIREMENT_KINDS.includes(kindConfirmed)) missing.push('kind_confirmed');
+
+  const optionsRaw = data.options;
+  if (!Array.isArray(optionsRaw) || optionsRaw.length === 0) missing.push('options');
+  const risksRaw = data.risks;
+  if (risksRaw !== undefined && !Array.isArray(risksRaw)) missing.push('risks');
+  const confidence = data.confidence;
+  if (!CONFIDENCE_LEVELS.includes(confidence)) missing.push('confidence');
+
+  if (missing.length > 0) {
+    throw badResponse(`评估建议缺少或非法字段：${missing.join('、')}`);
+  }
+
+  const options = optionsRaw.map((item, index) => {
+    if (!item || typeof item !== 'object') {
+      throw badResponse(`评估建议第 ${index + 1} 个方案必须是对象`);
+    }
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    const tradeoff = typeof item.tradeoff === 'string' ? item.tradeoff.trim() : '';
+    if (!name || !tradeoff) {
+      throw badResponse(`评估建议第 ${index + 1} 个方案缺少 name 或 tradeoff`);
+    }
+    return { name, tradeoff, recommended: item.recommended === true };
+  });
+  if (!options.some((option) => option.name === '不做')) {
+    throw badResponse('评估建议的方案必须包含 name 为「不做」的选项');
+  }
+
+  const impactModulesRaw = data.impact_modules ?? data.impactModules;
+  const impactModules = Array.isArray(impactModulesRaw)
+    ? impactModulesRaw
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({
+        type: ['module', 'contract', 'trunk'].includes(item.type) ? item.type : 'module',
+        ref: typeof item.ref === 'string' ? item.ref.trim() : '',
+        note: typeof item.note === 'string' ? item.note.trim() : '',
+      }))
+      .filter((item) => item.ref !== '')
+    : [];
+
+  const risks = (risksRaw ?? []).map((item, index) => {
+    const text = item && typeof item.text === 'string' ? item.text.trim() : '';
+    if (!text) throw badResponse(`评估建议第 ${index + 1} 个风险缺少 text`);
+    const level = ['low', 'medium', 'high'].includes(item.level) ? item.level : 'medium';
+    return { text, level };
+  });
+
+  const needsPeople = stringArray(data.needs_people ?? data.needsPeople);
+
   const relatedRaw = data.related_item_ids ?? data.relatedItemIds ?? [];
   if (!Array.isArray(relatedRaw)) {
     throw badResponse('评估建议的 related_item_ids 必须是数组');
@@ -80,9 +135,15 @@ function normalizeAssessment(data, activeItemIds) {
 
   const impactSummary = data.impact_summary ?? data.impactSummary;
   return {
+    kind_confirmed: kindConfirmed,
     assessed_level: assessedLevel,
     related_item_ids: relatedItemIds,
     impact_summary: typeof impactSummary === 'string' ? impactSummary.trim() : '',
+    impact_modules: impactModules,
+    options,
+    risks,
+    confidence,
+    needs_people: needsPeople,
     uncertainties: stringArray(data.uncertainties),
     proposed_action: proposedAction,
   };
@@ -129,12 +190,32 @@ function normalizeTaskPlan(data, activeItemIds) {
 
     const scope = item.scope;
     const nonScope = item.non_scope ?? item.nonScope;
+
+    const concernRaw = item.concern;
+    const concern = TASK_CONCERNS.includes(concernRaw) ? concernRaw : 'other';
+
+    const crossRaw = item.cross_module_impacts ?? item.crossModuleImpacts;
+    const crossModuleImpacts = Array.isArray(crossRaw)
+      ? crossRaw
+        .filter((one) => one && typeof one === 'object')
+        .map((one) => ({
+          module: String(one.module ?? '').trim(),
+          why: String(one.why ?? '').trim(),
+        }))
+        .filter((one) => one.module !== '')
+      : [];
+    if (crossModuleImpacts.length > 0 && !/跨模块|模块/.test(purpose)) {
+      throw badResponse(`${position}标注了跨模块影响，但 purpose 没有说明跨模块原因`);
+    }
+
     return {
       purpose: purpose.trim(),
       done_when: doneWhen.map((entry) => entry.trim()),
       scope: typeof scope === 'string' ? scope.trim() : '',
       non_scope: typeof nonScope === 'string' ? nonScope.trim() : '',
       serves_item_ids: servesItemIds,
+      concern,
+      cross_module_impacts: crossModuleImpacts,
       ...(isExploration ? { related_question: relatedQuestion.trim() } : {}),
     };
   });

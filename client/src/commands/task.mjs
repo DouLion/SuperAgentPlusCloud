@@ -9,6 +9,7 @@ export const meta = {
   name: 'task',
   usage: 'sap task add --project <prj_id> --purpose <目标> --done-when <条件> '
     + '[--check "条件=命令"] [--serves <item_id> ...] [--question <qst_id>] '
+    + '[--concern data_source|processing|presentation|acceptance|integration|other] '
     + '[--allow "路径glob" ...] [--scope ...] [--non-scope ...] [--by <名字>] ｜ '
     + 'sap task link-facts --task <task_id> --fact <fact_id> [--fact ...] [--by <名字>] ｜ '
     + 'sap task facts --task <task_id>',
@@ -51,6 +52,7 @@ export async function run(argv, io = {}) {
         serves_item_ids: collectFlagValues(rest, 'serves'),
         related_question_id: flags.question,
         allowed_paths: collectFlagValues(rest, 'allow'),
+        concern: flags.concern,
         scope: flags.scope,
         non_scope: flags['non-scope'],
         created_by: flags.by,

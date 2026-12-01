@@ -202,6 +202,12 @@ export const api = {
   listQuestions: (query, options) =>
     apiRequest('GET', `/questions${queryString(query)}`, undefined, options),
   createQuestion: (input, options) => apiRequest('POST', '/questions', input, options),
+  getQuestion: (questionId, options) =>
+    apiRequest('GET', `/questions/${encodeURIComponent(questionId)}`, undefined, options),
+  addQuestionComment: (questionId, input, options) =>
+    apiRequest('POST', `/questions/${encodeURIComponent(questionId)}/comments`, input, options),
+  listQuestionComments: (questionId, options) =>
+    apiRequest('GET', `/questions/${encodeURIComponent(questionId)}/comments`, undefined, options),
   answerQuestion: (questionId, input, options) =>
     apiRequest('POST', `/questions/${encodeURIComponent(questionId)}/answer`, input, options),
   dropQuestion: (questionId, input, options) =>
@@ -288,6 +294,52 @@ export const api = {
       'POST',
       `/requirements/${encodeURIComponent(requirementId)}/plan`,
       {},
+      options,
+    ),
+
+  // 判断点（方向性需求逐条裁决）
+  listJudgments: (requirementId, options) =>
+    apiRequest(
+      'GET',
+      `/requirements/${encodeURIComponent(requirementId)}/judgments`,
+      undefined,
+      options,
+    ),
+  addJudgments: (requirementId, input, options) =>
+    apiRequest(
+      'POST',
+      `/requirements/${encodeURIComponent(requirementId)}/judgments`,
+      input,
+      options,
+    ),
+  judgePoint: (judgmentId, input, options) =>
+    apiRequest(
+      'POST',
+      `/judgment-points/${encodeURIComponent(judgmentId)}/judge`,
+      input,
+      options,
+    ),
+  deleteJudgment: (judgmentId, options) =>
+    apiRequest('DELETE', `/judgment-points/${encodeURIComponent(judgmentId)}`, undefined, options),
+  judgmentDrafts: (requirementId, options) =>
+    apiRequest(
+      'POST',
+      `/requirements/${encodeURIComponent(requirementId)}/judgment-drafts`,
+      {},
+      options,
+    ),
+  adoptJudgments: (suggestionId, input = {}, options) =>
+    apiRequest(
+      'POST',
+      `/ai/suggestions/${encodeURIComponent(suggestionId)}/adopt-judgments`,
+      input,
+      options,
+    ),
+  taskCoverage: (requirementId, options) =>
+    apiRequest(
+      'GET',
+      `/requirements/${encodeURIComponent(requirementId)}/task-coverage`,
+      undefined,
       options,
     ),
   adviseTrunkChange: (changeId, options) =>

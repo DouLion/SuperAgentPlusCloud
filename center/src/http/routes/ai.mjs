@@ -14,6 +14,7 @@ import {
   adoptContractOrchestration,
   suggestContractOrchestration,
 } from '../../ai/contract-orchestration.mjs';
+import { adoptJudgments, suggestJudgments } from '../../ai/judgments.mjs';
 
 /** 构造 404 响应。 */
 function notFound(label, id) {
@@ -67,6 +68,22 @@ export const ROUTES = [
     handler: ({ params, body, db }) => ({
       status: 201,
       body: adoptContractOrchestration(db, params.id, body),
+    }),
+  },
+  {
+    method: 'POST',
+    pattern: '/requirements/:id/judgment-drafts',
+    handler: async ({ params, db }) => {
+      if (!getRequirement(db, params.id)) return notFound('需求', params.id);
+      return { status: 201, body: await suggestJudgments(db, params.id) };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/ai/suggestions/:id/adopt-judgments',
+    handler: ({ params, body, db }) => ({
+      status: 201,
+      body: adoptJudgments(db, params.id, body ?? {}),
     }),
   },
   {

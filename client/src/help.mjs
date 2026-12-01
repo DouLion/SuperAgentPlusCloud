@@ -37,6 +37,7 @@ export const IMPLEMENTED_COMMANDS = [
   'observe',
   'material',
   'question',
+  'judgment',
   'notify',
   'admin',
   'fact',
@@ -48,8 +49,8 @@ export const IMPLEMENTED_COMMANDS = [
 export const PLANNED_COMMANDS = [
   {
     name: 'submit',
-    usage: 'sap submit --project <id> --text <原文> [--level L0..L4] [--reason ...] [--source ...] [--author <名字>]',
-    desc: '提交需求或问题（保留原文与来源引用）',
+    usage: 'sap submit --project <id> --text <原文> [--kind bug|optimization|feature|direction|constraint] [--level L0..L4] [--reason ...] [--source ...] [--author <名字>]',
+    desc: '提交需求或问题（保留原文与来源引用，可标类型）',
     implemented: true,
   },
   {
@@ -228,8 +229,16 @@ export const PLANNED_COMMANDS = [
   },
   {
     name: 'question',
-    usage: 'sap question add --project <id> --text <问题> ｜ list --project <id> [--status open] ｜ answer <id> --answer <结论> --by <名字> ｜ drop <id> --reason <理由>',
-    desc: '待决问题：探索任务可以关联它，不必虚构主干条目',
+    usage: 'sap question add --project <id> --text <问题> [--raised-in meeting] [--with <参与人>] ｜ list ｜ show <id> ｜ comment <id> --by <名字> --text <意见> ｜ answer <id> --answer <结论> ｜ drop <id> --reason <理由>',
+    desc: '待决问题：可多人讨论（会议痕迹只追加）',
+    implemented: true,
+  },
+  {
+    name: 'judgment',
+    usage: 'sap judgment draft --requirement <req_id> ｜ add --requirement <req_id> --text <主张> ｜ '
+      + 'list --requirement <req_id> ｜ judge <jdg_id> --verdict reasonable|unreasonable --reason <理由> --by <名字> ｜ '
+      + 'adopt --suggestion <sug_id> ｜ drop <jdg_id>',
+    desc: '方向性需求拆判断点：逐条裁决合理/不合理，未裁决完不能通过',
     implemented: true,
   },
   {

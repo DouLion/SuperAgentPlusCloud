@@ -15,6 +15,8 @@ export const DEFAULT_DB_PATH = path.join(PACKAGE_ROOT, 'data', 'center.db');
 
 // reset() 按依赖倒序删表；表名硬编码以避免解析 SQL 文本。
 const TABLES = [
+  'judgment_points',
+  'question_comments',
   'questions',
   'diagrams',
   'notification_prefs',
@@ -64,14 +66,15 @@ function ensureColumn(db, table, column, definition) {
 
 function ensureContractOrchestrationSuggestionKind(db) {
   const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ai_suggestions'").get();
-  if (!row?.sql || row.sql.includes('contract_orchestration')) return;
+  if (!row?.sql || row.sql.includes('judgment_split')) return;
   db.exec('PRAGMA foreign_keys = OFF');
   db.exec('BEGIN');
   try {
     db.exec(`CREATE TABLE ai_suggestions_t14 (
       suggestion_id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
       requirement_id TEXT, change_id TEXT,
-      kind TEXT NOT NULL CHECK (kind IN ('assessment','task_plan','impact','contract_orchestration')),
+      kind TEXT NOT NULL CHECK (kind IN
+        ('assessment','task_plan','impact','contract_orchestration','judgment_split')),
       payload TEXT NOT NULL, raw_response TEXT, model TEXT, created_at TEXT NOT NULL
     )`);
     db.exec(`INSERT INTO ai_suggestions_t14
@@ -277,6 +280,21 @@ export function migrate(db = openStore()) {
   const sql = fs.readFileSync(SCHEMA_PATH, 'utf8');
   db.exec(sql);
   ensureColumn(db, 'requirements', 'final_level', 'TEXT');
+  ensureColumn(db, 'requirements', 'kind', "TEXT NOT NULL DEFAULT 'other'");
+  // 评估固定格式（类型确认/影响面/方案/风险/置信/需要谁参与）。
+  for (const [column, type] of [
+    ['kind_confirmed', 'TEXT'],
+    ['impact_modules', "TEXT NOT NULL DEFAULT '[]'"],
+    ['options', "TEXT NOT NULL DEFAULT '[]'"],
+    ['risks', "TEXT NOT NULL DEFAULT '[]'"],
+    ['confidence', 'TEXT'],
+    ['needs_people', "TEXT NOT NULL DEFAULT '[]'"],
+  ]) {
+    ensureColumn(db, 'assessments', column, type);
+  }
+  // 问题多人协作：提出场景与参与人。
+  ensureColumn(db, 'questions', 'raised_in', 'TEXT');
+  ensureColumn(db, 'questions', 'participants', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'trunk_changes', 'policy_ref', 'TEXT');
   ensureColumn(db, 'tasks', 'revision', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn(db, 'tasks', 'role_hint', 'TEXT');
@@ -295,6 +313,7 @@ export function migrate(db = openStore()) {
   ensureColumn(db, 'submissions', 'external_fact_ids', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'submissions', 'check_results', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'tasks', 'allowed_paths', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'tasks', 'concern', "TEXT NOT NULL DEFAULT 'other'");
   ensureColumn(db, 'submissions', 'changed_files', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'submissions', 'changed_files_source', "TEXT NOT NULL DEFAULT 'none'");
   ensureColumn(db, 'external_facts', 'repository_id', 'TEXT');

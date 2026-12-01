@@ -3,8 +3,7 @@
 // 测试数据库使用系统临时目录，结束后删除。
 
 import test from 'node:test';
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import assert from 'node:assert/strict';import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -31,6 +30,12 @@ const dbPath = path.join(
 );
 
 let db;
+
+/** 评估固定格式：方案必须含「不做」。 */
+const ASSESS_OPTIONS = [
+  { name: '不做', tradeoff: '问题持续' },
+  { name: '按方案实施', tradeoff: '需要改动', recommended: true },
+];
 
 test.before(() => {
   db = openStore(dbPath);
@@ -140,6 +145,7 @@ test('评估：创建后需求状态自动变为 assessed，字段往返一致',
   const requirement = createRequirement(db, {
     project_id: project.project_id,
     raw_text: '评估演示',
+    kind: 'optimization',
   });
   const item = createTrunkItem(db, {
     project_id: project.project_id,
@@ -155,6 +161,15 @@ test('评估：创建后需求状态自动变为 assessed，字段往返一致',
     uncertainties: ['未确认数据量'],
     related_item_ids: [item.item_id],
     assessor_id: 'ai-session-1',
+    options: [
+      { name: '不做', tradeoff: '超时问题持续' },
+      { name: '改异步导出', tradeoff: '需要任务队列', recommended: true },
+    ],
+    risks: [{ text: '调用方需要改造', level: 'medium' }],
+    confidence: 'medium',
+    impact_modules: [{ type: 'module', ref: 'export', note: '导出逻辑' }],
+    needs_people: ['后端', '数据'],
+    kind_confirmed: 'optimization',
   });
 
   assert.match(assessment.assessment_id, /^asm_/);
@@ -170,6 +185,7 @@ test('评估：创建后需求状态自动变为 assessed，字段往返一致',
   const second = createAssessment(db, {
     requirement_id: requirement.requirement_id,
     assessed_level: 'undecided',
+    options: ASSESS_OPTIONS,
   });
   assert.equal(second.assessed_level, 'undecided');
   assert.equal(listAssessments(db, requirement.requirement_id).length, 2);
@@ -194,6 +210,7 @@ test('评估：无关联主干且等级非 undecided 抛 ASSESSMENT_NOT_LINKED�
   const requirement = createRequirement(db, {
     project_id: project.project_id,
     raw_text: '评估关联校验',
+    kind: 'feature',
   });
 
   // 有等级但无法指回主干：不允许默认降级，直接拒绝。
@@ -214,6 +231,7 @@ test('评估：无关联主干且等级非 undecided 抛 ASSESSMENT_NOT_LINKED�
   const undecided = createAssessment(db, {
     requirement_id: requirement.requirement_id,
     assessed_level: 'undecided',
+    options: ASSESS_OPTIONS,
   });
   assert.equal(undecided.assessed_level, 'undecided');
   assert.deepEqual(undecided.related_item_ids, []);
@@ -228,6 +246,7 @@ test('评估：无关联主干且等级非 undecided 抛 ASSESSMENT_NOT_LINKED�
     requirement_id: requirement.requirement_id,
     assessed_level: 'L2',
     related_item_ids: [item.item_id],
+    options: ASSESS_OPTIONS,
   });
   assert.equal(linked.assessed_level, 'L2');
   assert.deepEqual(linked.related_item_ids, [item.item_id]);
@@ -359,6 +378,7 @@ test('事件：每次变更都产生事件，时间线按发生时间升序且�
     project_id: project.project_id,
     raw_text: '事件演示',
     author: 'bob',
+    kind: 'feature',
   });
   const item = createTrunkItem(db, {
     project_id: project.project_id,
@@ -370,6 +390,7 @@ test('事件：每次变更都产生事件，时间线按发生时间升序且�
     assessed_level: 'L2',
     proposed_action: 'accept',
     related_item_ids: [item.item_id],
+    options: ASSESS_OPTIONS,
   });
   createDecision(db, {
     requirement_id: requirement.requirement_id,

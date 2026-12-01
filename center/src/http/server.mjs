@@ -32,6 +32,7 @@ import { ROUTES as INTEGRATION_ROUTES } from './routes/integrations.mjs';
 import { ROUTES as REPOSITORY_ROUTES } from './routes/repositories.mjs';
 import { ROUTES as DIAGRAM_ROUTES } from './routes/diagrams.mjs';
 import { ROUTES as QUESTION_ROUTES } from './routes/questions.mjs';
+import { ROUTES as JUDGMENT_ROUTES } from './routes/judgments.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
@@ -134,6 +135,7 @@ export const ROUTES = [
   ...REPOSITORY_ROUTES,
   ...DIAGRAM_ROUTES,
   ...QUESTION_ROUTES,
+  ...JUDGMENT_ROUTES,
 ];
 
 /** 面板与接口的统一前缀（见 docs/08 §1）。 */

@@ -3,7 +3,17 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage } from '../api.js';
-import { formatTime, OPTIONS, TRUNK_KIND_TEXT } from '../status.js';
+import {
+  formatTime,
+  OPTIONS,
+  TRUNK_KIND_TEXT,
+  REQUIREMENT_KIND_TEXT,
+  CONFIDENCE_TEXT,
+  JUDGMENT_VERDICT_TEXT,
+  JUDGMENT_VERDICT_TAG,
+  TASK_CONCERN_TEXT,
+  TASK_CONCERN_TAG,
+} from '../status.js';
 import StatusTag from '../components/StatusTag.vue';
 import SuggestionCard from '../components/SuggestionCard.vue';
 import EmptyState from '../components/EmptyState.vue';
@@ -32,6 +42,30 @@ const planLoading = ref(false);
 const planError = ref('');
 const planAdopting = ref(false);
 
+// 判断点：方向性需求逐条裁决
+const judgments = ref([]);
+const judgmentSummary = ref({ total: 0, reasonable: 0, unreasonable: 0, undecided: 0 });
+const judgmentLoading = ref(false);
+const judgmentDraft = ref(null);
+const judgmentAdopting = ref(false);
+const judgeForm = reactive({ judgment_id: '', verdict: 'reasonable', reason: '', judged_by: '' });
+const judgeDialog = ref(false);
+
+// 按关注点的拆解覆盖
+const coverage = ref(null);
+
+const planGroups = computed(() => {
+  const groups = new Map();
+  for (const item of plan.value?.draft || []) {
+    const concern = item.concern || 'other';
+    if (!groups.has(concern)) groups.set(concern, []);
+    groups.get(concern).push(item);
+  }
+  return [...groups.entries()].map(([concern, items]) => ({ concern, items }));
+});
+
+const isDirection = computed(() => requirement.value?.kind === 'direction');
+
 const adoptForm = reactive({
   assessed_level: '',
   related_item_ids: [],
@@ -39,6 +73,12 @@ const adoptForm = reactive({
   uncertainties: '',
   proposed_action: '',
   assessor_id: '',
+  kind_confirmed: '',
+  impact_modules: '',
+  options: [],
+  risks: [],
+  confidence: 'medium',
+  needs_people: '',
 });
 
 const assessForm = reactive({
@@ -49,6 +89,15 @@ const assessForm = reactive({
   uncertainties: '',
   assessor_id: '',
   assessor_type: 'human',
+  kind_confirmed: '',
+  impact_modules: '',
+  options: [
+    { name: '不做', tradeoff: '' },
+    { name: '', tradeoff: '', recommended: true },
+  ],
+  risks: [],
+  confidence: 'medium',
+  needs_people: '',
 });
 const assessSubmitting = ref(false);
 
@@ -114,6 +163,10 @@ async function load() {
     decisions.value = decisionRows;
     timeline.value = timelineRows;
     tasks.value = taskRows;
+    judgments.value = requirementRow.judgments || [];
+    judgmentSummary.value = requirementRow.judgment_summary
+      || { total: 0, reasonable: 0, unreasonable: 0, undecided: 0 };
+    coverage.value = await api.taskCoverage(requirementId).catch(() => null);
     activeItems.value = await api.listTrunkItems({
       project_id: requirementRow.project_id,
       status: 'active',
@@ -133,6 +186,66 @@ function applyAdvice(draft) {
   adoptForm.impact_summary = draft.impact_summary || '';
   adoptForm.uncertainties = (draft.uncertainties || []).join('\n');
   adoptForm.proposed_action = draft.proposed_action || '';
+  // 固定格式字段：直接填入表单，由人改后提交。
+  adoptForm.kind_confirmed = draft.kind_confirmed || '';
+  adoptForm.impact_modules = (draft.impact_modules || [])
+    .map((one) => [one.type, one.ref, one.note].filter(Boolean).join('|'))
+    .join('\n');
+  adoptForm.options = (draft.options || []).map((one) => ({
+    name: one.name,
+    tradeoff: one.tradeoff,
+    recommended: one.recommended === true,
+  }));
+  adoptForm.risks = (draft.risks || []).map((one) => ({ text: one.text, level: one.level || 'medium' }));
+  adoptForm.confidence = draft.confidence || 'medium';
+  adoptForm.needs_people = (draft.needs_people || []).join('、');
+}
+
+/** 方案行：只保留 name 与 tradeoff 都填了的行。 */
+function cleanOptions(options) {
+  return (options || [])
+    .map((one) => ({
+      name: String(one.name || '').trim(),
+      tradeoff: String(one.tradeoff || '').trim(),
+      recommended: one.recommended === true,
+    }))
+    .filter((one) => one.name && one.tradeoff);
+}
+
+/** 影响面：每行 `type|ref|note`。 */
+function parseImpactModules(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [type, ref, note] = line.split('|').map((one) => (one || '').trim());
+      return { type: type || 'module', ref: ref || '', note: note || '' };
+    })
+    .filter((one) => one.ref);
+}
+
+function parsePeople(text) {
+  return String(text || '')
+    .split(/[，,、\s]+/)
+    .map((one) => one.trim())
+    .filter(Boolean);
+}
+
+function assessmentPayload(form) {
+  return {
+    assessed_level: form.assessed_level || 'undecided',
+    proposed_action: form.proposed_action || undefined,
+    related_item_ids: form.related_item_ids,
+    impact_summary: form.impact_summary || undefined,
+    uncertainties: form.uncertainties.split(/\r?\n/).map((line) => line.trim()).filter(Boolean),
+    kind_confirmed: form.kind_confirmed || undefined,
+    impact_modules: parseImpactModules(form.impact_modules),
+    options: cleanOptions(form.options),
+    risks: form.risks.filter((one) => String(one.text || '').trim()),
+    confidence: form.confidence || undefined,
+    needs_people: parsePeople(form.needs_people),
+  };
 }
 
 async function generateAdvice() {
@@ -151,19 +264,18 @@ async function generateAdvice() {
 }
 
 async function adoptAdvice() {
-  const uncertainties = adoptForm.uncertainties.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (adoptForm.assessed_level !== 'undecided' && adoptForm.related_item_ids.length === 0) {
     ElMessage.error('评估必须引用相关主干条目；信息不足时请使用 assessed_level=undecided');
+    return;
+  }
+  if (!cleanOptions(adoptForm.options).some((one) => one.name === '不做')) {
+    ElMessage.error('方案必须包含「不做」');
     return;
   }
   assessSubmitting.value = true;
   try {
     await api.createAssessment(requirementId, {
-      assessed_level: adoptForm.assessed_level || 'undecided',
-      proposed_action: adoptForm.proposed_action || undefined,
-      related_item_ids: adoptForm.related_item_ids,
-      impact_summary: adoptForm.impact_summary || undefined,
-      uncertainties,
+      ...assessmentPayload(adoptForm),
       assessor_type: 'human',
       assessor_id: adoptForm.assessor_id || undefined,
     });
@@ -177,19 +289,18 @@ async function adoptAdvice() {
 }
 
 async function submitAssessment() {
-  const uncertainties = assessForm.uncertainties.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (assessForm.assessed_level !== 'undecided' && assessForm.related_item_ids.length === 0) {
     ElMessage.error('评估必须引用相关主干条目；信息不足时请使用 assessed_level=undecided');
+    return;
+  }
+  if (!cleanOptions(assessForm.options).some((one) => one.name === '不做')) {
+    ElMessage.error('方案必须包含「不做」');
     return;
   }
   assessSubmitting.value = true;
   try {
     await api.createAssessment(requirementId, {
-      assessed_level: assessForm.assessed_level,
-      proposed_action: assessForm.proposed_action || undefined,
-      related_item_ids: assessForm.related_item_ids,
-      impact_summary: assessForm.impact_summary || undefined,
-      uncertainties,
+      ...assessmentPayload(assessForm),
       assessor_type: assessForm.assessor_type,
       assessor_id: assessForm.assessor_id || undefined,
     });
@@ -232,6 +343,95 @@ async function generatePlan() {
     planError.value = errorMessage(err, '生成任务草稿失败');
   } finally {
     planLoading.value = false;
+  }
+}
+
+// ------------------------------------------------------------ 判断点
+async function reloadJudgments() {
+  judgmentLoading.value = true;
+  try {
+    const result = await api.listJudgments(requirementId);
+    judgments.value = result.items || [];
+    judgmentSummary.value = result.summary;
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '加载判断点失败'));
+  } finally {
+    judgmentLoading.value = false;
+  }
+}
+
+async function addJudgmentRow() {
+  const text = window.prompt('判断点主张');
+  if (!text || !text.trim()) return;
+  try {
+    await api.addJudgments(requirementId, { text: text.trim(), created_by: '面板' });
+    await reloadJudgments();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '登记判断点失败'));
+  }
+}
+
+function openJudge(row) {
+  Object.assign(judgeForm, {
+    judgment_id: row.judgment_id,
+    verdict: row.verdict === 'unreasonable' ? 'unreasonable' : 'reasonable',
+    reason: row.reason || '',
+    judged_by: row.judged_by || '面板',
+  });
+  judgeDialog.value = true;
+}
+
+async function submitJudge() {
+  if (!judgeForm.reason.trim()) {
+    ElMessage.warning('裁决必须说明理由');
+    return;
+  }
+  try {
+    await api.judgePoint(judgeForm.judgment_id, {
+      verdict: judgeForm.verdict,
+      reason: judgeForm.reason.trim(),
+      judged_by: judgeForm.judged_by,
+    });
+    judgeDialog.value = false;
+    await reloadJudgments();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '裁决失败'));
+  }
+}
+
+async function dropJudgment(row) {
+  try {
+    await api.deleteJudgment(row.judgment_id);
+    await reloadJudgments();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '删除判断点失败'));
+  }
+}
+
+async function generateJudgmentDraft() {
+  judgmentLoading.value = true;
+  try {
+    judgmentDraft.value = await api.judgmentDrafts(requirementId);
+    ElMessage.success(`已生成判断点草稿：${judgmentDraft.value.suggestion.suggestion_id}（未生效）`);
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '生成判断点草稿失败'));
+  } finally {
+    judgmentLoading.value = false;
+  }
+}
+
+async function adoptJudgmentDraft() {
+  if (!judgmentDraft.value) return;
+  judgmentAdopting.value = true;
+  try {
+    await api.adoptJudgments(judgmentDraft.value.suggestion.suggestion_id, { created_by: '面板' });
+    judgmentDraft.value = null;
+    await reloadJudgments();
+    ElMessage.success('判断点已采纳，全部待裁决');
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '采纳判断点失败'));
+  } finally {
+    judgmentAdopting.value = false;
   }
 }
 
@@ -420,8 +620,10 @@ onMounted(() => {
             </template>
             <template v-if="advice">
               <div class="row">
+                <span>类型：<strong>{{ REQUIREMENT_KIND_TEXT[advice.draft.kind_confirmed] || advice.draft.kind_confirmed || '—' }}</strong></span>
                 <span>建议等级：<strong>{{ advice.draft.assessed_level }}</strong></span>
                 <span>建议动作：{{ advice.draft.proposed_action }}</span>
+                <span>置信：{{ CONFIDENCE_TEXT[advice.draft.confidence] || advice.draft.confidence || '—' }}</span>
                 <span class="muted mono">依据：</span><IdText :id="advice.suggestion.suggestion_id" muted />
               </div>
               <div v-if="advice.draft.related_item_ids.length" class="row">
@@ -430,7 +632,36 @@ onMounted(() => {
                   {{ id }}
                 </el-tag>
               </div>
+              <div v-if="(advice.draft.impact_modules || []).length">
+                影响面：
+                <el-tag
+                  v-for="(one, index) in advice.draft.impact_modules"
+                  :key="index"
+                  size="small"
+                  effect="plain"
+                  style="margin-right: 6px"
+                >
+                  {{ one.type }}｜{{ one.ref }}
+                </el-tag>
+              </div>
               <div v-if="advice.draft.impact_summary">影响摘要：{{ advice.draft.impact_summary }}</div>
+              <div v-if="(advice.draft.options || []).length">
+                可选方案：
+                <div v-for="(one, index) in advice.draft.options" :key="index" class="row">
+                  <el-tag size="small" :type="one.recommended ? 'success' : 'info'">{{ one.name }}</el-tag>
+                  <span class="muted">{{ one.tradeoff }}</span>
+                </div>
+              </div>
+              <div v-if="(advice.draft.risks || []).length">
+                风险：
+                <div v-for="(one, index) in advice.draft.risks" :key="index" class="row">
+                  <el-tag size="small" type="warning" effect="plain">{{ one.level }}</el-tag>
+                  <span>{{ one.text }}</span>
+                </div>
+              </div>
+              <div v-if="(advice.draft.needs_people || []).length">
+                需要谁参与：{{ advice.draft.needs_people.join('、') }}
+              </div>
               <div v-if="(advice.draft.uncertainties || []).length">
                 不确定项：{{ advice.draft.uncertainties.join('；') }}
               </div>
@@ -468,6 +699,54 @@ onMounted(() => {
               </el-form-item>
               <el-form-item label="影响摘要">
                 <el-input v-model="assessForm.impact_summary" type="textarea" :rows="2" />
+              </el-form-item>
+              <el-form-item label="确认类型">
+                <el-select v-model="assessForm.kind_confirmed" clearable placeholder="需求类型">
+                  <el-option
+                    v-for="value in OPTIONS.requirementKinds"
+                    :key="value"
+                    :label="REQUIREMENT_KIND_TEXT[value] || value"
+                    :value="value"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="影响面">
+                <el-input v-model="assessForm.impact_modules" type="textarea" :rows="2" placeholder="每行 type|ref|说明，type 取 module / contract / trunk" />
+              </el-form-item>
+              <el-form-item label="方案">
+                <div style="width: 100%">
+                  <div v-for="(one, index) in assessForm.options" :key="index" style="display: flex; gap: 8px; margin-bottom: 8px">
+                    <el-input v-model="one.name" placeholder="方案名（至少一项为「不做」）" style="width: 180px" />
+                    <el-input v-model="one.tradeoff" placeholder="代价 / 取舍" />
+                    <el-checkbox v-model="one.recommended">推荐</el-checkbox>
+                    <el-button text type="danger" @click="assessForm.options.splice(index, 1)">删除</el-button>
+                  </div>
+                  <el-button size="small" text @click="assessForm.options.push({ name: '', tradeoff: '', recommended: false })">
+                    + 增加方案
+                  </el-button>
+                </div>
+              </el-form-item>
+              <el-form-item label="风险">
+                <div style="width: 100%">
+                  <div v-for="(one, index) in assessForm.risks" :key="index" style="display: flex; gap: 8px; margin-bottom: 8px">
+                    <el-input v-model="one.text" placeholder="风险描述" />
+                    <el-select v-model="one.level" style="width: 110px">
+                      <el-option v-for="value in OPTIONS.confidenceLevels" :key="value" :label="value" :value="value" />
+                    </el-select>
+                    <el-button text type="danger" @click="assessForm.risks.splice(index, 1)">删除</el-button>
+                  </div>
+                  <el-button size="small" text @click="assessForm.risks.push({ text: '', level: 'medium' })">
+                    + 增加风险
+                  </el-button>
+                </div>
+              </el-form-item>
+              <el-form-item label="置信">
+                <el-select v-model="assessForm.confidence" style="width: 140px">
+                  <el-option v-for="value in OPTIONS.confidenceLevels" :key="value" :label="CONFIDENCE_TEXT[value] || value" :value="value" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="需要谁参与">
+                <el-input v-model="assessForm.needs_people" placeholder="用逗号分隔，如 前端、数据、运维" />
               </el-form-item>
               <el-form-item label="不确定项">
                 <el-input v-model="assessForm.uncertainties" type="textarea" :rows="2" placeholder="每行一条" />
@@ -510,6 +789,56 @@ onMounted(() => {
             <span v-if="decisionHint" class="muted" style="margin-left: 8px">{{ decisionHint }}</span>
           </div>
 
+          <div v-if="isDirection" class="panel">
+            <div class="panel__head">
+              <span class="panel__title">判断点（合理 / 不合理 / 未决）</span>
+              <span>
+                <el-button size="small" :loading="judgmentLoading" @click="generateJudgmentDraft">
+                  AI 拆分
+                </el-button>
+                <el-button size="small" :loading="judgmentLoading" @click="addJudgmentRow">新增判断点</el-button>
+              </span>
+            </div>
+
+            <div class="muted" style="margin-bottom: 8px">
+              合理 {{ judgmentSummary.reasonable }} / 不合理 {{ judgmentSummary.unreasonable }} / 未决 {{ judgmentSummary.undecided }}
+            </div>
+
+            <div v-if="judgmentDraft" class="panel" style="margin-bottom: 10px">
+              <div class="panel__head">
+                <span class="panel__title">判断点草稿（未生效）</span>
+                <el-button size="small" type="primary" plain :loading="judgmentAdopting" @click="adoptJudgmentDraft">
+                  采纳为判断点
+                </el-button>
+              </div>
+              <div v-for="(item, index) in judgmentDraft.draft.items" :key="index" class="plan-item">
+                <div class="plan-item__head">
+                  <strong>{{ item.text }}</strong>
+                  <el-tag size="small" effect="plain" type="info">
+                    {{ JUDGMENT_VERDICT_TEXT[item.verdict_tendency] || item.verdict_tendency }}
+                  </el-tag>
+                </div>
+                <div v-if="item.reason" class="muted">理由：{{ item.reason }}</div>
+                <div class="muted">原文：{{ item.source_quote }}</div>
+              </div>
+            </div>
+
+            <EmptyState v-if="judgments.length === 0" description="无" :height="'80px'" />
+            <div v-for="row in judgments" :key="row.judgment_id" class="plan-item">
+              <div class="plan-item__head">
+                <strong>{{ row.text }}</strong>
+                <el-tag size="small" :type="JUDGMENT_VERDICT_TAG[row.verdict] || 'info'">
+                  {{ JUDGMENT_VERDICT_TEXT[row.verdict] || row.verdict }}
+                </el-tag>
+              </div>
+              <div v-if="row.reason" class="muted">理由：{{ row.reason }}　裁决人：{{ row.judged_by || '—' }}</div>
+              <div style="margin-top: 6px">
+                <el-button size="small" text type="primary" @click="openJudge(row)">裁决</el-button>
+                <el-button size="small" text type="danger" @click="dropJudgment(row)">删除</el-button>
+              </div>
+            </div>
+          </div>
+
           <div class="panel">
             <div class="panel__head">
               <span class="panel__title">任务草稿（未生效，采纳后才创建并开放）</span>
@@ -525,16 +854,32 @@ onMounted(() => {
             />
             <EmptyState v-if="!plan" description="尚未生成任务草稿" :height="'80px'" />
             <div v-else>
-              <div v-for="(item, index) in plan.draft" :key="index" class="plan-item">
-                <div class="plan-item__head">
-                  <strong>{{ item.purpose }}</strong>
-                  <el-tag size="small" effect="plain" type="info">服务 {{ (item.serves_item_ids || []).join('，') || '探索任务' }}</el-tag>
+              <div v-for="group in planGroups" :key="group.concern" style="margin-bottom: 10px">
+                <el-tag size="small" :type="TASK_CONCERN_TAG[group.concern] || 'info'">
+                  {{ TASK_CONCERN_TEXT[group.concern] || group.concern }}
+                </el-tag>
+                <div v-for="(item, index) in group.items" :key="index" class="plan-item">
+                  <div class="plan-item__head">
+                    <strong>{{ item.purpose }}</strong>
+                    <el-tag size="small" effect="plain" type="info">服务 {{ (item.serves_item_ids || []).join('，') || '探索任务' }}</el-tag>
+                  </div>
+                  <div class="muted">范围：{{ item.scope || '—' }}　非目标：{{ item.non_scope || '—' }}</div>
+                  <ul class="done-list">
+                    <li v-for="(done, i) in item.done_when || []" :key="i">{{ done }}</li>
+                  </ul>
+                  <div v-if="(item.cross_module_impacts || []).length" class="muted">
+                    跨模块：{{ item.cross_module_impacts.map((one) => `${one.module}（${one.why || '未说明'}）`).join('；') }}
+                  </div>
                 </div>
-                <div class="muted">范围：{{ item.scope || '—' }}　非目标：{{ item.non_scope || '—' }}</div>
-                <ul class="done-list">
-                  <li v-for="(done, i) in item.done_when || []" :key="i">{{ done }}</li>
-                </ul>
               </div>
+              <el-alert
+                v-if="coverage && coverage.missing && coverage.missing.length"
+                type="warning"
+                :closable="false"
+                show-icon
+                :title="`缺少关注点：${coverage.missing.map((one) => TASK_CONCERN_TEXT[one] || one).join('、')}`"
+                style="margin-bottom: 10px"
+              />
               <el-button type="primary" plain :loading="planAdopting" @click="adoptPlan">
                 采纳并创建任务
               </el-button>
@@ -670,6 +1015,9 @@ onMounted(() => {
               <div class="queue-item__title">{{ task.purpose }}</div>
               <div class="queue-item__meta">
                 <StatusTag group="task" :value="task.status" size="small" />
+                <el-tag size="small" :type="TASK_CONCERN_TAG[task.concern] || 'info'">
+                  {{ TASK_CONCERN_TEXT[task.concern] || task.concern }}
+                </el-tag>
                 <span class="muted">服务 {{ (task.serves_item_ids || []).length }} 条主干</span>
               </div>
               <ul class="done-list">
@@ -692,9 +1040,20 @@ onMounted(() => {
                 <div class="event-head">
                   <el-tag size="small" effect="plain" type="warning">{{ item.assessor_type }}</el-tag>
                   <strong>{{ item.assessed_level }}</strong>
+                  <span v-if="item.kind_confirmed" class="muted">{{ REQUIREMENT_KIND_TEXT[item.kind_confirmed] || item.kind_confirmed }}</span>
                   <span class="muted">建议 {{ item.proposed_action || '—' }}</span>
+                  <span v-if="item.confidence" class="muted">置信 {{ CONFIDENCE_TEXT[item.confidence] || item.confidence }}</span>
                 </div>
                 <div v-if="item.impact_summary" class="muted">{{ item.impact_summary }}</div>
+                <div v-if="(item.options || []).length" class="muted">
+                  方案：{{ item.options.map((one) => `${one.name}（${one.tradeoff}）`).join('；') }}
+                </div>
+                <div v-if="(item.risks || []).length" class="muted">
+                  风险：{{ item.risks.map((one) => `${one.text}［${one.level}］`).join('；') }}
+                </div>
+                <div v-if="(item.needs_people || []).length" class="muted">
+                  需要谁参与：{{ item.needs_people.join('、') }}
+                </div>
               </el-timeline-item>
               <el-timeline-item
                 v-for="item in decisions"
@@ -715,6 +1074,27 @@ onMounted(() => {
         </el-col>
       </el-row>
     </template>
+
+    <el-dialog v-model="judgeDialog" title="裁决判断点" width="520px">
+      <el-form label-width="88px">
+        <el-form-item label="裁决">
+          <el-select v-model="judgeForm.verdict" style="width: 100%">
+            <el-option label="合理" value="reasonable" />
+            <el-option label="不合理" value="unreasonable" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="理由">
+          <el-input v-model="judgeForm.reason" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item label="裁决人">
+          <el-input v-model="judgeForm.judged_by" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="judgeDialog = false">取消</el-button>
+        <el-button type="primary" @click="submitJudge">确认裁决</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

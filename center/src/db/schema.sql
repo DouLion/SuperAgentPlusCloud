@@ -54,6 +54,10 @@ CREATE TABLE IF NOT EXISTS requirements (
   author           TEXT,
   source_ref       TEXT,
   raw_text         TEXT NOT NULL,
+  -- 需求类型：缺陷 / 优化 / 新功能 / 方向性提案 / 约束变更；类型不同，评估与拆解问的问题不同。
+  kind             TEXT NOT NULL DEFAULT 'other'
+                   CHECK (kind IN ('bug', 'optimization', 'feature',
+                                   'direction', 'constraint', 'other')),
   attachments      TEXT NOT NULL DEFAULT '[]',
   claimed_level    TEXT,
   claimed_reason   TEXT,
@@ -84,6 +88,14 @@ CREATE TABLE IF NOT EXISTS assessments (
   assessor_type   TEXT
                    CHECK (assessor_type IN ('AI', 'human', 'rule')),
   assessor_id     TEXT,
+  -- 固定评估格式：类型确认、影响面、方案（必含「不做」）、风险、置信、需要谁参与。
+  kind_confirmed  TEXT,
+  impact_modules  TEXT NOT NULL DEFAULT '[]',
+  options         TEXT NOT NULL DEFAULT '[]',
+  risks           TEXT NOT NULL DEFAULT '[]',
+  confidence      TEXT
+                   CHECK (confidence IN ('high', 'medium', 'low')),
+  needs_people    TEXT NOT NULL DEFAULT '[]',
   created_at      TEXT NOT NULL,
   source_refs     TEXT NOT NULL DEFAULT '[]'
 );
@@ -129,6 +141,10 @@ CREATE TABLE IF NOT EXISTS tasks (
                                          'cancelled')),
   revision             INTEGER NOT NULL DEFAULT 1,
   role_hint            TEXT,
+  -- 关注点：一条需求天然跨几条责任线，拆解按关注点切而不是按功能点切。
+  concern              TEXT NOT NULL DEFAULT 'other'
+                       CHECK (concern IN ('data_source', 'processing', 'presentation',
+                                          'acceptance', 'integration', 'other')),
   allowed_paths        TEXT NOT NULL DEFAULT '[]',
   created_by           TEXT,
   created_at           TEXT NOT NULL
@@ -280,7 +296,9 @@ CREATE TABLE IF NOT EXISTS ai_suggestions (
   project_id     TEXT NOT NULL,
   requirement_id TEXT,
   change_id      TEXT,
-  kind           TEXT NOT NULL CHECK (kind IN ('assessment', 'task_plan', 'impact', 'contract_orchestration')),
+  kind           TEXT NOT NULL CHECK (kind IN (
+                   'assessment', 'task_plan', 'impact', 'contract_orchestration', 'judgment_split'
+                 )),
   payload        TEXT NOT NULL,
   raw_response   TEXT,
   model          TEXT,
@@ -660,6 +678,9 @@ CREATE TABLE IF NOT EXISTS questions (
   text         TEXT NOT NULL,
   status       TEXT NOT NULL DEFAULT 'open'
                CHECK (status IN ('open', 'answered', 'dropped')),
+  raised_in    TEXT
+               CHECK (raised_in IN ('meeting', 'im', 'issue', 'other')),
+  participants TEXT NOT NULL DEFAULT '[]',
   asked_by     TEXT,
   answer       TEXT,
   answered_by  TEXT,
@@ -670,3 +691,33 @@ CREATE TABLE IF NOT EXISTS questions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_questions_project ON questions (project_id, status);
+
+-- 问题讨论：会议痕迹只追加，不改不删。
+CREATE TABLE IF NOT EXISTS question_comments (
+  comment_id   TEXT PRIMARY KEY,
+  question_id  TEXT NOT NULL REFERENCES questions (question_id),
+  author       TEXT NOT NULL,
+  text         TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_question_comments_question
+  ON question_comments (question_id, created_at);
+
+-- 判断点：方向性需求不整条通过，而是拆成若干可判断的主张，逐条裁决。
+CREATE TABLE IF NOT EXISTS judgment_points (
+  judgment_id    TEXT PRIMARY KEY,
+  requirement_id TEXT NOT NULL REFERENCES requirements (requirement_id),
+  text           TEXT NOT NULL,
+  verdict        TEXT NOT NULL DEFAULT 'undecided'
+                 CHECK (verdict IN ('reasonable', 'unreasonable', 'undecided')),
+  reason         TEXT,
+  judged_by      TEXT,
+  judged_at      TEXT,
+  order_index    INTEGER NOT NULL DEFAULT 0,
+  created_by     TEXT,
+  created_at     TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_judgment_points_requirement
+  ON judgment_points (requirement_id, order_index);

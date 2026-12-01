@@ -98,6 +98,82 @@ test('question answer：POST 回答并打印结论', async () => {
   }
 });
 
+test('question add：可带场景与参与人，POST 体透传', async () => {
+  let received;
+  const { server, url } = await startServer(async (req, res) => {
+    received = await readBody(req);
+    res.writeHead(201, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      question_id: 'qst_2', status: 'open', text: received.text,
+      raised_in: received.raised_in, participants: received.participants,
+    }));
+  });
+  const sink = collect();
+  try {
+    const code = await run([
+      'add', '--project', 'prj_1', '--text', '导出是否异步',
+      '--raised-in', 'meeting', '--with', '后端', '--with', '数据',
+    ], { ...sink.io, url });
+    assert.equal(code, 0);
+    assert.equal(received.raised_in, 'meeting');
+    assert.deepEqual(received.participants, ['后端', '数据']);
+    assert.match(sink.lines.join('\n'), /meeting/);
+  } finally {
+    server.close();
+  }
+});
+
+test('question comment：POST 意见并打印编号', async () => {
+  let received;
+  const { server, url } = await startServer(async (req, res) => {
+    assert.equal(req.method, 'POST');
+    assert.equal(req.url, '/sap-cloud/api/questions/qst_1/comments');
+    received = await readBody(req);
+    res.writeHead(201, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ comment_id: 'qcm_1', author: received.author, text: received.text }));
+  });
+  const sink = collect();
+  try {
+    const code = await run(['comment', 'qst_1', '--by', '后端', '--text', '先只读接口'], { ...sink.io, url });
+    assert.equal(code, 0);
+    assert.equal(received.author, '后端');
+    assert.equal(received.text, '先只读接口');
+    assert.match(sink.lines.join('\n'), /qcm_1/);
+  } finally {
+    server.close();
+  }
+});
+
+test('question show：打印问题与讨论串', async () => {
+  const { server, url } = await startServer((req, res) => {
+    assert.equal(req.url, '/sap-cloud/api/questions/qst_1');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      question_id: 'qst_1',
+      status: 'open',
+      text: '导出是否异步',
+      asked_by: '负责人',
+      participants: ['负责人', '后端'],
+      comments: [
+        { comment_id: 'qcm_1', author: '后端', text: '先只读接口' },
+        { comment_id: 'qcm_2', author: '数据', text: '数据中心可提供' },
+      ],
+      comment_count: 2,
+    }));
+  });
+  const sink = collect();
+  try {
+    const code = await run(['show', 'qst_1'], { ...sink.io, url });
+    assert.equal(code, 0);
+    const text = sink.lines.join('\n');
+    assert.match(text, /参与：负责人、后端/);
+    assert.match(text, /后端：先只读接口/);
+    assert.match(text, /数据中心可提供/);
+  } finally {
+    server.close();
+  }
+});
+
 test('question drop 缺少理由时非零退出且不发请求', async () => {
   const sink = collect();
   const code = await run(['drop', 'qst_1'], sink.io);

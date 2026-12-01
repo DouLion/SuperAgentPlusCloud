@@ -25,6 +25,40 @@ export const REQUIREMENT_STATUSES = [
   'cancelled',
 ];
 
+/** 需求类型：不同询问方式，不是优先级。 */
+export const REQUIREMENT_KINDS = [
+  'bug',          // 缺陷：有明确对错
+  'optimization', // 优化：能用但想更好
+  'feature',      // 新功能：增加能力
+  'direction',    // 方向性提案：大方向，细节未定
+  'constraint',   // 约束变更：换库/协议/部署
+  'other',        // 尚未归类
+];
+
+/** 评估置信度。 */
+export const CONFIDENCE_LEVELS = ['high', 'medium', 'low'];
+
+/** 判断点裁决：方向性需求逐条过，不整条 yes/no。 */
+export const JUDGMENT_VERDICTS = ['reasonable', 'unreasonable', 'undecided'];
+
+/**
+ * 任务关注点：一条需求天然跨几条责任线，拆解要按关注点切，而不是按功能点切。
+ */
+export const TASK_CONCERNS = [
+  'data_source',   // 数据来源：数据从哪来、谁提供、结构是什么
+  'processing',    // 数据处理：转换、聚合、计算
+  'presentation',  // 展示与接口：页面怎么放、接口怎么给
+  'acceptance',    // 验收与测试
+  'integration',   // 联调
+  'other',         // 尚未归类
+];
+
+/** 判断一条需求是否天然跨模块时需要覆盖的关注点。 */
+export const CORE_CONCERNS = ['data_source', 'processing', 'presentation'];
+
+/** 问题被提出的场景：会议是常态，不是单人笔记。 */
+export const QUESTION_SCENES = ['meeting', 'im', 'issue', 'other'];
+
 /** 影响等级；undecided 表示评估未完成定级。 */
 export const LEVELS = ['L0', 'L1', 'L2', 'L3', 'L4'];
 export const ASSESSMENT_LEVELS = [...LEVELS, 'undecided'];
@@ -81,7 +115,13 @@ export const IMPACT_ASSESSMENT_STATUSES = ['to_check', 'affected', 'not_affected
 export const IMPACT_RESOLUTIONS = ['continue', 'adjust', 'revalidate', 'obsolete', 'pending'];
 
 /** AI 建议类型：评估建议 / 任务拆解草稿 / 影响候选。 */
-export const AI_SUGGESTION_KINDS = ['assessment', 'task_plan', 'impact', 'contract_orchestration'];
+export const AI_SUGGESTION_KINDS = [
+  'assessment',
+  'task_plan',
+  'impact',
+  'contract_orchestration',
+  'judgment_split',
+];
 
 /** 约定包 / 编排模板共用版本状态。 */
 export const VERSIONED_DEFINITION_STATUSES = ['draft', 'active', 'superseded', 'retired'];

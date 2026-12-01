@@ -171,6 +171,9 @@ export const OPTIONS = {
   conclusions: ['accepted', 'relevelled', 'needs_info', 'rejected', 'deferred'],
   assessorTypes: ['human', 'rule', 'AI'],
   requirementStatuses: ['submitted', 'needs_info', 'assessed', 'accepted', 'rejected', 'cancelled'],
+  requirementKinds: ['bug', 'optimization', 'feature', 'direction', 'constraint', 'other'],
+  confidenceLevels: ['high', 'medium', 'low'],
+  questionScenes: ['meeting', 'im', 'issue', 'other'],
   taskStatuses: ['draft', 'open', 'claimed', 'submitted', 'rework', 'accepted', 'closed', 'cancelled'],
   trunkStatuses: ['proposed', 'active', 'superseded', 'retired'],
   trunkKinds: [
@@ -191,8 +194,7 @@ export const OPTIONS = {
   projectStatuses: ['active', 'paused', 'archived'],
 };
 
-export const TRUNK_KIND_TEXT = {
-  goal: '目标',
+export const TRUNK_KIND_TEXT = {  goal: '目标',
   scope: '范围',
   capability: '能力',
   business_rule: '业务规则',
@@ -200,6 +202,50 @@ export const TRUNK_KIND_TEXT = {
   data_contract: '数据契约',
   architecture_decision: '架构决策',
   other: '其他',
+};
+
+export const REQUIREMENT_KIND_TEXT = {
+  bug: '缺陷',
+  optimization: '优化',
+  feature: '新功能',
+  direction: '方向性提案',
+  constraint: '约束变更',
+  other: '未分类',
+};
+
+export const REQUIREMENT_KIND_TAG = {
+  bug: 'danger',
+  optimization: 'warning',
+  feature: 'primary',
+  direction: 'success',
+  constraint: 'info',
+  other: 'info',
+};
+
+export const CONFIDENCE_TEXT = { high: '高', medium: '中', low: '低' };
+
+export const QUESTION_SCENE_TEXT = { meeting: '会议', im: '即时沟通', issue: '问题单', other: '其他' };
+
+/** 判断点裁决。 */
+export const JUDGMENT_VERDICT_TEXT = { reasonable: '合理', unreasonable: '不合理', undecided: '未决' };
+export const JUDGMENT_VERDICT_TAG = { reasonable: 'success', unreasonable: 'danger', undecided: 'info' };
+
+/** 任务关注点：按责任线拆解，不按功能点。 */
+export const TASK_CONCERN_TEXT = {
+  data_source: '数据来源',
+  processing: '数据处理',
+  presentation: '展示与接口',
+  acceptance: '验收与测试',
+  integration: '联调',
+  other: '未归类',
+};
+export const TASK_CONCERN_TAG = {
+  data_source: 'warning',
+  processing: 'primary',
+  presentation: 'success',
+  acceptance: 'info',
+  integration: 'info',
+  other: 'info',
 };
 
 export function formatTime(value) {

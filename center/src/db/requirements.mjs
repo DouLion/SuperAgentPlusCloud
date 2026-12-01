@@ -6,13 +6,16 @@ import { notifyDecisionRequired } from '../notify/notifier.mjs';
 import {
   ASSESSMENT_LEVELS,
   ASSESSOR_TYPES,
+  CONFIDENCE_LEVELS,
   DECISION_CONCLUSIONS,
   DECISION_STATUS_MAP,
   LEVELS,
   PROPOSED_ACTIONS,
+  REQUIREMENT_KINDS,
   REQUIREMENT_STATUSES,
 } from './enums.mjs';
 import { assertProjectExists } from './projects.mjs';
+import { assertDirectionJudged } from './judgments.mjs';
 import {
   camel,
   codedError,
@@ -26,9 +29,18 @@ import {
 } from './json.mjs';
 
 const INSERT_REQUIREMENT = `INSERT INTO requirements (
-  requirement_id, project_id, author, source_ref, raw_text, attachments,
+  requirement_id, project_id, author, source_ref, raw_text, attachments, kind,
   claimed_level, claimed_reason, related_item_ids, status, final_level, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+/** 需求类型校验：类型决定后面怎么评估、怎么拆，不允许随便填。 */
+export function normalizeRequirementKind(value, fallback = 'other') {
+  if (value === undefined || value === null || value === '') return fallback;
+  if (!REQUIREMENT_KINDS.includes(value)) {
+    throw codedError('REQUIREMENT_KIND_INVALID', `非法的需求类型：${value}`, 400);
+  }
+  return value;
+}
 
 function parseRequirement(row) {
   if (!row) return null;
@@ -56,6 +68,7 @@ export function createRequirement(db, input = {}) {
 
   const now = pick(input, 'created_at', 'createdAt') ?? nowIso();
   const relatedItemIds = pick(input, 'related_item_ids', 'relatedItemIds');
+  const kind = normalizeRequirementKind(pick(input, 'kind'));
 
   db.prepare(INSERT_REQUIREMENT).run(
     requirementId,
@@ -64,6 +77,7 @@ export function createRequirement(db, input = {}) {
     pick(input, 'source_ref', 'sourceRef'),
     rawText,
     jsonField(input, 'attachments'),
+    kind,
     pick(input, 'claimed_level', 'claimedLevel'),
     pick(input, 'claimed_reason', 'claimedReason'),
     encodeJson(relatedItemIds === undefined ? [] : relatedItemIds),
@@ -117,6 +131,14 @@ export function listRequirements(db, query = {}) {
     clauses.push('status = ?');
     params.push(status);
   }
+  const kind = pick(query, 'kind');
+  if (kind) {
+    if (!REQUIREMENT_KINDS.includes(kind)) {
+      throw codedError('REQUIREMENT_KIND_INVALID', `非法的需求类型：${kind}`, 400);
+    }
+    clauses.push('kind = ?');
+    params.push(kind);
+  }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
   const rows = db
@@ -135,7 +157,6 @@ const REQUIREMENT_SCALAR_PATCH = {
   author: 'author',
   final_level: 'final_level',
 };
-
 const REQUIREMENT_JSON_PATCH = {
   attachments: 'attachments',
   related_item_ids: 'related_item_ids',
@@ -168,6 +189,10 @@ export function updateRequirementStatus(db, requirementId, status, patch = {}) {
       params.push(encodeJson(pick(patch, key, camel(key))));
     }
   }
+  if (patch.kind !== undefined) {
+    assignments.push('kind = ?');
+    params.push(normalizeRequirementKind(patch.kind));
+  }
 
   params.push(requirementId);
   db.prepare(
@@ -191,8 +216,9 @@ export function updateRequirementStatus(db, requirementId, status, patch = {}) {
 
 const INSERT_ASSESSMENT = `INSERT INTO assessments (
   assessment_id, requirement_id, assessed_level, related_item_ids, impact_summary,
-  uncertainties, proposed_action, assessor_type, assessor_id, created_at, source_refs
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  uncertainties, proposed_action, assessor_type, assessor_id, created_at, source_refs,
+  kind_confirmed, impact_modules, options, risks, confidence, needs_people
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 function parseAssessment(row) {
   if (!row) return null;
@@ -201,7 +227,86 @@ function parseAssessment(row) {
     related_item_ids: decodeJson(row.related_item_ids, []),
     uncertainties: decodeJson(row.uncertainties, []),
     source_refs: decodeJson(row.source_refs, []),
+    impact_modules: decodeJson(row.impact_modules, []),
+    options: decodeJson(row.options, []),
+    risks: decodeJson(row.risks, []),
+    needs_people: decodeJson(row.needs_people, []),
   };
+}
+
+/** 方案列表：至少两项，每项有 name 与 tradeoff，且必须包含「不做」。 */
+function normalizeOptions(value) {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw codedError('ASSESSMENT_OPTIONS_INCOMPLETE', '评估必须给出可选方案，且至少包含「不做」', 400);
+  }
+  const options = value.map((item, index) => {
+    if (!item || typeof item !== 'object') {
+      throw codedError('ASSESSMENT_OPTIONS_INCOMPLETE', `第 ${index + 1} 个方案必须是对象`, 400);
+    }
+    const name = pick(item, 'name');
+    const tradeoff = pick(item, 'tradeoff');
+    if (!name || String(name).trim() === '') {
+      throw codedError('ASSESSMENT_OPTIONS_INCOMPLETE', `第 ${index + 1} 个方案缺少 name`, 400);
+    }
+    if (!tradeoff || String(tradeoff).trim() === '') {
+      throw codedError('ASSESSMENT_OPTIONS_INCOMPLETE', `方案「${name}」缺少 tradeoff`, 400);
+    }
+    return {
+      name: String(name).trim(),
+      tradeoff: String(tradeoff).trim(),
+      recommended: item.recommended === true,
+    };
+  });
+  if (!options.some((option) => option.name === '不做')) {
+    throw codedError('ASSESSMENT_OPTIONS_INCOMPLETE', '方案必须包含 name 为「不做」的选项', 400);
+  }
+  return options;
+}
+
+/** 风险列表：每项有 text，level 可选但必须是 low/medium/high。 */
+function normalizeRisks(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw codedError('ASSESSMENT_RISKS_INVALID', 'risks 必须是数组', 400);
+  }
+  const levels = ['low', 'medium', 'high'];
+  return value.map((item, index) => {
+    if (!item || typeof item !== 'object') {
+      throw codedError('ASSESSMENT_RISKS_INVALID', `第 ${index + 1} 个风险必须是对象`, 400);
+    }
+    const text = pick(item, 'text');
+    if (!text || String(text).trim() === '') {
+      throw codedError('ASSESSMENT_RISKS_INVALID', `第 ${index + 1} 个风险缺少 text`, 400);
+    }
+    const level = pick(item, 'level');
+    if (level !== undefined && !levels.includes(level)) {
+      throw codedError('ASSESSMENT_RISKS_INVALID', `风险等级非法：${level}`, 400);
+    }
+    return { text: String(text).trim(), level: level ?? 'medium' };
+  });
+}
+
+/** 影响面：模块 / 契约 / 主干条目。 */
+function normalizeImpactModules(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw codedError('ASSESSMENT_IMPACT_INVALID', 'impact_modules 必须是数组', 400);
+  }
+  const types = ['module', 'contract', 'trunk'];
+  return value.map((item, index) => {
+    if (!item || typeof item !== 'object') {
+      throw codedError('ASSESSMENT_IMPACT_INVALID', `第 ${index + 1} 个影响面必须是对象`, 400);
+    }
+    const type = pick(item, 'type');
+    if (!types.includes(type)) {
+      throw codedError('ASSESSMENT_IMPACT_INVALID', `影响面类型非法：${type}`, 400);
+    }
+    const ref = pick(item, 'ref');
+    if (!ref || String(ref).trim() === '') {
+      throw codedError('ASSESSMENT_IMPACT_INVALID', `第 ${index + 1} 个影响面缺少 ref`, 400);
+    }
+    return { type, ref: String(ref).trim(), note: pick(item, 'note') ?? '' };
+  });
 }
 
 /**
@@ -246,6 +351,33 @@ export function createAssessment(db, input = {}) {
     throw new Error(`非法的评估者类型：${assessorType}`);
   }
 
+  // 固定评估格式：方案（必须含「不做」）、风险、影响面、置信、需要谁参与。
+  const options = normalizeOptions(pick(input, 'options'));
+  const risks = normalizeRisks(pick(input, 'risks'));
+  const impactModules = normalizeImpactModules(pick(input, 'impact_modules', 'impactModules'));
+  const confidence = pick(input, 'confidence');
+  if (confidence !== undefined && confidence !== null && confidence !== ''
+    && !CONFIDENCE_LEVELS.includes(confidence)) {
+    throw codedError('ASSESSMENT_CONFIDENCE_INVALID', `非法的置信度：${confidence}`, 400);
+  }
+  const needsPeople = pick(input, 'needs_people', 'needsPeople');
+  if (needsPeople !== undefined && !Array.isArray(needsPeople)) {
+    throw codedError('ASSESSMENT_NEEDS_PEOPLE_INVALID', 'needs_people 必须是数组', 400);
+  }
+
+  // 需求类型：评估时确认；未确认且需求仍是 other 时拒绝，避免「类型不明就评估」。
+  const kindConfirmedRaw = pick(input, 'kind_confirmed', 'kindConfirmed');
+  const kindConfirmed = kindConfirmedRaw === undefined
+    ? undefined
+    : normalizeRequirementKind(kindConfirmedRaw);
+  if (requirement.kind === 'other' && !kindConfirmed) {
+    throw codedError(
+      'REQUIREMENT_KIND_REQUIRED',
+      '需求类型未确认：请在评估中给出 kind_confirmed（bug/optimization/feature/direction/constraint）',
+      400,
+    );
+  }
+
   const assessorId = pick(input, 'assessor_id', 'assessorId');
   const now = pick(input, 'created_at', 'createdAt') ?? nowIso();
 
@@ -261,7 +393,22 @@ export function createAssessment(db, input = {}) {
     assessorId,
     now,
     jsonField(input, 'source_refs'),
+    kindConfirmed ?? null,
+    encodeJson(impactModules),
+    encodeJson(options),
+    encodeJson(risks),
+    confidence ?? null,
+    encodeJson(needsPeople === undefined ? [] : needsPeople),
   );
+
+  // 需求类型仍是 other 且评估确认了类型：同步到需求上。
+  if (requirement.kind === 'other' && kindConfirmed) {
+    updateRequirementStatus(db, requirementId, requirement.status, {
+      kind: kindConfirmed,
+      actor: assessorId ?? assessorType,
+      reason: `评估确认需求类型：${kindConfirmed}`,
+    });
+  }
 
   // 评估完成后，submitted → assessed（仅在尚未进入后续状态时）。
   if (requirement.status === 'submitted') {
@@ -340,6 +487,11 @@ export function createDecision(db, input = {}) {
 
   const requirement = getRequirement(db, requirementId);
   if (!requirement) throw new Error(`需求不存在：${requirementId}`);
+
+  // 方向性需求不整条通过：必须先拆判断点，且全部裁决完毕。
+  if (conclusion === 'accepted' || conclusion === 'relevelled') {
+    assertDirectionJudged(db, requirement);
+  }
 
   const now = pick(input, 'confirmed_at', 'confirmedAt') ?? nowIso();
 

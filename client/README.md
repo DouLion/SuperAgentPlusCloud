@@ -34,15 +34,17 @@ node bin/sap.mjs --help
 
 | 命令 | 用途 | 实现层 |
 |---|---|---|
-| `submit` | 提交需求/问题，保留原文与材料引用 | T2 |
-| `decide` | 确认决定：接受 / 改级 / 追问 / 拒绝 / 延后 | T2 |
+| `submit` | 提交需求/问题，保留原文与材料引用；`--kind bug\|optimization\|feature\|direction\|constraint\|other` | T2 |
+| `decide` | 确认决定：接受 / 改级 / 追问 / 拒绝 / 延后；方向性需求要求判断点全部裁决 | T2 |
+| `question` | 待决问题：登记、讨论（`comment`）、回答、作废 | 还原设计 |
+| `judgment` | 判断点：`draft / add / list / judge / adopt / drop` | 判断点 |
 | `show` | 查看需求或任务的完整链条（评估、决定、认领、提交、评审） | T2 / T4 |
 | `tasks` | 查看任务、范围与完成条件 | T3 |
 | `claim` | 原子认领任务 | T3 |
 | `release` | 认领者本人释放任务 | T3 |
 | `deliver` | 提交成果（commit 引用、自测证据、`--check-result`） | T4 |
 | `review` | 按完成条件逐项评审（确认 / 打回 / 需补充），必须逐条覆盖 | T4 |
-| `task` | 创建任务（`add`，支持 `--check "条件=命令"`）、关联外部事实 | G 枝 |
+| `task` | 创建任务（`add`，支持 `--check "条件=命令"`、`--allow <glob>`、`--concern <关注点>`）、关联外部事实 | G 枝 |
 | `trunk` | 主干条目：查看、提出、确认生效、退役 | T6 |
 | `change` | 主干变更：发起、确认、生效、关闭 | T5 |
 | `impact` | 影响项登记与逐项处置 | T5 |

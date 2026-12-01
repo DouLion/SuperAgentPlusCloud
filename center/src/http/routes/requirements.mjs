@@ -9,8 +9,10 @@ import {
   listDecisions,
   listRequirementTimeline,
   listRequirements,
+  updateRequirementStatus,
 } from '../../db/requirements.mjs';
-import { createTask, openTask } from '../../db/tasks.mjs';
+import { createTask, openTask, taskConcernCoverage } from '../../db/tasks.mjs';
+import { judgmentSummary, listJudgments } from '../../db/judgments.mjs';
 import { assertCan, assertProjectRole, stampActorType } from '../../auth/policy.mjs';
 
 export const ROUTES = [
@@ -19,7 +21,7 @@ export const ROUTES = [
     pattern: '/requirements',
     handler: ({ url, db }) => {
       const query = {};
-      for (const key of ['project_id', 'status']) {
+      for (const key of ['project_id', 'status', 'kind']) {
         const value = url.searchParams.get(key);
         if (value) query[key] = value;
       }
@@ -40,7 +42,11 @@ export const ROUTES = [
       if (!requirement) {
         return { status: 404, body: { ok: false, error: `需求不存在：${params.id}` } };
       }
-      return requirement;
+      return {
+        ...requirement,
+        judgments: listJudgments(db, params.id),
+        judgment_summary: judgmentSummary(db, params.id),
+      };
     },
   },
   {
@@ -49,6 +55,16 @@ export const ROUTES = [
     handler: ({ params, db }) => listAssessments(db, params.id),
   },
   {
+    method: 'PATCH',
+    pattern: '/requirements/:id',
+    handler: ({ params, body, db }) => {
+      const requirement = getRequirement(db, params.id);
+      if (!requirement) {
+        return { status: 404, body: { ok: false, error: `需求不存在：${params.id}` } };
+      }
+      return updateRequirementStatus(db, params.id, requirement.status, body);
+    },
+  },  {
     method: 'GET',
     pattern: '/requirements/:id/decisions',
     handler: ({ params, db }) => listDecisions(db, params.id),
@@ -84,6 +100,12 @@ export const ROUTES = [
       stampActorType(db, 'decisions', 'decision_id', decision.decision_id, auth.actor_type);
       return { status: 201, body: { ...decision, confirmed_actor_type: auth.actor_type } };
     },
+  },
+
+  {
+    method: 'GET',
+    pattern: '/requirements/:id/task-coverage',
+    handler: ({ params, db }) => taskConcernCoverage(db, params.id),
   },
 
   {

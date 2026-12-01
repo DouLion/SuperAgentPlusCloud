@@ -33,6 +33,7 @@ import { run as runCandidates } from '../src/commands/candidates.mjs';
 import { run as runObserve } from '../src/commands/observe.mjs';
 import { run as runMaterial } from '../src/commands/material.mjs';
 import { run as runQuestion } from '../src/commands/question.mjs';
+import { run as runJudgment } from '../src/commands/judgment.mjs';
 import { run as runNotify } from '../src/commands/notify.mjs';
 import { run as runAdmin } from '../src/commands/admin.mjs';
 import { run as runFact } from '../src/commands/fact.mjs';
@@ -96,6 +97,7 @@ const handlers = new Map([
   ['observe', runObserve],
   ['material', runMaterial],
   ['question', runQuestion],
+  ['judgment', runJudgment],
   ['notify', runNotify],
   ['admin', runAdmin],
   ['fact', runFact],

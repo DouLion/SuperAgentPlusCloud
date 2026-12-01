@@ -25,6 +25,19 @@ import {
 } from '../src/ai/advisor.mjs';
 import { createServer } from '../src/server.mjs';
 
+/** 评估固定格式必填字段：缺任一项 AI_BAD_RESPONSE。 */
+const ASSESS_FORMAT = {
+  kind_confirmed: 'optimization',
+  impact_modules: [{ type: 'module', ref: 'export', note: '导出逻辑' }],
+  options: [
+    { name: '不做', tradeoff: '继续超时' },
+    { name: '改异步', tradeoff: '需要队列', recommended: true },
+  ],
+  risks: [{ text: '改造影响调用方', level: 'medium' }],
+  confidence: 'medium',
+  needs_people: ['后端'],
+};
+
 const dbPath = path.join(
   os.tmpdir(),
   `sap-center-ai-test-${process.pid}-${Date.now()}.db`,
@@ -146,6 +159,7 @@ test('AI：正常返回解析出 draft 并写入 ai_suggestions 留档', async (
   const item = activeItem(project.project_id);
 
   mockFetch(() => contentResponse(JSON.stringify({
+    ...ASSESS_FORMAT,
     assessed_level: 'L2',
     related_item_ids: [item.item_id, 'item_unknown'],
     impact_summary: '影响导出模块',
@@ -187,6 +201,7 @@ test('AI：代码块包裹的 JSON 也能解析', async () => {
   const item = activeItem(project.project_id, '导出范围条目');
 
   const payload = JSON.stringify({
+    ...ASSESS_FORMAT,
     assessed_level: 'L3',
     related_item_ids: [item.item_id],
     impact_summary: '局部导出行为',
@@ -396,6 +411,7 @@ test('AI：HTTP 已配置时 advice 落库并返回 suggestion 与 draft', async
         choices: [{
           message: {
             content: JSON.stringify({
+              ...ASSESS_FORMAT,
               assessed_level: 'L2',
               related_item_ids: [item.item_id],
               impact_summary: '影响导出',

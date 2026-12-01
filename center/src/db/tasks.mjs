@@ -2,7 +2,7 @@
 
 import { appendEvent } from './events.mjs';
 import { notifyTaskAvailable } from '../notify/notifier.mjs';
-import { TASK_STATUSES } from './enums.mjs';
+import { TASK_STATUSES, TASK_CONCERNS, CORE_CONCERNS } from './enums.mjs';
 import { assertProjectExists } from './projects.mjs';
 import { assertQuestionInProject } from './questions.mjs';
 import { getRequirement } from './requirements.mjs';
@@ -23,8 +23,21 @@ import {
 const INSERT_TASK = `INSERT INTO tasks (
   task_id, project_id, requirement_id, serves_item_ids, related_question_id,
   purpose, scope, non_scope, done_when, acceptance_evidence, blocked_by,
-  status, role_hint, allowed_paths, created_by, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  status, role_hint, concern, allowed_paths, created_by, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+/** 关注点校验：非法值直接拒绝，缺省为 other。 */
+export function normalizeConcern(value) {
+  if (value === undefined || value === null || value === '') return 'other';
+  if (!TASK_CONCERNS.includes(value)) {
+    throw codedError(
+      'TASK_CONCERN_INVALID',
+      `非法的关注点：${value}（可选 ${TASK_CONCERNS.join(' / ')}）`,
+      400,
+    );
+  }
+  return value;
+}
 
 /**
  * 校验任务声明的允许路径：非空、非绝对、不含 `..`。
@@ -145,6 +158,7 @@ export function createTask(db, input = {}) {
     jsonField(input, 'blocked_by'),
     status,
     pick(input, 'role_hint', 'roleHint') ?? null,
+    normalizeConcern(pick(input, 'concern')),
     encodeJson(normalizeAllowedPaths(pick(input, 'allowed_paths', 'allowedPaths'))),
     createdBy,
     now,
@@ -254,5 +268,49 @@ export function openTask(db, taskId, patch = {}) {
     // 忽略通知异常，避免因提醒失败阻断任务开放
   }
   return opened;
+}
+
+/**
+ * 按关注点统计需求下的任务覆盖。
+ * 需求影响面跨 2 个及以上模块时，data_source / processing / presentation 任一缺失都算缺口；
+ * 单模块需求不强制，避免小改动被流程拖住。
+ */
+export function taskConcernCoverage(db, requirementId) {
+  const requirement = getRequirement(db, requirementId);
+  if (!requirement) throw codedError('REQUIREMENT_NOT_FOUND', `需求不存在：${requirementId}`, 404);
+
+  const tasks = db.prepare(
+    'SELECT task_id, concern, status FROM tasks WHERE requirement_id = ? ORDER BY created_at ASC',
+  ).all(requirementId);
+
+  // 影响面来自最近一次评估的 impact_modules；没有评估时视为单模块。
+  const assessment = db.prepare(
+    'SELECT impact_modules FROM assessments WHERE requirement_id = ? ORDER BY created_at DESC LIMIT 1',
+  ).get(requirementId);
+  let impactModules = [];
+  try {
+    impactModules = JSON.parse(assessment?.impact_modules || '[]');
+  } catch {
+    impactModules = [];
+  }
+  const crossModule = Array.isArray(impactModules) && impactModules.length >= 2;
+
+  const groups = TASK_CONCERNS.map((concern) => ({
+    concern,
+    tasks: tasks.filter((task) => (task.concern || 'other') === concern).map((task) => task.task_id),
+    covered: tasks.some((task) => (task.concern || 'other') === concern),
+  }));
+
+  const missing = crossModule
+    ? CORE_CONCERNS.filter((concern) => !groups.find((group) => group.concern === concern)?.covered)
+    : [];
+
+  return {
+    requirement_id: requirementId,
+    cross_module: crossModule,
+    impact_modules: Array.isArray(impactModules) ? impactModules : [],
+    concerns: groups.filter((group) => group.covered || CORE_CONCERNS.includes(group.concern)),
+    missing,
+  };
 }
 

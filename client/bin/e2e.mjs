@@ -132,6 +132,7 @@ async function main() {
       const created = await api.createRequirement({
         project_id: projectId,
         raw_text: '希望主干变更时能列出影响对象并逐项处置',
+        kind: 'feature',
         claimed_level: 'L2',
         claimed_reason: '涉及范围调整',
         source_ref: 'meeting/2026-11-18',
@@ -152,6 +153,15 @@ async function main() {
         assessor_type: 'AI',
         assessor_id: 'ai-1',
         related_item_ids: [summary.item.item_id],
+        kind_confirmed: 'feature',
+        impact_modules: [{ type: 'trunk', ref: summary.item.item_id, note: '主干变更影响' }],
+        options: [
+          { name: '不做', tradeoff: '影响对象仍靠人工排查' },
+          { name: '登记影响并逐项处置', tradeoff: '需要维护影响清单', recommended: true },
+        ],
+        risks: [{ text: '影响项漏登记', level: 'medium' }],
+        confidence: 'medium',
+        needs_people: ['后端'],
       });
       const after = await api.getRequirement(summary.requirement.requirement_id);
       assert.equal(after.status, 'assessed');
