@@ -9,6 +9,7 @@ import { getTask } from './tasks.mjs';
 import { factsByIds, summarizeFact } from './facts.mjs';
 import { answerQuestion, getQuestion } from './questions.mjs';
 import { coverageOf, normalizeResult } from './checklist.mjs';
+import { checkBoundary } from '../boundary/match.mjs';
 import {
   decodeJson,
   encodeJson,
@@ -21,8 +22,9 @@ import {
 
 const INSERT_SUBMISSION = `INSERT INTO submissions (
   submission_id, task_id, claim_id, commit_refs, summary, self_test,
-  known_gaps, artifacts, external_fact_ids, check_results, submitted_by, submitted_at, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  known_gaps, artifacts, external_fact_ids, check_results,
+  changed_files, changed_files_source, submitted_by, submitted_at, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 function parseSubmission(row) {
   if (!row) return null;
@@ -33,7 +35,57 @@ function parseSubmission(row) {
     artifacts: decodeJson(row.artifacts, []),
     external_fact_ids: decodeJson(row.external_fact_ids, []),
     check_results: decodeJson(row.check_results, []),
+    changed_files: decodeJson(row.changed_files, []),
   };
+}
+
+/**
+ * 从 git 事实里取某个提交改过的文件。
+ * 事实优先于自述：代码不会说谎，自述会。
+ */
+function factFilesFor(db, projectId, hash) {
+  if (!hash) return [];
+  let fact = db.prepare(`SELECT payload FROM external_facts
+    WHERE project_id = ? AND source = 'git' AND kind = 'commit' AND external_id = ?`)
+    .get(projectId, hash);
+  if (!fact) {
+    const prefixed = db.prepare(`SELECT payload FROM external_facts
+      WHERE project_id = ? AND source = 'git' AND kind = 'commit' AND external_id LIKE ?
+      LIMIT 2`).all(projectId, `${hash}%`);
+    if (prefixed.length === 1) fact = prefixed[0];
+  }
+  if (!fact) return [];
+  let payload;
+  try {
+    payload = JSON.parse(fact.payload);
+  } catch {
+    return [];
+  }
+  const files = payload?.files_changed ?? payload?.files ?? [];
+  return Array.isArray(files) ? files.map((file) => String(file).trim()).filter(Boolean) : [];
+}
+
+/**
+ * 归并两处改动来源：git 事实 + 自报。
+ * @returns {{files: string[], source: 'fact'|'self'|'mixed'|'none'}}
+ */
+function collectChangedFiles(db, projectId, commitRefs, selfReported) {
+  const fromFacts = new Set();
+  for (const ref of commitRefs) {
+    for (const file of factFilesFor(db, projectId, refHash(ref))) fromFacts.add(file);
+  }
+  const fromSelf = new Set(
+    (Array.isArray(selfReported) ? selfReported : [])
+      .filter((file) => typeof file === 'string' && file.trim())
+      .map((file) => file.trim().replace(/\\/g, '/')),
+  );
+
+  const merged = [...new Set([...fromFacts, ...fromSelf])];
+  let source = 'none';
+  if (fromFacts.size && fromSelf.size) source = 'mixed';
+  else if (fromFacts.size) source = 'fact';
+  else if (fromSelf.size) source = 'self';
+  return { files: merged, source };
 }
 
 /** 提取提交引用里的 hash；兼容 hash / sha / commit_sha 三种写法。 */
@@ -204,6 +256,13 @@ export function createSubmission(db, input = {}) {
       }
     }
 
+    const changed = collectChangedFiles(
+      db,
+      task.project_id,
+      commitRefs,
+      pick(input, 'changed_files', 'changedFiles'),
+    );
+
     db.prepare(INSERT_SUBMISSION).run(
       submissionId,
       taskId,
@@ -215,6 +274,8 @@ export function createSubmission(db, input = {}) {
       jsonField(input, 'artifacts'),
       encodeJson([...new Set(factIds)]),
       encodeJson(normalizeCheckResults(pick(input, 'check_results', 'checkResults'))),
+      encodeJson(changed.files),
+      changed.source,
       isOwner ? submittedBy : `${submittedBy} (collaborator)`,
       now,
       pick(input, 'created_at', 'createdAt') ?? now,
@@ -315,6 +376,11 @@ export function verifySubmissionCommits(db, submissionId, input = {}) {
   db.prepare('UPDATE submissions SET commit_refs = ? WHERE submission_id = ?')
     .run(encodeJson(refs), submissionId);
 
+  // 事实里可能有提交改动的文件：核对时补全，并重新计算边界。
+  const known = collectChangedFiles(db, projectId, refs, submission.changed_files);
+  db.prepare('UPDATE submissions SET changed_files = ?, changed_files_source = ? WHERE submission_id = ?')
+    .run(encodeJson(known.files), known.source, submissionId);
+
   appendEvent(db, {
     project_id: projectId,
     object_type: 'submission',
@@ -326,7 +392,8 @@ export function verifySubmissionCommits(db, submissionId, input = {}) {
     refs: verified.map((one) => one.hash),
   });
 
-  return { verified, unverified, checked_at: checkedAt };
+  const boundary = checkBoundary({ allowed: task?.allowed_paths ?? [], changed: known.files });
+  return { verified, unverified, checked_at: checkedAt, changed_files: known.files, boundary };
 }
 export function getSubmission(db, submissionId) {
   const submission = parseSubmission(
@@ -334,7 +401,12 @@ export function getSubmission(db, submissionId) {
   );
   if (!submission) return null;
   const facts = factsByIds(db, submission.external_fact_ids).map(summarizeFact);
-  return { ...submission, external_facts: facts };
+  const task = getTask(db, submission.task_id);
+  const boundary = checkBoundary({
+    allowed: task?.allowed_paths ?? [],
+    changed: submission.changed_files ?? [],
+  });
+  return { ...submission, external_facts: facts, boundary };
 }
 
 /** 列出提交，可按 task_id 过滤，按提交时间升序。 */
@@ -348,7 +420,17 @@ export function listSubmissions(db, query = {}) {
        ORDER BY submitted_at ASC, submission_id ASC`,
     )
     .all(...params);
-  return rows.map(parseSubmission);
+  const allowedByTask = new Map();
+  return rows.map((row) => {
+    const parsed = parseSubmission(row);
+    if (!allowedByTask.has(parsed.task_id)) {
+      allowedByTask.set(parsed.task_id, getTask(db, parsed.task_id)?.allowed_paths ?? []);
+    }
+    return {
+      ...parsed,
+      boundary: checkBoundary({ allowed: allowedByTask.get(parsed.task_id), changed: parsed.changed_files }),
+    };
+  });
 }
 
 // -------------------------------------------------------------------- 评审

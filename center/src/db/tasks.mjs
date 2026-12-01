@@ -7,6 +7,7 @@ import { assertProjectExists } from './projects.mjs';
 import { assertQuestionInProject } from './questions.mjs';
 import { getRequirement } from './requirements.mjs';
 import { normalizeDoneWhen } from './checklist.mjs';
+import { isSafePath } from '../boundary/match.mjs';
 import {
   camel,
   codedError,
@@ -22,8 +23,36 @@ import {
 const INSERT_TASK = `INSERT INTO tasks (
   task_id, project_id, requirement_id, serves_item_ids, related_question_id,
   purpose, scope, non_scope, done_when, acceptance_evidence, blocked_by,
-  status, role_hint, created_by, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  status, role_hint, allowed_paths, created_by, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+/**
+ * 校验任务声明的允许路径：非空、非绝对、不含 `..`。
+ * 不填表示未声明边界（不是错误）。
+ */
+function normalizeAllowedPaths(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw codedError('ALLOWED_PATHS_INVALID', 'allowed_paths 必须是数组', 400);
+  }
+  const seen = new Set();
+  const out = [];
+  for (const [index, item] of value.entries()) {
+    const position = `第 ${index + 1} 项`;
+    if (!isSafePath(item)) {
+      throw codedError(
+        'ALLOWED_PATHS_INVALID',
+        `allowed_paths ${position} 非法：不能为空、不能是绝对路径、不能包含 ..`,
+        400,
+      );
+    }
+    const path = String(item).trim().replace(/\\/g, '/');
+    if (seen.has(path)) continue;
+    seen.add(path);
+    out.push(path);
+  }
+  return out;
+}
 
 function parseTask(row) {
   if (!row) return null;
@@ -33,6 +62,7 @@ function parseTask(row) {
     done_when: parseDoneWhen(row.done_when),
     acceptance_evidence: decodeJson(row.acceptance_evidence, []),
     blocked_by: decodeJson(row.blocked_by, []),
+    allowed_paths: decodeJson(row.allowed_paths, []),
   };
 }
 
@@ -115,6 +145,7 @@ export function createTask(db, input = {}) {
     jsonField(input, 'blocked_by'),
     status,
     pick(input, 'role_hint', 'roleHint') ?? null,
+    encodeJson(normalizeAllowedPaths(pick(input, 'allowed_paths', 'allowedPaths'))),
     createdBy,
     now,
   );

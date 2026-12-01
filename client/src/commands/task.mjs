@@ -9,7 +9,7 @@ export const meta = {
   name: 'task',
   usage: 'sap task add --project <prj_id> --purpose <目标> --done-when <条件> '
     + '[--check "条件=命令"] [--serves <item_id> ...] [--question <qst_id>] '
-    + '[--scope ...] [--non-scope ...] [--by <名字>] ｜ '
+    + '[--allow "路径glob" ...] [--scope ...] [--non-scope ...] [--by <名字>] ｜ '
     + 'sap task link-facts --task <task_id> --fact <fact_id> [--fact ...] [--by <名字>] ｜ '
     + 'sap task facts --task <task_id>',
 };
@@ -50,6 +50,7 @@ export async function run(argv, io = {}) {
         done_when: doneWhen,
         serves_item_ids: collectFlagValues(rest, 'serves'),
         related_question_id: flags.question,
+        allowed_paths: collectFlagValues(rest, 'allow'),
         scope: flags.scope,
         non_scope: flags['non-scope'],
         created_by: flags.by,
@@ -62,6 +63,7 @@ export async function run(argv, io = {}) {
         const how = item.check.kind === 'command' ? `命令 ${item.check.run}` : '手动';
         out(`  - ${item.text}（${how}）`);
       }
+      if ((task.allowed_paths || []).length) out(`允许改动：${task.allowed_paths.join('，')}`);
       return 0;
     }
 

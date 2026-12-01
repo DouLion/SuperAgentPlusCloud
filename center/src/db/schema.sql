@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS tasks (
                                          'cancelled')),
   revision             INTEGER NOT NULL DEFAULT 1,
   role_hint            TEXT,
+  allowed_paths        TEXT NOT NULL DEFAULT '[]',
   created_by           TEXT,
   created_at           TEXT NOT NULL
 );
@@ -172,6 +173,8 @@ CREATE TABLE IF NOT EXISTS submissions (
   artifacts      TEXT NOT NULL DEFAULT '[]',
   external_fact_ids TEXT NOT NULL DEFAULT '[]',
   check_results  TEXT NOT NULL DEFAULT '[]',
+  changed_files  TEXT NOT NULL DEFAULT '[]',
+  changed_files_source TEXT NOT NULL DEFAULT 'none',
   submitted_by   TEXT,
   submitted_at   TEXT NOT NULL,
   created_at     TEXT NOT NULL

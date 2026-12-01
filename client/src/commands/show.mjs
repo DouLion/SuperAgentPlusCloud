@@ -95,6 +95,7 @@ async function renderTask(out, taskId) {
   if (task.acceptance_evidence.length > 0) {
     line(out, '预期证据', task.acceptance_evidence.join('；'));
   }
+  line(out, '允许改动', (task.allowed_paths || []).length ? task.allowed_paths.join('，') : '未声明');
 
   out(`认领（${claims.length}）：`);
   for (const claim of claims) {
@@ -121,6 +122,17 @@ async function renderTask(out, taskId) {
     }
     if (submission.artifacts.length > 0) {
       line(out, '产物', submission.artifacts.join('；'));
+    }
+    const changed = submission.changed_files || [];
+    if (changed.length > 0) line(out, '改动文件', `${changed.length} 个`);
+    const boundary = submission.boundary;
+    if (boundary && boundary.status === 'outside') {
+      out(`  越界 ${boundary.outside.length} 个：`);
+      for (const file of boundary.outside) out(`    ! ${file}`);
+    } else if (boundary && boundary.status === 'ok') {
+      out('  边界：在范围内');
+    } else if (boundary && boundary.status === 'undeclared' && changed.length > 0) {
+      out('  边界：未声明');
     }
 
     const reviews = await api.listReviews(submission.submission_id);

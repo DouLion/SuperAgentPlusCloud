@@ -93,6 +93,26 @@ node bin/sap.mjs review --submission <sub_id> --reviewer <名字> --conclusion c
 
 Center 只记录 `check.run`，不执行任何命令。
 
+## 模块边界
+
+```powershell
+# 建任务时声明允许改动的路径（glob）
+node bin/sap.mjs task add --project <prj_id> --purpose "改任务存储" \
+  --done-when "用例通过" --allow "center/src/db/**" --allow "center/test/*.test.mjs" \
+  --serves <item_id>
+
+# 交付时上报改动文件（也可由已同步的 git 事实自动带出）
+node bin/sap.mjs deliver --task <task_id> --worker <名字> --commit "repo@abc1234" \
+  --changed "center/src/db/tasks.mjs"
+```
+
+交付输出会给出边界结论：`在范围内` / `越界 N 个文件`（逐个列出）/ `未声明`。
+越界只标记、不阻断，由评审人判断。
+
+| 错误码 | 含义 |
+|---|---|
+| `ALLOWED_PATHS_INVALID` | 允许路径为空、是绝对路径或包含 `..` |
+
 ## 测试
 
 ```powershell

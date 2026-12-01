@@ -308,6 +308,17 @@ function doneWhenItems() {
   });
 }
 
+/** 最近一次提交，用于展示改动文件与边界判定。 */
+const latestSubmission = computed(() => {
+  const list = submissions.value || [];
+  if (!list.length) return null;
+  return list.reduce((latest, one) => (
+    String(one.submitted_at || '') >= String(latest.submitted_at || '') ? one : latest
+  ), list[0]);
+});
+
+const latestBoundary = computed(() => latestSubmission.value?.boundary || null);
+
 /** 每条完成条件的最近一次评审结果，供列表徽标使用。 */
 const lastResultByCriterion = computed(() => {
   const map = new Map();
@@ -491,6 +502,31 @@ onBeforeUnmount(() => {
                   </el-tag>
                 </li>
               </ul>
+            </div>
+            <div class="done-block">
+              <div class="done-block__title">边界</div>
+              <div class="desc-grid">
+                <span class="desc-label">允许改动</span>
+                <span v-if="(task.allowed_paths || []).length">
+                  <span v-for="path in task.allowed_paths" :key="path" class="mono" style="margin-right: 8px">{{ path }}</span>
+                </span>
+                <span v-else>未声明</span>
+                <span class="desc-label">最近提交</span>
+                <span v-if="latestSubmission">
+                  改动 {{ (latestSubmission.changed_files || []).length }} 个文件
+                  <span class="muted">
+                    {{ { fact: '来自提交事实', self: '自报', mixed: '事实 + 自报', none: '无记录' }[latestSubmission.changed_files_source] || '' }}
+                  </span>
+                </span>
+                <span v-else>—</span>
+              </div>
+              <div v-if="latestBoundary && latestBoundary.status === 'outside'" class="boundary-outside">
+                <el-tag type="danger" size="small">越界 {{ latestBoundary.outside.length }} 个文件</el-tag>
+                <div v-for="file in latestBoundary.outside.slice(0, 5)" :key="file" class="mono muted">{{ file }}</div>
+                <div v-if="latestBoundary.outside.length > 5" class="muted">
+                  等 {{ latestBoundary.outside.length }} 个
+                </div>
+              </div>
             </div>
           </div>
 

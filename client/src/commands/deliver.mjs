@@ -8,7 +8,7 @@ export const meta = {
   name: 'deliver',
   usage:
     'sap deliver --task <task_id> --worker <worker_id> --commit <repo@hash> [--check-result "条件=结果"] '
-    + '[--summary ...] [--self-test ...] [--gap ...] [--resolve-question]',
+    + '[--changed "路径" ...] [--summary ...] [--self-test ...] [--gap ...] [--resolve-question]',
 };
 
 /** 解析 "条件=结果" 形式的自测结果。 */
@@ -39,6 +39,7 @@ export async function run(argv, io = {}) {
   const err = io.stderr || ((line) => console.error(line));
 
   const { flags } = parseArgs(argv);
+  const options = { url: io.url, env: io.env, fetchImpl: io.fetchImpl };
   const rawCommits = collectFlagValues(argv, 'commit');
   const gaps = collectFlagValues(argv, 'gap');
 
@@ -86,15 +87,26 @@ export async function run(argv, io = {}) {
       self_test: optionalFlag(flags, 'self-test'),
       known_gaps: gaps,
       check_results: checkResults,
+      changed_files: collectFlagValues(argv, 'changed'),
       submitted_by: workerId,
       claim_id: optionalFlag(flags, 'claim'),
       fencing_token: fencingRaw === undefined ? undefined : Number(fencingRaw),
       // 探索任务交付时顺手回答关联的待决问题。
       resolve_question: flags['resolve-question'] === true || flags['resolve-question'] === 'true',
-    });
+    }, options);
 
     out(`提交已登记：${submission.submission_id}`);
     out(`任务：${taskId}　提交人：${submission.submitted_by}`);
+    const boundary = submission.boundary;
+    if (boundary) {
+      const changedCount = (boundary.changed || []).length;
+      if (boundary.status === 'undeclared') out(`边界：未声明（改动 ${changedCount} 个文件）`);
+      else if (boundary.status === 'ok') out(`边界：在范围内（改动 ${changedCount} 个文件）`);
+      else {
+        out(`边界：越界 ${boundary.outside.length} 个文件`);
+        for (const file of boundary.outside.slice(0, 10)) out(`  ! ${file}`);
+      }
+    }
     if (submission.contribution) {
       out('说明：本次为协作者贡献，任务状态由 owner 提交时推进。');
     }
