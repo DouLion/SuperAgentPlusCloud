@@ -40,8 +40,9 @@ node bin/sap.mjs --help
 | `tasks` | 查看任务、范围与完成条件 | T3 |
 | `claim` | 原子认领任务 | T3 |
 | `release` | 认领者本人释放任务 | T3 |
-| `deliver` | 提交成果（commit 引用、自测证据） | T4 |
-| `review` | 按完成条件逐项评审（确认 / 打回 / 需补充） | T4 |
+| `deliver` | 提交成果（commit 引用、自测证据、`--check-result`） | T4 |
+| `review` | 按完成条件逐项评审（确认 / 打回 / 需补充），必须逐条覆盖 | T4 |
+| `task` | 创建任务（`add`，支持 `--check "条件=命令"`）、关联外部事实 | G 枝 |
 | `trunk` | 主干条目：查看、提出、确认生效、退役 | T6 |
 | `change` | 主干变更：发起、确认、生效、关闭 | T5 |
 | `impact` | 影响项登记与逐项处置 | T5 |
@@ -67,6 +68,30 @@ node bin/sap.mjs trunk retire --item <item_id> --by <名字>
 
 参数解析统一放在 `client/src/commands/`，HTTP 调用集中在 `client/src/api.mjs`。
 新增命令时两处都要同步登记。
+
+## 按块验收
+
+```powershell
+# 建任务：一条手动条件 + 一条命令检查
+node bin/sap.mjs task add --project <prj_id> --purpose "实现导出" \
+  --done-when "接口返回列表" --done-when "错误码有测试" \
+  --check "错误码有测试=npm test" --serves <item_id> --by <名字>
+
+# 评审：逐条给结果，可记录实际执行的命令
+node bin/sap.mjs review --submission <sub_id> --reviewer <名字> --conclusion confirm \
+  --criterion "接口返回列表|通过|截图" --criterion "错误码有测试|通过|用例" \
+  --ran "错误码有测试=npm test"
+```
+
+确认时必须覆盖全部 `done_when`，未覆盖或有未通过项会被拒绝：
+
+| 错误码 | 含义 |
+|---|---|
+| `DONE_WHEN_UNCOVERED` | 有完成条件未覆盖，返回 `uncovered` 列表 |
+| `CRITERION_FAILED` | 有完成条件未通过，返回 `failed` 列表 |
+| `CRITERION_UNKNOWN` | 评审条目不在任务完成条件中，返回 `unknown` 列表 |
+
+Center 只记录 `check.run`，不执行任何命令。
 
 ## 测试
 

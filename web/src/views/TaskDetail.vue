@@ -300,6 +300,32 @@ async function submitDelivery() {
   }
 }
 
+function doneWhenItems() {
+  return (task.value?.done_when || []).map((item) => {
+    const text = typeof item === 'string' ? item : item.text;
+    const check = typeof item === 'string' ? { kind: 'manual' } : (item.check || { kind: 'manual' });
+    return { text, check };
+  });
+}
+
+/** 每条完成条件的最近一次评审结果，供列表徽标使用。 */
+const lastResultByCriterion = computed(() => {
+  const map = new Map();
+  for (const submission of submissions.value) {
+    for (const review of reviewsMap.value[submission.submission_id] || []) {
+      for (const item of review.criterion_results || []) {
+        map.set(item.criterion, item.result);
+      }
+    }
+  }
+  return map;
+});
+
+function resultText(raw) {
+  if (!raw) return '未覆盖';
+  return ['pass', 'ok', 'passed', '通过'].includes(String(raw).toLowerCase()) ? '通过' : '未通过';
+}
+
 function openReview() {
   const last = submissions.value[submissions.value.length - 1];
   Object.assign(reviewForm, {
@@ -307,7 +333,12 @@ function openReview() {
     reviewer_id: workerId.value || '',
     conclusion: '',
     reason: '',
-    criteria: [{ criterion: '', result: '', evidence: '' }],
+    criteria: doneWhenItems().map((item) => ({
+      criterion: item.text,
+      result: '',
+      evidence: '',
+      ran: item.check.kind === 'command' ? item.check.run : '',
+    })),
   });
   reviewVisible.value = true;
 }
@@ -318,11 +349,22 @@ async function submitReview() {
       criterion: item.criterion.trim(),
       result: item.result.trim(),
       evidence: item.evidence.trim(),
+      ran: item.ran?.trim() || undefined,
     }))
     .filter((item) => item.criterion && item.result);
-  if (reviewForm.conclusion === 'confirm' && criteria.length === 0) {
-    ElMessage.error('结论为 confirm 时必须提供至少一条完成条件结果');
-    return;
+  if (reviewForm.conclusion === 'confirm') {
+    const uncovered = doneWhenItems()
+      .map((item) => item.text)
+      .filter((text) => !criteria.some((one) => one.criterion === text));
+    if (uncovered.length > 0) {
+      ElMessage.error(`还有 ${uncovered.length} 条完成条件未填写结果：${uncovered.join('；')}`);
+      return;
+    }
+    const failed = criteria.filter((one) => !['pass', 'ok', 'passed', '通过'].includes(one.result.toLowerCase()));
+    if (failed.length > 0) {
+      ElMessage.error(`有 ${failed.length} 条完成条件未通过，不能确认：${failed.map((one) => one.criterion).join('；')}`);
+      return;
+    }
   }
   if (reviewForm.conclusion === 'reject' && !reviewForm.reason.trim()) {
     ElMessage.error('结论为 reject 时必须填写理由');
@@ -434,7 +476,20 @@ onBeforeUnmount(() => {
             <div class="done-block">
               <div class="done-block__title">完成条件（评审逐条对照）</div>
               <ul class="done-list">
-                <li v-for="(done, i) in task.done_when || []" :key="i">{{ done }}</li>
+                <li v-for="(done, i) in doneWhenItems()" :key="i">
+                  <span>{{ done.text }}</span>
+                  <span class="muted">
+                    {{ done.check.kind === 'command' ? `命令 ${done.check.run}` : '手动' }}
+                  </span>
+                  <el-tag
+                    size="small"
+                    :type="resultText(lastResultByCriterion.get(done.text)) === '通过'
+                      ? 'success'
+                      : resultText(lastResultByCriterion.get(done.text)) === '未通过' ? 'danger' : 'info'"
+                  >
+                    {{ resultText(lastResultByCriterion.get(done.text)) }}
+                  </el-tag>
+                </li>
               </ul>
             </div>
           </div>
@@ -709,13 +764,22 @@ onBeforeUnmount(() => {
           </el-select>
         </el-form-item>
         <el-form-item label="完成条件结果">
-          <div v-for="(item, index) in reviewForm.criteria" :key="index" style="display: flex; gap: 6px; margin-bottom: 6px">
-            <el-input v-model="item.criterion" placeholder="条件" />
-            <el-input v-model="item.result" placeholder="结果" />
-            <el-input v-model="item.evidence" placeholder="证据" style="width: 160px" />
+          <div
+            v-for="(item, index) in reviewForm.criteria"
+            :key="index"
+            class="review-row"
+            :class="{ 'review-row--missing': !item.result }"
+          >
+            <span class="review-row__text">{{ item.criterion }}</span>
+            <el-select v-model="item.result" placeholder="结果" style="width: 110px">
+              <el-option value="pass" label="通过" />
+              <el-option value="fail" label="未通过" />
+            </el-select>
+            <el-input v-model="item.evidence" placeholder="证据" style="width: 150px" />
+            <el-input v-model="item.ran" placeholder="实际执行命令" style="width: 180px" />
             <el-button text type="danger" @click="reviewForm.criteria.splice(index, 1)">删除</el-button>
           </div>
-          <el-button size="small" text @click="reviewForm.criteria.push({ criterion: '', result: '', evidence: '' })">
+          <el-button size="small" text @click="reviewForm.criteria.push({ criterion: '', result: '', evidence: '', ran: '' })">
             + 增加条件
           </el-button>
         </el-form-item>
@@ -770,6 +834,32 @@ onBeforeUnmount(() => {
   padding-left: 18px;
   font-size: 12px;
   color: var(--sap-text-secondary);
+}
+
+.done-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.review-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.review-row__text {
+  width: 200px;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-row--missing .review-row__text {
+  color: var(--el-color-danger);
 }
 
 .review-block {

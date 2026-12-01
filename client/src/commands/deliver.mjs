@@ -7,8 +7,18 @@ import { formatCommitRef, printError } from '../format.mjs';
 export const meta = {
   name: 'deliver',
   usage:
-    'sap deliver --task <task_id> --worker <worker_id> --commit <repo@hash> [--summary ...] [--self-test ...] [--gap ...] [--resolve-question]',
+    'sap deliver --task <task_id> --worker <worker_id> --commit <repo@hash> [--check-result "条件=结果"] '
+    + '[--summary ...] [--self-test ...] [--gap ...] [--resolve-question]',
 };
+
+/** 解析 "条件=结果" 形式的自测结果。 */
+function parseCheckResult(raw, index) {
+  const eq = raw.indexOf('=');
+  if (eq <= 0 || eq === raw.length - 1) {
+    throw new Error(`--check-result 第 ${index + 1} 项格式应为 "条件=结果"，当前为：${raw}`);
+  }
+  return { criterion: raw.slice(0, eq).trim(), result: raw.slice(eq + 1).trim(), evidence: '' };
+}
 
 /** 解析 repo@hash 形式的 commit 引用为结构化对象。 */
 function parseCommitRef(raw, index) {
@@ -58,6 +68,15 @@ export async function run(argv, io = {}) {
     return 1;
   }
 
+  let checkResults;
+  try {
+    checkResults = collectFlagValues(argv, 'check-result').map(parseCheckResult);
+  } catch (error) {
+    printError(error, err);
+    err(`用法：${meta.usage}`);
+    return 1;
+  }
+
   try {
     const fencingRaw = optionalFlag(flags, 'fencing');
     const submission = await api.createSubmission(taskId, {
@@ -66,6 +85,7 @@ export async function run(argv, io = {}) {
       summary: optionalFlag(flags, 'summary') ?? `任务 ${taskId} 的成果提交`,
       self_test: optionalFlag(flags, 'self-test'),
       known_gaps: gaps,
+      check_results: checkResults,
       submitted_by: workerId,
       claim_id: optionalFlag(flags, 'claim'),
       fencing_token: fencingRaw === undefined ? undefined : Number(fencingRaw),

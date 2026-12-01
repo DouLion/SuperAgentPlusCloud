@@ -8,20 +8,42 @@ import { printError } from '../format.mjs';
 export const meta = {
   name: 'review',
   usage:
-    'sap review --submission <sub_id> --reviewer <reviewer_id> --conclusion <confirm|reject|needs_info> [--criterion "条件=结果" ...] [--reason ...]',
+    'sap review --submission <sub_id> --reviewer <reviewer_id> --conclusion <confirm|reject|needs_info> '
+    + '[--criterion "条件|结果|证据"] [--criterion "条件=结果"] [--ran "条件=命令"] [--reason ...]',
 };
 
-/** 解析 "条件=结果" 形式的逐项条件结果；证据未由 CLI 提供时明确标注。 */
+/**
+ * 解析逐条评审：
+ * - "条件|结果|证据"（推荐，证据可空）
+ * - "条件=结果"（兼容旧写法）
+ */
 function parseCriterion(raw, index) {
+  const position = `第 ${index + 1} 项`;
+  if (raw.includes('|')) {
+    const [criterion, result, evidence] = raw.split('|').map((one) => one.trim());
+    if (!criterion || !result) {
+      throw new Error(`--criterion ${position} 格式应为 "条件|结果|证据"，当前为：${raw}`);
+    }
+    return { criterion, result, evidence: evidence ?? '' };
+  }
   const eq = raw.indexOf('=');
   if (eq <= 0 || eq === raw.length - 1) {
-    throw new Error(`--criterion 第 ${index + 1} 项格式应为 "条件=结果"，当前为：${raw}`);
+    throw new Error(`--criterion ${position} 格式应为 "条件|结果|证据" 或 "条件=结果"，当前为：${raw}`);
   }
   return {
-    criterion: raw.slice(0, eq),
-    result: raw.slice(eq + 1),
+    criterion: raw.slice(0, eq).trim(),
+    result: raw.slice(eq + 1).trim(),
     evidence: 'CLI 未提供独立证据',
   };
+}
+
+/** 解析 "条件=命令" 形式的实际执行命令。 */
+function parseRan(raw, index) {
+  const eq = raw.indexOf('=');
+  if (eq <= 0 || eq === raw.length - 1) {
+    throw new Error(`--ran 第 ${index + 1} 项格式应为 "条件=命令"，当前为：${raw}`);
+  }
+  return { criterion: raw.slice(0, eq).trim(), run: raw.slice(eq + 1).trim() };
 }
 
 /**
@@ -68,6 +90,14 @@ export async function run(argv, io = {}) {
   let criterionResults;
   try {
     criterionResults = rawCriteria.map(parseCriterion);
+    const ranList = collectFlagValues(argv, 'ran').map(parseRan);
+    for (const ran of ranList) {
+      const hit = criterionResults.find((item) => item.criterion === ran.criterion);
+      if (!hit) {
+        throw new Error(`--ran 引用了不存在的条件：${ran.criterion}`);
+      }
+      hit.ran = ran.run;
+    }
   } catch (error) {
     printError(error, err);
     err(`用法：${meta.usage}`);
@@ -75,18 +105,23 @@ export async function run(argv, io = {}) {
   }
 
   try {
+    const options = { url: io.url, env: io.env, fetchImpl: io.fetchImpl };
     const review = await api.createReview(submissionId, {
       reviewer_id: reviewerId,
       conclusion,
       criterion_results: criterionResults,
       reason,
-    });
+    }, options);
 
     out(`评审已记录：${review.review_id}`);
     out(
       `提交：${submissionId}　结论：${review.conclusion}　自审：${review.self_review ? '是' : '否'}`,
     );
     out(`评审时间：${review.reviewed_at}`);
+    if (review.coverage) {
+      const { total, passed, failed, uncovered } = review.coverage;
+      out(`完成条件：${total} 条，通过 ${passed}，未通过 ${failed}，未覆盖 ${uncovered.length}`);
+    }
     if (review.reason) out(`理由：${review.reason}`);
     return 0;
   } catch (error) {

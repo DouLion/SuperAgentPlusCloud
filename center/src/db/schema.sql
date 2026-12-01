@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS submissions (
   known_gaps     TEXT NOT NULL DEFAULT '[]',
   artifacts      TEXT NOT NULL DEFAULT '[]',
   external_fact_ids TEXT NOT NULL DEFAULT '[]',
+  check_results  TEXT NOT NULL DEFAULT '[]',
   submitted_by   TEXT,
   submitted_at   TEXT NOT NULL,
   created_at     TEXT NOT NULL

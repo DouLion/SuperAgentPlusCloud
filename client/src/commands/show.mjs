@@ -63,6 +63,18 @@ async function renderTask(out, taskId) {
     api.listSubmissions(taskId),
   ]);
 
+  // 每条完成条件的最近一次评审结果：通过 / 未通过 / 未覆盖（没有记录）。
+  const reviewLists = await Promise.all(submissions.map((one) => api.listReviews(one.submission_id)));
+  const lastByCriterion = new Map();
+  for (const reviews of reviewLists) {
+    for (const review of reviews) {
+      for (const item of review.criterion_results || []) {
+        const passed = ['pass', 'ok', 'passed', '通过'].includes(String(item.result).toLowerCase());
+        lastByCriterion.set(item.criterion, passed ? '通过' : '未通过');
+      }
+    }
+  }
+
   out(`任务 ${task.task_id}`);
   line(out, '项目', task.project_id);
   line(out, '需求', task.requirement_id);
@@ -72,7 +84,13 @@ async function renderTask(out, taskId) {
   if (task.non_scope) line(out, '非范围', task.non_scope);
   if (task.done_when.length > 0) {
     out('  完成条件：');
-    for (const item of task.done_when) out(`    - ${item}`);
+    for (const item of task.done_when) {
+      const text = typeof item === 'string' ? item : item.text;
+      const check = typeof item === 'string' ? { kind: 'manual' } : (item.check || { kind: 'manual' });
+      const how = check.kind === 'command' ? `命令 ${check.run}` : '手动';
+      const last = lastByCriterion.get(text) || '未覆盖';
+      out(`    - ${text}（${how}）　最近：${last}`);
+    }
   }
   if (task.acceptance_evidence.length > 0) {
     line(out, '预期证据', task.acceptance_evidence.join('；'));

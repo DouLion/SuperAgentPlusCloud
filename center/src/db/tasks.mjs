@@ -6,6 +6,7 @@ import { TASK_STATUSES } from './enums.mjs';
 import { assertProjectExists } from './projects.mjs';
 import { assertQuestionInProject } from './questions.mjs';
 import { getRequirement } from './requirements.mjs';
+import { normalizeDoneWhen } from './checklist.mjs';
 import {
   camel,
   codedError,
@@ -29,10 +30,27 @@ function parseTask(row) {
   return {
     ...row,
     serves_item_ids: decodeJson(row.serves_item_ids, []),
-    done_when: decodeJson(row.done_when, []),
+    done_when: parseDoneWhen(row.done_when),
     acceptance_evidence: decodeJson(row.acceptance_evidence, []),
     blocked_by: decodeJson(row.blocked_by, []),
   };
+}
+
+/** 旧数据里 done_when 存的是字符串数组；读出时统一补成 { text, check }。 */
+function parseDoneWhen(raw) {
+  const list = decodeJson(raw, []);
+  if (!Array.isArray(list)) return [];
+  return list.map((item) => {
+    if (typeof item === 'string') return { text: item, check: { kind: 'manual' } };
+    if (!item || typeof item !== 'object') return { text: String(item), check: { kind: 'manual' } };
+    const check = item.check && typeof item.check === 'object' ? item.check : { kind: 'manual' };
+    return {
+      text: String(item.text ?? ''),
+      check: check.kind === 'command'
+        ? { kind: 'command', run: String(check.run ?? '') }
+        : { kind: 'manual' },
+    };
+  });
 }
 
 /**
@@ -45,14 +63,7 @@ export function createTask(db, input = {}) {
   const taskId = pick(input, 'task_id', 'taskId') ?? newId('task');
   const projectId = required(input, 'project_id', 'projectId');
   const purpose = required(input, 'purpose');
-  const doneWhen = pick(input, 'done_when', 'doneWhen');
-
-  if (!Array.isArray(doneWhen) || doneWhen.length === 0) {
-    throw new Error('缺少必填字段：done_when（必须是非空数组）');
-  }
-  if (doneWhen.some((item) => typeof item !== 'string' || item.trim() === '')) {
-    throw new Error('done_when 的每一项都必须是非空字符串');
-  }
+  const doneWhen = normalizeDoneWhen(pick(input, 'done_when', 'doneWhen'));
 
   const status = pick(input, 'status') ?? 'draft';
   if (!TASK_STATUSES.includes(status)) {

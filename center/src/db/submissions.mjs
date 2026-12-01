@@ -8,6 +8,7 @@ import { assertClaimValid, activeOwnerClaim } from './claims.mjs';
 import { getTask } from './tasks.mjs';
 import { factsByIds, summarizeFact } from './facts.mjs';
 import { answerQuestion, getQuestion } from './questions.mjs';
+import { coverageOf, normalizeResult } from './checklist.mjs';
 import {
   decodeJson,
   encodeJson,
@@ -20,8 +21,8 @@ import {
 
 const INSERT_SUBMISSION = `INSERT INTO submissions (
   submission_id, task_id, claim_id, commit_refs, summary, self_test,
-  known_gaps, artifacts, external_fact_ids, submitted_by, submitted_at, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  known_gaps, artifacts, external_fact_ids, check_results, submitted_by, submitted_at, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 function parseSubmission(row) {
   if (!row) return null;
@@ -31,6 +32,7 @@ function parseSubmission(row) {
     known_gaps: decodeJson(row.known_gaps, []),
     artifacts: decodeJson(row.artifacts, []),
     external_fact_ids: decodeJson(row.external_fact_ids, []),
+    check_results: decodeJson(row.check_results, []),
   };
 }
 
@@ -79,6 +81,37 @@ function normalizeCommitRefs(value) {
     throw new Error(`commit_refs ${position} 必须是非空字符串或对象`);
   });
   return value;
+}
+
+/**
+ * 校验提交携带的自测结果：只做形状检查，不参与门禁。
+ * 每项 { criterion, result, evidence?, ran? }。
+ */
+function normalizeCheckResults(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error('check_results 必须是数组');
+  return value.map((item, index) => {
+    const position = `第 ${index + 1} 项`;
+    if (!item || typeof item !== 'object') {
+      throw Object.assign(new Error(`check_results ${position} 必须是对象`), {
+        code: 'CHECK_RESULT_INVALID',
+        status: 400,
+      });
+    }
+    const criterion = pick(item, 'criterion');
+    if (!criterion || String(criterion).trim() === '') {
+      throw Object.assign(new Error(`check_results ${position} 缺少 criterion`), {
+        code: 'CHECK_RESULT_INVALID',
+        status: 400,
+      });
+    }
+    return {
+      criterion: String(criterion).trim(),
+      result: normalizeResult(pick(item, 'result')),
+      evidence: pick(item, 'evidence') ?? '',
+      ran: pick(item, 'ran') ?? null,
+    };
+  });
 }
 
 /**
@@ -181,6 +214,7 @@ export function createSubmission(db, input = {}) {
       jsonField(input, 'known_gaps'),
       jsonField(input, 'artifacts'),
       encodeJson([...new Set(factIds)]),
+      encodeJson(normalizeCheckResults(pick(input, 'check_results', 'checkResults'))),
       isOwner ? submittedBy : `${submittedBy} (collaborator)`,
       now,
       pick(input, 'created_at', 'createdAt') ?? now,
@@ -329,7 +363,7 @@ function parseReview(row) {
   return { ...row, criterion_results: decodeJson(row.criterion_results, []) };
 }
 
-/** 校验逐项条件结果：每项至少含 criterion 与 result，evidence 可空。 */
+/** 校验逐项条件结果：每项至少含 criterion 与 result；evidence / ran 可空。 */
 function normalizeCriterionResults(value) {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new Error('criterion_results 必须是数组');
@@ -342,7 +376,13 @@ function normalizeCriterionResults(value) {
     const result = pick(item, 'result');
     if (!criterion) throw new Error(`criterion_results ${position} 缺少 criterion`);
     if (!result) throw new Error(`criterion_results ${position} 缺少 result`);
-    return { criterion, result, evidence: pick(item, 'evidence') ?? '' };
+    const ran = pick(item, 'ran');
+    return {
+      criterion: String(criterion).trim(),
+      result: normalizeResult(result) === 'pass' ? 'pass' : 'fail',
+      evidence: pick(item, 'evidence') ?? '',
+      ran: ran === undefined || ran === null || String(ran).trim() === '' ? null : String(ran).trim(),
+    };
   });
 }
 
@@ -381,6 +421,32 @@ export function createReview(db, input = {}) {
 
   const task = getTask(db, submission.task_id);
   if (!task) throw new Error(`任务不存在：${submission.task_id}`);
+
+  // 按块验收：评审条目必须能对上任务的完成条件，不能自造。
+  const coverage = coverageOf(task.done_when, criterionResults);
+  if (coverage.unknown.length > 0) {
+    throw Object.assign(
+      new Error(`评审条目不在任务完成条件中：${coverage.unknown.join('；')}`),
+      { code: 'CRITERION_UNKNOWN', status: 400, details: { unknown: coverage.unknown } },
+    );
+  }
+  if (conclusion === 'confirm') {
+    if (coverage.uncovered.length > 0) {
+      throw Object.assign(
+        new Error(`还有 ${coverage.uncovered.length} 条完成条件未覆盖：${coverage.uncovered.join('；')}`),
+        { code: 'DONE_WHEN_UNCOVERED', status: 400, details: { uncovered: coverage.uncovered } },
+      );
+    }
+    if (coverage.failed > 0) {
+      const failed = criterionResults
+        .filter((item) => item.result !== 'pass')
+        .map((item) => item.criterion);
+      throw Object.assign(
+        new Error(`有 ${coverage.failed} 条完成条件未通过：${failed.join('；')}`),
+        { code: 'CRITERION_FAILED', status: 400, details: { failed } },
+      );
+    }
+  }
 
   // 自审自动判定：评审者即提交者时为真，不依赖调用方传入。
   const selfReview = reviewerId === submission.submitted_by ? 1 : 0;
@@ -446,7 +512,7 @@ export function createReview(db, input = {}) {
 
     const review = getReview(db, reviewId);
     db.exec('COMMIT');
-    return review;
+    return { ...review, coverage };
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;

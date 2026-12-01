@@ -430,7 +430,7 @@ test('事件：提交与各评审结论都写入事件', () => {
     submission_id: confirmedSub.submission_id,
     reviewer_id: 'reviewer_a',
     conclusion: 'confirm',
-    criterion_results: [{ criterion: '条件一', result: '通过', evidence: '无' }],
+    criterion_results: [{ criterion: '有完整事件链', result: '通过', evidence: '无' }],
   });
 
   const rejected = claimTask(db, makeTask().task_id, 'worker_a');

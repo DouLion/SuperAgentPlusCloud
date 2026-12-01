@@ -81,7 +81,7 @@ test('任务：必填校验（缺 purpose / done_when / 空数组 / 不存在项
       purpose: '导出任务',
       done_when: ['条件', ''],
     }),
-    /done_when 的每一项/,
+    /第 2 条完成条件不能为空/,
   );
   assert.throws(
     () => createTask(db, { purpose: '导出任务', done_when: ['可检验'] }),
@@ -116,7 +116,10 @@ test('任务：创建后默认 draft，JSON 字段往返一致，可按条件过
   assert.equal(task.status, 'draft');
   assert.equal(task.project_id, project.project_id);
   assert.equal(task.requirement_id, requirement.requirement_id);
-  assert.deepEqual(task.done_when, ['接口返回任务列表', '空项目返回空数组']);
+  assert.deepEqual(task.done_when, [
+    { text: '接口返回任务列表', check: { kind: 'manual' } },
+    { text: '空项目返回空数组', check: { kind: 'manual' } },
+  ]);
   assert.deepEqual(task.serves_item_ids, ['item_a']);
   assert.deepEqual(task.acceptance_evidence, ['接口响应样例']);
   assert.deepEqual(task.blocked_by, ['task_other']);

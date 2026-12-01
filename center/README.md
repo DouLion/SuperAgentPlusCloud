@@ -57,14 +57,14 @@ center/
 | `GET` | `/requirements/:id/decisions` | 决定列表 |
 | `GET` | `/requirements/:id/timeline` | 需求相关事件时间线 |
 | `POST` | `/requirements/:id/tasks` | 批量拆解任务并开放 |
-| `GET/POST` | `/tasks` | 任务列表 / 新建（创建后自动开放） |
+| `GET/POST` | `/tasks` | 任务列表 / 新建（创建后自动开放）；`done_when` 支持 `{text, check}` |
 | `GET` | `/tasks/:id` | 任务详情 |
 | `POST` | `/tasks/:id/claim` | 原子认领，body `{worker_id}` |
 | `POST` | `/tasks/:id/release` | 认领者本人释放 |
 | `GET` | `/tasks/:id/claims` | 认领历史 |
 | `GET/POST` | `/tasks/:id/submissions` | 提交列表 / 提交成果 |
 | `GET` | `/submissions/:id` | 提交详情 |
-| `POST` | `/submissions/:id/review` | 评审（confirm/reject/needs_info） |
+| `POST` | `/submissions/:id/review` | 评审；`confirm` 必须逐条覆盖 `done_when`，返回 `coverage` |
 | `GET` | `/submissions/:id/reviews` | 评审列表 |
 | `GET/POST` | `/trunk-changes` | 主干变更列表 / 发起变更 |
 | `GET` | `/trunk-changes/:id` | 变更详情 |
