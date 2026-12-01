@@ -15,6 +15,7 @@ export const DEFAULT_DB_PATH = path.join(PACKAGE_ROOT, 'data', 'center.db');
 
 // reset() 按依赖倒序删表；表名硬编码以避免解析 SQL 文本。
 const TABLES = [
+  'questions',
   'diagrams',
   'notification_prefs',
   'notifications',
@@ -288,6 +289,7 @@ export function migrate(db = openStore()) {
   ensureImpactSourceColumns(db);
   // 依赖 source_type/source_id 的索引必须在补列之后创建，否则旧库会因缺列启动失败。
   db.exec('CREATE INDEX IF NOT EXISTS idx_impact_items_source ON impact_items (source_type, source_id)');
+  ensureColumn(db, 'impact_items', 'owner_source', 'TEXT');
   ensureColumn(db, 'command_ledger', 'replay_count', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'actors', 'is_admin', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'submissions', 'external_fact_ids', "TEXT NOT NULL DEFAULT '[]'");

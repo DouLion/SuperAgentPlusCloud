@@ -154,10 +154,17 @@ export const api = {
   observabilityActors: () => request('GET', '/observability/actors'),
   observabilityStuck: (query) => request('GET', `/observability/stuck${queryString(query)}`),
   observabilityStats: (query) => request('GET', `/observability/stats${queryString(query)}`),
-  listSubmissions: (taskId) =>
-    request('GET', `/tasks/${encodeURIComponent(taskId)}/submissions`),
+  listSubmissions: (taskId) => request('GET', `/tasks/${encodeURIComponent(taskId)}/submissions`),
   createSubmission: (taskId, input) =>
     request('POST', `/tasks/${encodeURIComponent(taskId)}/submissions`, input),
+
+  // 待决问题
+  listQuestions: (query) => request('GET', `/questions${queryString(query)}`),
+  createQuestion: (input) => request('POST', '/questions', input),
+  answerQuestion: (id, input) =>
+    request('POST', `/questions/${encodeURIComponent(id)}/answer`, input),
+  dropQuestion: (id, input) =>
+    request('POST', `/questions/${encodeURIComponent(id)}/drop`, input),
   getSubmission: (id) => request('GET', `/submissions/${encodeURIComponent(id)}`),
   listReviews: (id) => request('GET', `/submissions/${encodeURIComponent(id)}/reviews`),
   createReview: (id, input) =>

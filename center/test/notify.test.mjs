@@ -11,6 +11,7 @@ import { createActor, addMember } from '../src/db/actors.mjs';
 import { createTrunkItem, confirmTrunkItem } from '../src/db/trunk.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
 import { createTask, openTask, getTask } from '../src/db/tasks.mjs';
+import { createQuestion } from '../src/db/questions.mjs';
 import { listNotifications, markAllRead, markRead, unreadCount, savePrefs } from '../src/db/notifications.mjs';
 import { scanNotifications } from '../src/notify/scan.mjs';
 import { createBackup, healthReport, verifyBackup } from '../src/reliability/backup.mjs';
@@ -81,9 +82,10 @@ test('新需求：direction/owner 收到 decision_required', () => {
 test('偏好关闭后不再发送，重新开启恢复', () => {
   const { project, owner, contributor } = seedProject();
   savePrefs(db, contributor.actor_id, [{ kind: 'task_available', enabled: false }]);
+  const question = createQuestion(db, { project_id: project.project_id, text: '导出范围待定' });
   const task = createTask(db, {
     project_id: project.project_id, purpose: '第二个导出', done_when: ['可导出'], serves_item_ids: [],
-    related_question_id: 'q-1',
+    related_question_id: question.question_id,
   });
   openTask(db, task.task_id, { actor: 'test' });
   const contributorInbox = listNotifications(db, { actor_id: contributor.actor_id });

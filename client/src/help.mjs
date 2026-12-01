@@ -36,6 +36,7 @@ export const IMPLEMENTED_COMMANDS = [
   'candidates',
   'observe',
   'material',
+  'question',
   'notify',
   'admin',
   'fact',
@@ -89,8 +90,8 @@ export const PLANNED_COMMANDS = [
   },
   {
     name: 'deliver',
-    usage: 'sap deliver --task <task_id> --worker <worker_id> --commit <repo@hash> [--claim <claim_id>] [--fencing <token>] [--summary ...] [--self-test ...] [--gap ...]',
-    desc: '提交成果：commit 引用、自测与已知缺口',
+    usage: 'sap deliver --task <task_id> --worker <worker_id> --commit <repo@hash> [--claim <claim_id>] [--fencing <token>] [--summary ...] [--self-test ...] [--gap ...] [--resolve-question]',
+    desc: '提交成果：commit 引用、自测与已知缺口；探索任务可用 --resolve-question 关闭待决问题',
     implemented: true,
   },
   {
@@ -223,6 +224,12 @@ export const PLANNED_COMMANDS = [
     name: 'material',
     usage: 'sap material add|list|show|extract|accept|reject ...',
     desc: '材料导入与 AI 提取：只产生草稿，采纳后才生成需求或约定',
+    implemented: true,
+  },
+  {
+    name: 'question',
+    usage: 'sap question add --project <id> --text <问题> ｜ list --project <id> [--status open] ｜ answer <id> --answer <结论> --by <名字> ｜ drop <id> --reason <理由>',
+    desc: '待决问题：探索任务可以关联它，不必虚构主干条目',
     implemented: true,
   },
   {

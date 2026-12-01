@@ -7,6 +7,7 @@ import { REVIEW_CONCLUSIONS } from './enums.mjs';
 import { assertClaimValid, activeOwnerClaim } from './claims.mjs';
 import { getTask } from './tasks.mjs';
 import { factsByIds, summarizeFact } from './facts.mjs';
+import { answerQuestion, getQuestion } from './questions.mjs';
 import {
   decodeJson,
   encodeJson,
@@ -188,6 +189,26 @@ export function createSubmission(db, input = {}) {
     if (isOwner) {
       db.prepare(`UPDATE tasks SET status = 'submitted', revision = revision + 1 WHERE task_id = ?`)
         .run(taskId);
+    }
+
+    // 探索任务交付时可以顺手回答关联的待决问题（同事务内完成）。
+    const resolveQuestion = pick(input, 'resolve_question', 'resolveQuestion');
+    if (resolveQuestion === true || resolveQuestion === 'true') {
+      const questionId = task.related_question_id;
+      if (!questionId || String(questionId).trim() === '') {
+        throw Object.assign(new Error('该任务没有关联待决问题，不能标记为已解决'), {
+          code: 'QUESTION_NOT_LINKED',
+          status: 400,
+        });
+      }
+      const question = getQuestion(db, questionId);
+      if (!question) {
+        throw Object.assign(new Error(`待决问题不存在：${questionId}`), {
+          code: 'QUESTION_NOT_FOUND',
+          status: 400,
+        });
+      }
+      answerQuestion(db, questionId, { answer: summary, answered_by: submittedBy });
     }
 
     const submissionEvent = appendEvent(db, {

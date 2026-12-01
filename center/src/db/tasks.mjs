@@ -4,6 +4,7 @@ import { appendEvent } from './events.mjs';
 import { notifyTaskAvailable } from '../notify/notifier.mjs';
 import { TASK_STATUSES } from './enums.mjs';
 import { assertProjectExists } from './projects.mjs';
+import { assertQuestionInProject } from './questions.mjs';
 import { getRequirement } from './requirements.mjs';
 import {
   camel,
@@ -78,6 +79,12 @@ export function createTask(db, input = {}) {
   const requirementId = pick(input, 'requirement_id', 'requirementId');
   if (requirementId !== undefined && requirementId !== null && !getRequirement(db, requirementId)) {
     throw new Error(`需求不存在：${requirementId}`);
+  }
+
+  // 待决问题必须是本项目里真实存在的问题，不能只填一个字符串。
+  const questionId = pick(input, 'related_question_id', 'relatedQuestionId');
+  if (questionId !== undefined && questionId !== null && String(questionId).trim() !== '') {
+    assertQuestionInProject(db, questionId, projectId);
   }
 
   const now = pick(input, 'created_at', 'createdAt') ?? nowIso();
@@ -178,6 +185,9 @@ export function openTask(db, taskId, patch = {}) {
       '任务进入可认领状态前，必须关联主干条目（serves_item_ids）或明确待决问题（related_question_id）',
       400,
     );
+  }
+  if (hasQuestion) {
+    assertQuestionInProject(db, existing.related_question_id, existing.project_id);
   }
 
   const now = nowIso();

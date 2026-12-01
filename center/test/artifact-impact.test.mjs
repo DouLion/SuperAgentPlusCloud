@@ -117,6 +117,14 @@ test('升版对引用旧版本的提交与编排任务各生成一条待检查�
   assert.ok(impacts.every((row) => row.assessment_status === 'to_check'));
   assert.ok(impacts.every((row) => row.resolution === 'pending'));
   assert.ok(impacts.every((row) => /升级到 v\d+/.test(String(row.reason))));
+
+  // 负责人不能留空：任务取当前认领人，提交取提交人。
+  const taskImpact = impacts.find((row) => row.target_type === 'task');
+  assert.equal(taskImpact.owner_id, 'worker-a');
+  assert.equal(taskImpact.owner_source, 'auto:claim');
+  const submissionImpact = impacts.find((row) => row.target_type === 'submission');
+  assert.equal(submissionImpact.owner_id, 'worker-a');
+  assert.equal(submissionImpact.owner_source, 'auto:submitter');
 });
 
 test('同一目标被多次引用时只登记一条影响项', () => {
@@ -183,4 +191,34 @@ test('主干变更影响项保持原有行为', () => {
   assert.equal(item.source_id, change.change_id);
   const listed = listImpacts(db, { source_type: 'trunk_change', source_id: change.change_id });
   assert.equal(listed.length, 1);
+});
+
+test('主干变更影响项：任务在认领中时自动指派认领人为负责人', () => {
+  const project = seedProject('自动负责人');
+  const item = createTrunkItem(db, {
+    project_id: project.project_id, kind: 'capability', statement: '导出能力', created_by: 'owner',
+  });
+  const task = openTask(db, createTask(db, {
+    project_id: project.project_id,
+    purpose: '实现导出',
+    done_when: ['可导出'],
+    serves_item_ids: [item.item_id],
+  }).task_id);
+  claimTask(db, task.task_id, 'worker-b');
+
+  const change = createTrunkChange(db, {
+    project_id: project.project_id, reason: '导出改为异步', created_by: 'owner',
+  });
+  const auto = addImpactItem(db, {
+    change_id: change.change_id, target_type: 'task', target_id: task.task_id,
+  });
+  assert.equal(auto.owner_id, 'worker-b');
+  assert.equal(auto.owner_source, 'auto:claim');
+
+  const manual = addImpactItem(db, {
+    change_id: change.change_id, target_type: 'task', target_id: task.task_id,
+    owner_id: 'someone', reason: '人工指定',
+  });
+  assert.equal(manual.owner_id, 'someone');
+  assert.equal(manual.owner_source, 'manual');
 });

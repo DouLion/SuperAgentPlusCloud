@@ -70,12 +70,15 @@ export function addImpact(db, input = {}) {
   const impactId = pick(input, 'impact_item_id', 'impactItemId') ?? newId('imp');
   const changeId = sourceType === 'trunk_change' ? sourceId : null;
   const now = pick(input, 'created_at', 'createdAt') ?? nowIso();
+  const ownerSource = ownerId
+    ? (pick(input, 'owner_source', 'ownerSource') ?? 'manual')
+    : null;
   db.prepare(`INSERT INTO impact_items (
     impact_item_id, change_id, source_type, source_id, target_type, target_id,
-    assessment_status, resolution, reason, owner_id, updated_at, created_at
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`).run(
+    assessment_status, resolution, reason, owner_id, owner_source, updated_at, created_at
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`).run(
     impactId, changeId, sourceType, sourceId, targetType, targetId,
-    assessmentStatus, reason, ownerId ?? null, now, now,
+    assessmentStatus, reason, ownerId ?? null, ownerSource, now, now,
   );
 
   appendEvent(db, {
@@ -112,11 +115,14 @@ export function updateImpact(db, impactId, patch = {}) {
   }
 
   const ownerId = pick(patch, 'owner_id', 'ownerId') ?? existing.owner_id;
+  const ownerSource = pick(patch, 'owner_id', 'ownerId')
+    ? (pick(patch, 'owner_source', 'ownerSource') ?? 'manual')
+    : existing.owner_source ?? null;
   const now = nowIso();
   db.prepare(`UPDATE impact_items
-    SET assessment_status = ?, resolution = ?, reason = ?, owner_id = ?, updated_at = ?
+    SET assessment_status = ?, resolution = ?, reason = ?, owner_id = ?, owner_source = ?, updated_at = ?
     WHERE impact_item_id = ?`).run(
-    assessmentStatus, resolution, reason ?? existing.reason ?? null, ownerId, now, impactId,
+    assessmentStatus, resolution, reason ?? existing.reason ?? null, ownerId, ownerSource, now, impactId,
   );
 
   const projectId = impactProjectId(db, existing);

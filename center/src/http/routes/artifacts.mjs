@@ -20,9 +20,16 @@ function requireArtifact(db, id) {
 
 function validateContract(db, artifact) {
   if (artifact.type !== 'api_contract') {
-    return { valid: true, counts: { must: 0, should: 0, preference: 0 }, violations: [], operations: [] };
+    return {
+      valid: true, meaning: 'format_only',
+      counts: { must: 0, should: 0, preference: 0 }, violations: [], operations: [],
+    };
   }
-  return validateOpenApi(artifact.content, activeConventionRules(db, artifact.project_id));
+  // meaning=format_only：只证明「格式合规、未违反团队约定」，不证明「下游真的需要这些字段」。
+  return {
+    ...validateOpenApi(artifact.content, activeConventionRules(db, artifact.project_id)),
+    meaning: 'format_only',
+  };
 }
 
 export const ROUTES = [

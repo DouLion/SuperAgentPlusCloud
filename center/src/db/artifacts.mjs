@@ -2,6 +2,7 @@
 
 import crypto from 'node:crypto';
 import { appendEvent } from './events.mjs';
+import { activeOwnerClaim } from './claims.mjs';
 import { addImpact, hasImpact } from './impacts.mjs';
 import { enqueueFromEvent } from '../protocol/outbox.mjs';
 import { ARTIFACT_STATUSES, ARTIFACT_TYPES } from './enums.mjs';
@@ -117,7 +118,7 @@ export function generateArtifactImpacts(db, artifactId, oldArtifactIds = []) {
     const reason = `契约「${artifact.name}」由 v${old?.version ?? '?'} 升级到 v${artifact.version}，需要复核`;
 
     // 1) 引用旧版本的提交
-    const submissions = db.prepare(`SELECT s.submission_id, s.artifacts FROM submissions s
+    const submissions = db.prepare(`SELECT s.submission_id, s.artifacts, s.submitted_by FROM submissions s
       JOIN tasks t ON t.task_id = s.task_id WHERE t.project_id = ?`).all(artifact.project_id);
     for (const row of submissions) {
       const refs = decodeJson(row.artifacts, []);
@@ -127,6 +128,9 @@ export function generateArtifactImpacts(db, artifactId, oldArtifactIds = []) {
       addImpact(db, {
         source_type: 'artifact', source_id: artifactId,
         target_type: 'submission', target_id: row.submission_id, reason,
+        // 负责人不能留空：提交人就是最可能的复核人。
+        owner_id: row.submitted_by ?? null,
+        owner_source: row.submitted_by ? 'auto:submitter' : null,
       });
       created += 1;
     }
@@ -139,9 +143,13 @@ export function generateArtifactImpacts(db, artifactId, oldArtifactIds = []) {
       if (payload?.artifact_id !== oldId || !Array.isArray(payload.task_ids)) continue;
       for (const taskId of payload.task_ids) {
         if (hasImpact(db, 'artifact', artifactId, 'task', taskId)) continue;
+        const claim = activeOwnerClaim(db, taskId);
+        const owner = claim?.actor_id ?? claim?.worker_id ?? null;
         addImpact(db, {
           source_type: 'artifact', source_id: artifactId,
           target_type: 'task', target_id: taskId, reason,
+          owner_id: owner,
+          owner_source: owner ? 'auto:claim' : null,
         });
         created += 1;
       }

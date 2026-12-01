@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../api.js';
 import { formatTime, OPTIONS } from '../status.js';
 import StatusTag from '../components/StatusTag.vue';
@@ -15,8 +15,14 @@ const projectId = route.params.id || route.params.projectId;
 
 const requirements = ref([]);
 const tasks = ref([]);
+const questions = ref([]);
 const loading = ref(false);
 const activeTab = ref('needs_info');
+
+const questionDialog = ref(false);
+const questionSubmitting = ref(false);
+const questionForm = reactive({ text: '', asked_by: '' });
+const openQuestions = computed(() => questions.value.filter((row) => row.status === 'open'));
 
 const dialogVisible = ref(false);
 const submitting = ref(false);
@@ -63,12 +69,14 @@ async function load() {
   if (!projectId) return;
   loading.value = true;
   try {
-    const [requirementRows, taskRows] = await Promise.all([
+    const [requirementRows, taskRows, questionRows] = await Promise.all([
       api.listRequirements({ project_id: projectId }),
       api.listTasks({ project_id: projectId }).catch(() => []),
+      api.listQuestions({ project_id: projectId }).catch(() => []),
     ]);
     requirements.value = requirementRows;
     tasks.value = taskRows;
+    questions.value = questionRows;
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载需求失败'));
   } finally {
@@ -76,8 +84,64 @@ async function load() {
   }
 }
 
-function openCreate() {
-  Object.assign(form, {
+function openQuestionDialog() {
+  Object.assign(questionForm, { text: '', asked_by: '' });
+  questionDialog.value = true;
+}
+
+async function submitQuestion() {
+  if (!questionForm.text.trim()) {
+    ElMessage.warning('请填写问题');
+    return;
+  }
+  questionSubmitting.value = true;
+  try {
+    await api.createQuestion({
+      project_id: projectId,
+      text: questionForm.text.trim(),
+      asked_by: questionForm.asked_by || undefined,
+    });
+    questionDialog.value = false;
+    ElMessage.success('待决问题已登记');
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '登记失败'));
+  } finally {
+    questionSubmitting.value = false;
+  }
+}
+
+async function answerQuestionRow(row) {
+  try {
+    const { value } = await ElMessageBox.prompt('结论', `解决：${row.text}`, {
+      inputPlaceholder: '一句话结论',
+    });
+    if (!value || !String(value).trim()) return;
+    await api.answerQuestion(row.question_id, { answer: String(value).trim(), answered_by: '面板' });
+    ElMessage.success('已记录结论');
+    await load();
+  } catch (err) {
+    if (err === 'cancel' || err === 'close') return;
+    ElMessage.error(errorMessage(err, '记录失败'));
+  }
+}
+
+async function dropQuestionRow(row) {
+  try {
+    const { value } = await ElMessageBox.prompt('作废理由', `作废：${row.text}`, {
+      inputPlaceholder: '为什么不再需要它',
+    });
+    if (!value || !String(value).trim()) return;
+    await api.dropQuestion(row.question_id, { reason: String(value).trim(), by: '面板' });
+    ElMessage.success('已作废');
+    await load();
+  } catch (err) {
+    if (err === 'cancel' || err === 'close') return;
+    ElMessage.error(errorMessage(err, '作废失败'));
+  }
+}
+
+function openCreate() {  Object.assign(form, {
     raw_text: '',
     claimed_level: '',
     claimed_reason: '',
@@ -186,6 +250,44 @@ onMounted(load);
         </el-card>
       </el-tab-pane>
     </el-tabs>
+
+    <div class="panel" style="margin-top: 16px">
+      <div class="panel__head">
+        <span class="panel__title">待决问题</span>
+        <span class="panel__count">{{ openQuestions.length }}</span>
+      </div>
+      <div class="toolbar">
+        <el-button size="small" type="primary" plain @click="openQuestionDialog">登记待决问题</el-button>
+      </div>
+      <EmptyState v-if="openQuestions.length === 0" description="无" :height="'80px'" />
+      <el-table v-else :data="openQuestions" size="small">
+        <el-table-column prop="text" label="问题" min-width="240" show-overflow-tooltip />
+        <el-table-column label="提出" width="120">
+          <template #default="{ row }">{{ row.asked_by || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="200">
+          <template #default="{ row }">
+            <el-button size="small" text type="primary" @click="answerQuestionRow(row)">填写结论</el-button>
+            <el-button size="small" text @click="dropQuestionRow(row)">作废</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <el-dialog v-model="questionDialog" title="登记待决问题" width="480px">
+      <el-form label-width="96px">
+        <el-form-item label="问题">
+          <el-input v-model="questionForm.text" type="textarea" :rows="3" placeholder="还不确定的事，先记下来" />
+        </el-form-item>
+        <el-form-item label="提出人">
+          <el-input v-model="questionForm.asked_by" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="questionDialog = false">取消</el-button>
+        <el-button type="primary" :loading="questionSubmitting" @click="submitQuestion">登记</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="dialogVisible" title="提交需求" width="560px">
       <el-form :model="form" :rules="rules" label-width="96px">

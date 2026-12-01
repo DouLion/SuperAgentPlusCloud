@@ -14,6 +14,7 @@ import {
 } from '../src/store.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
 import { createTask, openTask } from '../src/db/tasks.mjs';
+import { createQuestion } from '../src/db/questions.mjs';
 import { claimTask } from '../src/db/claims.mjs';
 import { createSubmission, getSubmission } from '../src/db/submissions.mjs';
 import { createFact, linkTaskFacts, listFacts } from '../src/db/facts.mjs';
@@ -72,13 +73,16 @@ test.before(async () => {
   const requirement = createRequirement(db, {
     project_id: project.project_id, author: '负责人', raw_text: '关联外部事实', claimed_level: 'L3',
   });
+  const question = createQuestion(db, {
+    project_id: project.project_id, text: '外部事实如何关联', asked_by: '负责人',
+  });
   const task = createTask(db, {
     project_id: project.project_id,
     requirement_id: requirement.requirement_id,
     purpose: '接入外部事实',
     done_when: ['提交可引用事实'],
     serves_item_ids: [],
-    related_question_id: 'q-1',
+    related_question_id: question.question_id,
     created_by: '负责人',
   });
   taskId = openTask(db, task.task_id).task_id;

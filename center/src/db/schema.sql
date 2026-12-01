@@ -239,6 +239,7 @@ CREATE TABLE IF NOT EXISTS impact_items (
                       ('continue', 'adjust', 'revalidate', 'obsolete', 'pending')),
   reason            TEXT,
   owner_id          TEXT,
+  owner_source      TEXT,
   updated_at        TEXT NOT NULL,
   created_at        TEXT NOT NULL
 );
@@ -645,3 +646,23 @@ CREATE TABLE IF NOT EXISTS diagrams (
 
 CREATE INDEX IF NOT EXISTS idx_diagrams_project ON diagrams (project_id, kind);
 CREATE INDEX IF NOT EXISTS idx_diagrams_parent ON diagrams (parent_diagram_id);
+
+-- 待决问题 ------------------------------------------------------------------
+-- 设计（02 §3、03 §3/§7、04 §6.1）：探索任务可以关联待决问题，
+-- 不必为了通过校验虚构一个已生效的主干条目。
+CREATE TABLE IF NOT EXISTS questions (
+  question_id  TEXT PRIMARY KEY,
+  project_id   TEXT NOT NULL REFERENCES projects (project_id),
+  text         TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'open'
+               CHECK (status IN ('open', 'answered', 'dropped')),
+  asked_by     TEXT,
+  answer       TEXT,
+  answered_by  TEXT,
+  answered_at  TEXT,
+  drop_reason  TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_questions_project ON questions (project_id, status);

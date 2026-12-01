@@ -7,7 +7,7 @@ import { formatCommitRef, printError } from '../format.mjs';
 export const meta = {
   name: 'deliver',
   usage:
-    'sap deliver --task <task_id> --worker <worker_id> --commit <repo@hash> [--summary ...] [--self-test ...] [--gap ...]',
+    'sap deliver --task <task_id> --worker <worker_id> --commit <repo@hash> [--summary ...] [--self-test ...] [--gap ...] [--resolve-question]',
 };
 
 /** 解析 repo@hash 形式的 commit 引用为结构化对象。 */
@@ -69,6 +69,8 @@ export async function run(argv, io = {}) {
       submitted_by: workerId,
       claim_id: optionalFlag(flags, 'claim'),
       fencing_token: fencingRaw === undefined ? undefined : Number(fencingRaw),
+      // 探索任务交付时顺手回答关联的待决问题。
+      resolve_question: flags['resolve-question'] === true || flags['resolve-question'] === 'true',
     });
 
     out(`提交已登记：${submission.submission_id}`);
@@ -85,6 +87,7 @@ export async function run(argv, io = {}) {
     if (submission.known_gaps.length > 0) {
       out(`已知缺口：${submission.known_gaps.join('；')}`);
     }
+    if (flags['resolve-question']) out('关联的待决问题已标记为解决。');
     return 0;
   } catch (error) {
     // 服务端错误（如 SUBMISSION_NOT_ALLOWED）原样透出。

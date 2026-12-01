@@ -2,6 +2,7 @@
 
 import { appendEvent } from './events.mjs';
 import { getArtifact } from './artifacts.mjs';
+import { activeOwnerClaim } from './claims.mjs';
 import { notifyImpactToCheck } from '../notify/notifier.mjs';
 import {
   IMPACT_ASSESSMENT_STATUSES,
@@ -388,8 +389,8 @@ export function closeTrunkChange(db, changeId) {
 
 const INSERT_IMPACT_ITEM = `INSERT INTO impact_items (
   impact_item_id, change_id, source_type, source_id, target_type, target_id,
-  assessment_status, resolution, reason, owner_id, updated_at, created_at
-) VALUES (?, ?, 'trunk_change', ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  assessment_status, resolution, reason, owner_id, owner_source, updated_at, created_at
+) VALUES (?, ?, 'trunk_change', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /**
  * 登记影响项。target_type 允许 task/submission/document/test/other；
@@ -410,6 +411,20 @@ export function addImpactItem(db, input = {}) {
   const change = getTrunkChange(db, changeId);
   if (!change) throw notFound(`主干变更不存在：${changeId}`);
 
+  // 设计要求「每项必须有负责人」：目标为任务且已被认领时，自动指派认领人。
+  let ownerSource = pick(input, 'owner_source', 'ownerSource') ?? null;
+  let resolvedOwner = ownerId;
+  if (!resolvedOwner && targetType === 'task') {
+    const claim = activeOwnerClaim(db, targetId);
+    const holder = claim?.actor_id ?? claim?.worker_id ?? null;
+    if (holder) {
+      resolvedOwner = holder;
+      ownerSource = 'auto:claim';
+    }
+  } else if (resolvedOwner && !ownerSource) {
+    ownerSource = 'manual';
+  }
+
   const now = pick(input, 'created_at', 'createdAt') ?? nowIso();
   db.prepare(INSERT_IMPACT_ITEM).run(
     impactItemId,
@@ -420,7 +435,8 @@ export function addImpactItem(db, input = {}) {
     'to_check',
     'pending',
     null,
-    ownerId ?? null,
+    resolvedOwner ?? null,
+    ownerSource,
     now,
     now,
   );

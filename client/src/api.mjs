@@ -199,6 +199,13 @@ export const api = {
       input,
       options,
     ),
+  listQuestions: (query, options) =>
+    apiRequest('GET', `/questions${queryString(query)}`, undefined, options),
+  createQuestion: (input, options) => apiRequest('POST', '/questions', input, options),
+  answerQuestion: (questionId, input, options) =>
+    apiRequest('POST', `/questions/${encodeURIComponent(questionId)}/answer`, input, options),
+  dropQuestion: (questionId, input, options) =>
+    apiRequest('POST', `/questions/${encodeURIComponent(questionId)}/drop`, input, options),
   listReviews: (submissionId, options) =>
     apiRequest(
       'GET',

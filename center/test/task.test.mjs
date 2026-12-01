@@ -13,6 +13,7 @@ import {
   createRequirement,
   createTrunkItem,
   createTask,
+  createQuestion,
   getTask,
   listTasks,
   openTask,
@@ -173,11 +174,16 @@ test('任务：开放前必须指回主干——无关联抛 TASK_NOT_LINKED，�
   assert.equal(getTask(db, bare.task_id).status, 'draft');
 
   // 探索任务以待决问题为主，可以正常开放。
+  const question = createQuestion(db, {
+    project_id: project.project_id,
+    text: '探索：范围边界',
+    asked_by: 'asker',
+  });
   const exploratory = createTask(db, {
     project_id: project.project_id,
     purpose: '探索待决问题',
     done_when: ['给出结论或提出追问'],
-    related_question_id: 'q_探索：范围边界',
+    related_question_id: question.question_id,
   });
   assert.equal(openTask(db, exploratory.task_id).status, 'open');
 

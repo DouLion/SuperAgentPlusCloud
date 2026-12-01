@@ -994,7 +994,7 @@ onMounted(async () => {
               <div v-loading="validating">
                 <div v-if="validation" class="validation-summary">
                   <el-tag :type="validation.valid ? 'success' : 'danger'" size="small">
-                    {{ validation.valid ? '校验通过' : '校验未通过' }}
+                    {{ validation.valid ? '格式合规' : '不合规' }}
                   </el-tag>
                   <span class="muted">
                     must {{ validation.counts.must }} / should {{ validation.counts.should }} / preference {{ validation.counts.preference }}

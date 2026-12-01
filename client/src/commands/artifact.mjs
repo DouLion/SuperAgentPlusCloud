@@ -22,10 +22,12 @@ function print(out, row) {
 }
 
 function printValidation(out, result) {
-  out(`校验：${result.valid ? '通过' : '未通过'}  must=${result.counts.must || 0} should=${result.counts.should || 0} preference=${result.counts.preference || 0}`);
+  // 只证明格式合规，不证明接口正确：下游是否真的需要这些字段仍需人工确认。
+  out(`格式：${result.valid ? '合规' : '不合规'}  must=${result.counts.must || 0} should=${result.counts.should || 0} preference=${result.counts.preference || 0}`);
   for (const item of result.violations || []) {
     out(`  - [${item.severity}] ${item.message}  ${item.pointer}`);
   }
+  out('下游是否需要：需人工确认');
 }
 
 export async function run(argv, io = {}) {

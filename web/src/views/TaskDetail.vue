@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../api.js';
 import { formatTime } from '../status.js';
 import StatusTag from '../components/StatusTag.vue';
@@ -16,6 +16,7 @@ const taskId = route.params.taskId;
 
 const loading = ref(false);
 const task = ref(null);
+const question = ref(null);
 const claims = ref([]);
 const submissions = ref([]);
 const reviewsMap = ref({});
@@ -141,8 +142,27 @@ const deliveryChain = computed(() => {
   return events.sort((a, b) => (a.time < b.time ? 1 : -1));
 });
 
-async function load() {  loading.value = true;
+/** 标记关联的待决问题已解决：结论写回问题，供后续探索复用。 */
+async function resolveQuestion() {
   try {
+    const { value } = await ElMessageBox.prompt('结论', '标记待决问题已解决', {
+      inputPlaceholder: '一句话结论',
+      inputValue: task.value?.purpose ?? '',
+    });
+    if (!value || !String(value).trim()) return;
+    await api.answerQuestion(task.value.related_question_id, {
+      answer: String(value).trim(),
+      answered_by: workerId.value || '面板',
+    });
+    ElMessage.success('待决问题已解决');
+    await load();
+  } catch (err) {
+    if (err === 'cancel' || err === 'close') return;
+    ElMessage.error(errorMessage(err, '标记失败'));
+  }
+}
+
+async function load() {  loading.value = true;  try {
     const [taskRow, claimRows, submissionRows] = await Promise.all([
       api.getTask(taskId),
       api.listClaims(taskId),
@@ -151,6 +171,17 @@ async function load() {  loading.value = true;
     task.value = taskRow;
     claims.value = claimRows;
     submissions.value = submissionRows;
+    // 关联的待决问题：探索任务的合法锚点。
+    if (taskRow.related_question_id) {
+      try {
+        const rows = await api.listQuestions({ project_id: taskRow.project_id, status: 'open' });
+        question.value = rows.find((row) => row.question_id === taskRow.related_question_id) ?? null;
+      } catch {
+        question.value = null;
+      }
+    } else {
+      question.value = null;
+    }
     const reviews = await Promise.all(
       submissionRows.map((submission) => api.listReviews(submission.submission_id).catch(() => [])),
     );
@@ -381,6 +412,24 @@ onBeforeUnmount(() => {
                 </el-tag>
               </span>
               <span v-else>探索任务（无主干关联）</span>
+              <span class="desc-label">待决问题</span>
+              <span v-if="task.related_question_id">
+                <span class="mono">{{ shortId(task.related_question_id) }}</span>
+                <span v-if="question">　{{ question.text }}</span>
+                <el-tag v-if="question" size="small" :type="question.status === 'open' ? 'warning' : 'success'" style="margin-left: 6px">
+                  {{ question.status === 'open' ? '待解决' : '已解决' }}
+                </el-tag>
+                <el-button
+                  v-if="question && question.status === 'open'"
+                  size="small"
+                  text
+                  type="primary"
+                  @click="resolveQuestion"
+                >
+                  标记已解决
+                </el-button>
+              </span>
+              <span v-else>—</span>
             </div>
             <div class="done-block">
               <div class="done-block__title">完成条件（评审逐条对照）</div>

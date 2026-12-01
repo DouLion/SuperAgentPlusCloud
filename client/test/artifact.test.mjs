@@ -43,7 +43,8 @@ test('artifact create/validate/publish 使用新 API 前缀并输出校验', asy
     assert.equal(fake.requests.at(-1).body.content.openapi, '3.1.0');
     capture = io();
     assert.equal(await runArtifact(['validate', '--artifact', 'art_1'], capture.value), 0);
-    assert.ok(capture.out.some((line) => line.includes('校验：通过')));
+    assert.ok(capture.out.some((line) => line.includes('格式：合规')));
+    assert.ok(capture.out.some((line) => line.includes('下游是否需要：需人工确认')));
     capture = io();
     assert.equal(await runArtifact(['publish', '--artifact', 'art_1', '--by', 'owner', '--reason', '确认契约'], capture.value), 0);
     assert.equal(fake.requests.at(-1).body.reason, '确认契约');
