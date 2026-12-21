@@ -8,3 +8,9 @@ web/dist/
 center/data/
 center/config.json
 *.db
+
+# EntireContext local decision memory
+.entirecontext/
+
+# Temporary artifacts
+.tmp/
