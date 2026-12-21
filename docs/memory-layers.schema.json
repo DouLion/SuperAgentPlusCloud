@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Memory layer registry",
+  "description": "公共记忆分层注册表。层数不固定，层与层之间只共享同一套字段契约。",
+  "type": "object",
+  "required": ["version", "profile", "layers", "read_profiles", "invariants"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "profile": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "layers": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/layer" }
+    },
+    "read_profiles": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/readProfile" }
+    },
+    "invariants": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "layer": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "order",
+        "kind",
+        "storage",
+        "authority",
+        "persistence",
+        "description",
+        "write",
+        "read",
+        "retention",
+        "failure_mode",
+        "cross_project"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "label": { "type": "string", "minLength": 1 },
+        "order": { "type": "integer", "minimum": 0 },
+        "kind": { "type": "string", "minLength": 1 },
+        "storage": { "type": "string", "minLength": 1 },
+        "authority": { "type": "string", "minLength": 1 },
+        "persistence": { "type": "string", "minLength": 1 },
+        "mutable": { "type": "boolean" },
+        "required": { "type": "boolean" },
+        "aliases": { "type": "array", "items": { "type": "string" } },
+        "description": { "type": "string", "minLength": 1 },
+        "write": {
+          "type": "object",
+          "required": ["when", "mechanism", "owner"],
+          "properties": {
+            "when": { "type": "string", "minLength": 1 },
+            "mechanism": { "type": "string", "minLength": 1 },
+            "owner": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        },
+        "read": {
+          "type": "object",
+          "required": ["when", "scope", "limit", "default_filters"],
+          "properties": {
+            "when": { "type": "string", "minLength": 1 },
+            "scope": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+            "limit": {
+              "type": ["integer", "null"],
+              "minimum": 1
+            },
+            "default_filters": { "type": "array", "items": { "type": "string" } }
+          },
+          "additionalProperties": false
+        },
+        "retention": { "type": "string", "minLength": 1 },
+        "failure_mode": { "type": "string", "minLength": 1 },
+        "cross_project": { "type": "boolean" },
+        "notes": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "readProfile": {
+      "type": "object",
+      "required": ["id", "label", "layers", "optional_layers", "note"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "layers": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "optional_layers": { "type": "array", "items": { "type": "string" } },
+        "note": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

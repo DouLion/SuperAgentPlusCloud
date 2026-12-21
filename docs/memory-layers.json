@@ -1,0 +1,244 @@
+{
+  "$schema": "./memory-layers.schema.json",
+  "version": 1,
+  "profile": "default",
+  "description": "SuperAgentPlusCloud 当前公共记忆分层。层数、名称、顺序和读写边界由本文件决定，不硬编码在代码或文档中。",
+  "layers": [
+    {
+      "id": "instruction",
+      "label": "L0 指令入口",
+      "order": 0,
+      "kind": "instruction",
+      "storage": "git",
+      "authority": "rule",
+      "persistence": "versioned",
+      "mutable": false,
+      "required": true,
+      "aliases": ["L0"],
+      "description": "AGENTS.md、子目录约定；稳定边界、命令、记忆规则",
+      "write": {
+        "when": "入口、边界或命令变化时",
+        "mechanism": "Git PR，负责人确认",
+        "owner": "human"
+      },
+      "read": {
+        "when": "每次任务开始",
+        "scope": ["project_root", "nearest_dirs"],
+        "limit": null,
+        "default_filters": ["current_project"]
+      },
+      "retention": "随代码版本",
+      "failure_mode": "block",
+      "cross_project": false,
+      "notes": "不是记忆库，是规则入口"
+    },
+    {
+      "id": "working",
+      "label": "L1 会话工作记忆",
+      "order": 1,
+      "kind": "working",
+      "storage": "session",
+      "authority": "ephemeral",
+      "persistence": "ephemeral",
+      "mutable": true,
+      "required": true,
+      "aliases": ["L1"],
+      "description": "当前目标、不做范围、已改文件、待决问题",
+      "write": {
+        "when": "任务开始与每步",
+        "mechanism": "会话内；MPAC begin_task",
+        "owner": "agent"
+      },
+      "read": {
+        "when": "每步",
+        "scope": ["current_task", "current_files"],
+        "limit": null,
+        "default_filters": ["current_task"]
+      },
+      "retention": "任务结束即失效",
+      "failure_mode": "degrade",
+      "cross_project": false,
+      "notes": "不落库"
+    },
+    {
+      "id": "coordination",
+      "label": "L2 项目协作记忆",
+      "order": 2,
+      "kind": "collaboration",
+      "storage": "mcp-mpac",
+      "authority": "collaboration",
+      "persistence": "task",
+      "mutable": true,
+      "required": true,
+      "aliases": ["L2"],
+      "description": "MPAC 意图、冲突、文件状态、参与者",
+      "write": {
+        "when": "开工、改文件、提交、冲突时",
+        "mechanism": "MPAC MCP",
+        "owner": "agent"
+      },
+      "read": {
+        "when": "改文件前、冲突时",
+        "scope": ["current_workspace", "current_files"],
+        "limit": 20,
+        "default_filters": ["active_intents", "open_conflicts"]
+      },
+      "retention": "yield、解决或超时",
+      "failure_mode": "block",
+      "cross_project": false,
+      "notes": "只读当前 workspace，不读 archive"
+    },
+    {
+      "id": "decision",
+      "label": "L3 项目决策记忆",
+      "order": 3,
+      "kind": "decision",
+      "storage": "mcp-entirecontext",
+      "authority": "decision",
+      "persistence": "long-term",
+      "mutable": false,
+      "required": true,
+      "aliases": ["L3"],
+      "description": "EntireContext 决定、理由、被否方案、证据、outcome",
+      "write": {
+        "when": "决定形成或被推翻时",
+        "mechanism": "EntireContext MCP",
+        "owner": "agent/human"
+      },
+      "read": {
+        "when": "改相关文件/任务前",
+        "scope": ["current_project", "current_files", "current_task"],
+        "limit": 5,
+        "default_filters": ["fresh"]
+      },
+      "retention": "supersede/outcome，历史保留",
+      "failure_mode": "block",
+      "cross_project": false,
+      "notes": "append-only；不覆盖旧记录"
+    },
+    {
+      "id": "authority",
+      "label": "L4 项目权威记录",
+      "order": 4,
+      "kind": "authoritative",
+      "storage": "center-api",
+      "authority": "authoritative",
+      "persistence": "long-term",
+      "mutable": false,
+      "required": true,
+      "aliases": ["L4"],
+      "description": "Center 主干、约定、契约、任务、确认决定",
+      "write": {
+        "when": "人或规则确认时",
+        "mechanism": "Center API/受控命令",
+        "owner": "human/rule"
+      },
+      "read": {
+        "when": "任务上下文、契约/约定变更时",
+        "scope": ["current_project", "active_objects"],
+        "limit": 20,
+        "default_filters": ["active"]
+      },
+      "retention": "superseded/retired，历史保留",
+      "failure_mode": "block",
+      "cross_project": false,
+      "notes": "按对象类型读取，不拉全项目"
+    },
+    {
+      "id": "shared",
+      "label": "L5 跨项目共享记忆",
+      "order": 5,
+      "kind": "shared",
+      "storage": "shared",
+      "authority": "reference",
+      "persistence": "versioned",
+      "mutable": false,
+      "required": false,
+      "aliases": ["L5"],
+      "description": "团队约定模板、可复用模式、跨项目教训",
+      "write": {
+        "when": "至少 2 个项目验证后",
+        "mechanism": "Center team pack；EntireContext 跨项目检索",
+        "owner": "human"
+      },
+      "read": {
+        "when": "新项目初始化、同类问题时",
+        "scope": ["allowlist", "public_templates"],
+        "limit": 20,
+        "default_filters": ["read_only"]
+      },
+      "retention": "版本化；导入快照",
+      "failure_mode": "skip",
+      "cross_project": true,
+      "notes": "只读参考，不自动生效"
+    },
+    {
+      "id": "evidence",
+      "label": "L6 证据层",
+      "order": 6,
+      "kind": "evidence",
+      "storage": "filesystem",
+      "authority": "evidence",
+      "persistence": "long-term",
+      "mutable": false,
+      "required": true,
+      "aliases": ["L6"],
+      "description": "代码、测试、Git、文档、日志",
+      "write": {
+        "when": "随工作产生",
+        "mechanism": "Git/命令",
+        "owner": "system"
+      },
+      "read": {
+        "when": "验证、追溯时",
+        "scope": ["file_commit_task"],
+        "limit": null,
+        "default_filters": ["read_only"]
+      },
+      "retention": "保留；不当作记忆写入入口",
+      "failure_mode": "degrade",
+      "cross_project": false,
+      "notes": "只读证据"
+    }
+  ],
+  "read_profiles": [
+    {
+      "id": "default",
+      "label": "默认",
+      "layers": ["instruction", "working", "coordination", "decision", "authority", "evidence"],
+      "optional_layers": ["shared"],
+      "note": "共享层只在跨项目任务、新项目初始化或同类问题复用前插入"
+    },
+    {
+      "id": "small_change",
+      "label": "小改动",
+      "layers": ["instruction", "working", "coordination"],
+      "optional_layers": ["decision"],
+      "note": "只读相关文件关联的决定；不主动读权威/共享/证据层全量"
+    },
+    {
+      "id": "new_module",
+      "label": "新模块/公共 API/架构调整",
+      "layers": ["instruction", "working", "decision", "authority", "evidence"],
+      "optional_layers": ["coordination", "shared"],
+      "note": "需要核对契约、约定、主干和影响面"
+    },
+    {
+      "id": "cross_project",
+      "label": "跨项目复用",
+      "layers": ["instruction", "working", "decision", "shared"],
+      "optional_layers": ["authority", "evidence"],
+      "note": "共享层必须使用明确 allowlist，只读参考"
+    }
+  ],
+  "invariants": {
+    "max_decision_items": 5,
+    "max_coordination_items": 20,
+    "max_authority_items": 20,
+    "max_search_hits": 20,
+    "max_text_chars": 1000,
+    "default_fresh_only": true,
+    "default_cross_project": false,
+    "min_layers": 1
+  }
+}

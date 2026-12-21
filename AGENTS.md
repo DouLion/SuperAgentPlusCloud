@@ -22,36 +22,43 @@
 
 ## 公共记忆分层
 
-| 层 | 放什么 | 何时写 | 写入口 | 何时读 | 读取边界 |
+<!-- memory-layers:start -->
+> 本表由 `docs/memory-layers.json` 生成；当前 profile：`default`，共 **7** 层。修改层数、名称、顺序或读写边界请编辑 registry，然后运行 `npm run memory:render`；不要手改本表。
+
+| 层（类型 / 存储） | 放什么 | 写入（何时 / 入口） | 读取（何时） | 读取边界 | 失效 |
 |---|---|---|---|---|---|
-| L0 指令入口 | `AGENTS.md`、子目录 `AGENTS.md`；稳定边界、命令、记忆规则 | 入口、边界或命令变化时 | Git PR，负责人确认 | 每次任务开始 | 本项目根 + 最近目录；不读别项目 |
-| L1 会话工作记忆 | 当前目标、不做范围、已改文件、待决问题 | 任务开始与每步 | 会话内；MPAC `begin_task` | 每步 | 仅当前 task/files；不落库 |
-| L2 项目协作记忆 | MPAC 意图、冲突、文件 state、参与者 | 开工、改文件、提交、冲突时 | MPAC MCP | 改文件前、冲突时 | 当前 workspace + 文件范围；不读 archive |
-| L3 项目决策记忆 | EntireContext 决定、理由、被否方案、证据、outcome | 决定形成或被推翻时 | EntireContext MCP | 改相关文件/任务前 | 当前项目 + 相关 files/task；默认 fresh，top 5 |
-| L4 项目权威记录 | Center 主干、约定、契约、任务、确认决定 | 人或规则确认时 | Center API/受控命令 | 任务上下文、契约/约定变更时 | 当前项目 + active；按对象类型 |
-| L5 跨项目共享记忆 | 团队约定模板、可复用模式、跨项目教训 | 至少 2 个项目验证后 | Center team pack；EntireContext 跨项目检索 | 新项目初始化、同类问题时 | 仅 allowlist/公开模板；只读参考 |
-| L6 证据层 | 代码、测试、Git、文档、日志 | 随工作产生 | Git/命令 | 验证、追溯时 | 只读；按 file/commit/task |
+| **L0 指令入口**<br>`instruction` / `git` | AGENTS.md、子目录约定；稳定边界、命令、记忆规则 | 入口、边界或命令变化时；Git PR，负责人确认 | 每次任务开始 | project_root / nearest_dirs；不限 | 随代码版本 |
+| **L1 会话工作记忆**<br>`working` / `session` | 当前目标、不做范围、已改文件、待决问题 | 任务开始与每步；会话内；MPAC begin_task | 每步 | current_task / current_files；不限 | 任务结束即失效 |
+| **L2 项目协作记忆**<br>`collaboration` / `mcp-mpac` | MPAC 意图、冲突、文件状态、参与者 | 开工、改文件、提交、冲突时；MPAC MCP | 改文件前、冲突时 | current_workspace / current_files；≤ 20 | yield、解决或超时 |
+| **L3 项目决策记忆**<br>`decision` / `mcp-entirecontext` | EntireContext 决定、理由、被否方案、证据、outcome | 决定形成或被推翻时；EntireContext MCP | 改相关文件/任务前 | current_project / current_files / current_task；≤ 5 | supersede/outcome，历史保留 |
+| **L4 项目权威记录**<br>`authoritative` / `center-api` | Center 主干、约定、契约、任务、确认决定 | 人或规则确认时；Center API/受控命令 | 任务上下文、契约/约定变更时 | current_project / active_objects；≤ 20 | superseded/retired，历史保留 |
+| **L5 跨项目共享记忆**<br>`shared` / `shared` | 团队约定模板、可复用模式、跨项目教训 | 至少 2 个项目验证后；Center team pack；EntireContext 跨项目检索 | 新项目初始化、同类问题时 | allowlist / public_templates；≤ 20 | 版本化；导入快照 |
+| **L6 证据层**<br>`evidence` / `filesystem` | 代码、测试、Git、文档、日志 | 随工作产生；Git/命令 | 验证、追溯时 | file_commit_task；不限 | 保留；不当作记忆写入入口 |
 
-L0 不是记忆库，是规则入口；它由 Git 版本管理，人工确认。L1/L2 是短期协作态，L3/L4 是长期记录，L5 是只读借鉴，L6 是证据。
+### 读取场景
 
-### 读取顺序与预算
+| 场景 | 必读层 | 按需层 | 说明 |
+|---|---|---|---|
+| 默认 | L0 指令入口 → L1 会话工作记忆 → L2 项目协作记忆 → L3 项目决策记忆 → L4 项目权威记录 → L6 证据层 | L5 跨项目共享记忆 | 共享层只在跨项目任务、新项目初始化或同类问题复用前插入 |
+| 小改动 | L0 指令入口 → L1 会话工作记忆 → L2 项目协作记忆 | L3 项目决策记忆 | 只读相关文件关联的决定；不主动读权威/共享/证据层全量 |
+| 新模块/公共 API/架构调整 | L0 指令入口 → L1 会话工作记忆 → L3 项目决策记忆 → L4 项目权威记录 → L6 证据层 | L2 项目协作记忆、L5 跨项目共享记忆 | 需要核对契约、约定、主干和影响面 |
+| 跨项目复用 | L0 指令入口 → L1 会话工作记忆 → L3 项目决策记忆 → L5 跨项目共享记忆 | L4 项目权威记录、L6 证据层 | 共享层必须使用明确 allowlist，只读参考 |
 
-1. 先读 L0：项目根和最近目录的 `AGENTS.md`。
-2. 再读 L1：当前目标、不做范围、已改文件。
-3. 改文件前读 L2：MPAC 当前参与者和相关文件意图；只查当前 workspace 和文件范围。
-4. 改相关文件/任务前读 L3：EntireContext 当前有效决定，默认 fresh、最多 5 条；按文件和任务检索，不拉全量。
-5. 需要核对契约、约定、主干时读 L4：按当前项目和对象类型取 active 记录，最多 20 条。
-6. 需要验证时读 L6：按文件、commit、task 读取代码、测试和文档。
-7. L5 只在跨项目任务、新项目初始化或同类问题复用前读取；必须使用明确 allowlist，不默认 `repos: "*"`。
+### 层契约
 
-**小改动不读全量记忆。** 文档、文案、测试、局部修复只读 L0 + L1 + L2（相关文件）+ L3 中与这些文件关联的决定；不主动读 L4/L5/L6 全量。新模块、公共 API、数据契约或架构调整才读 L3/L4；跨项目复用才读 L5。
+每层必须声明：存什么、谁写/何时写、写入口、何时读、读取边界与预算、失效/迁移方式。新增或删除层时，同步更新 `read_profiles`，不要在任何代码或文档里硬编码层数。
+<!-- memory-layers:end -->
+
+指令入口层不是记忆库，是规则入口；它由 Git 版本管理，人工确认。会话/协作层是短期协作态，决策/权威层是长期记录，共享层是只读借鉴，证据层是证据。
+
+**小改动不读全量记忆。** 文档、文案、测试、局部修复只读指令入口、会话、协作层（相关文件）+ 决策层中与这些文件关联的决定；不主动读权威/共享/证据层全量。新模块、公共 API、数据契约或架构调整才读决策/权威层；跨项目复用才读共享层。
 
 **硬边界：**
 
 - 项目边界：默认只读当前 `project_id` / workspace；不读其他项目。
 - 任务边界：默认只读当前 task、相关文件和最近必要历史；不读整个项目时间线。
 - 时间边界：默认只读 active/fresh；历史必须显式给 `since`/`until` 或 `include_superseded`。
-- 数量边界：L3 ≤ 5 条，L2 ≤ 20 条，L4 ≤ 20 条，检索 ≤ 20 条；没有命中就停止，不自动扩大范围。
+- 数量边界：决策层 ≤ 5 条，协作层 ≤ 20 条，权威层 ≤ 20 条，检索 ≤ 20 条；没有命中就停止，不自动扩大范围。
 - 权限边界：只读当前主体有权访问的项目和对象；不读密钥、个人隐私、未授权项目。
 - 工具边界：只通过 MCP 或受控 API 读记忆；不用 `grep` 全库、`cat` 数据库、扫描历史会话来“补记忆”。
 - `ec_decision_list` 是管理审计列表，可能包含 `superseded`；不能直接当作当前上下文。当前上下文用 `ec_decision_context` / `ec_decision_search`。
@@ -80,11 +87,11 @@ L0 不是记忆库，是规则入口；它由 Git 版本管理，人工确认。
 
 **MCP 映射**：
 
-- L2 用 MPAC `begin_task` / `check_overlap` / `submit_change` / `yield_task`；
-- L3 用 EntireContext `ec_decision_context` / `ec_decision_search` / `ec_decision_create` / `ec_decision_outcome`；
-- L4 用 Center 受控 API/命令；
-- L5 用 Center team convention pack 或 EntireContext 跨项目检索；
-- L6 用 Git、代码、测试和文档；不直连任何记忆数据库。
+- 协作层用 MPAC `begin_task` / `check_overlap` / `submit_change` / `yield_task`；
+- 决策层用 EntireContext `ec_decision_context` / `ec_decision_search` / `ec_decision_create` / `ec_decision_outcome`；
+- 权威层用 Center 受控 API/命令；
+- 共享层用 Center team convention pack 或 EntireContext 跨项目检索；
+- 证据层用 Git、代码、测试和文档；不直连任何记忆数据库。
 
 ### 跨项目共享
 
@@ -92,7 +99,8 @@ L0 不是记忆库，是规则入口；它由 Git 版本管理，人工确认。
 - 只有两条共享通道：
   1. **Center team convention pack**：团队约定模板，项目导入后形成快照，可继续增删改；修改团队模板不自动覆盖既有项目。
   2. **EntireContext 跨项目决定检索**：只读参考，必须使用明确项目 allowlist；结果标记为“借鉴”，不是本项目的正式决定。
-- 一个模式至少经过 2 个项目验证，并由人确认，才能进入 L5；否则只留在项目内。
+- 跨项目检索默认不启用；必须使用明确 allowlist，不默认 `repos: "*"`。
+- 一个模式至少经过 2 个项目验证，并由人确认，才能进入共享层；否则只留在项目内。
 - 共享内容不自动生效；项目必须创建自己的决定或约定，并保留证据。
 
 ## 指令与事实冲突

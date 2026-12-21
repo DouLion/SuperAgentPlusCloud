@@ -71,11 +71,13 @@ npm run e2e       # 端到端：需求→任务→提交→评审→变更→影
 npm run center    # 启动 Center（默认 8787）
 npm run client -- --help
 npm run init:project -- --dir <新项目目录> --name <项目名> --id <Center项目ID>  # 创建 AGENTS.md 记忆入口（不覆盖已有文件）
+npm run memory:validate  # 校验分层记忆 registry
+npm run memory:render    # 重新生成分层表（层数可 5/7/9 或更多）
 ```
 
 首次启动无需配置：默认 SQLite、端口 8787。打开 `/sap-cloud/setup` 可完成初始化；模型可在设置页填入，未配置时 AI 功能返回 503，核心链不受影响。
 
-Center 的项目记录与本地 `AGENTS.md` 分离：Center 只保存项目元数据，本地仓库初始化时用 `npm run init:project` 生成 `AGENTS.md`；已有文件不会被覆盖。
+Center 的项目记录与本地 `AGENTS.md` 分离：Center 只保存项目元数据，本地仓库初始化时用 `npm run init:project` 生成 `AGENTS.md`；已有文件不会被覆盖。分层结构由 `docs/memory-layers.json` 驱动，层数不写死。
 
 ## 仓库结构
 
@@ -106,14 +108,14 @@ logo.svg / logo.png / logo.ico / logo-preview.png   标识资源
 - [12 外部工具适配草案](docs/12_外部工具适配草案.md)：Git/CI 只读接入与 DSH/OpenCode 适配形态
 - [原始材料](docs/多人协作AI辅助开发的想法.md)：未修改的原始想法
 - [新项目 AGENTS.md 模板](docs/templates/project-AGENTS.md)：项目创建时生成的公共记忆维护入口
-- [记忆分层与公共记忆治理](docs/记忆分层与公共记忆治理.md)：L0–L6 分层、读写时机、读取边界与跨项目共享规则
+- [记忆分层与公共记忆治理](docs/记忆分层与公共记忆治理.md)：registry 驱动的分层（当前 7 层，可扩展）、读写时机、读取边界与跨项目共享规则
 
 ## 两条不变的原则
 
 1. **AI 只出草稿，公共记忆只通过 MCP 维护。** 激活约定、发布契约、创建正式任务、评审通过，都必须由人或明确规则确认；跨会话的协作态与决策记忆通过 MPAC / EntireContext 读写，不直连数据库。
 2. **主干只有一个来源。** 文档与 Mock 从同一份契约生成，不维护第二份事实。
 
-公共记忆按 L0–L6 分层，读取受项目、任务、文件、时间、数量和权限边界约束；小改动不读全量，跨项目内容只读参考。详见[记忆分层与公共记忆治理](docs/记忆分层与公共记忆治理.md)。
+公共记忆按 registry 分层（当前 7 层，可调整为 5/9 层或更多），读取受项目、任务、文件、时间、数量和权限边界约束；小改动不读全量，跨项目内容只读参考。详见[记忆分层与公共记忆治理](docs/记忆分层与公共记忆治理.md)。
 
 ## License
 
