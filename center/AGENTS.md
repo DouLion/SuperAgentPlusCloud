@@ -1,6 +1,6 @@
 # AGENTS｜Center
 
-给后续 Agent 的 Center 开发约定。设计依据：`docs/03_总体架构.md`、`docs/04_详细方案.md`、`docs/05_实施计划.md`。
+给后续 Agent 的 Center 开发约定。设计依据：`docs/00_平台能力模型.md`；历史设计归档在 `docs/bak/`。
 
 ## 目录约定
 
@@ -23,7 +23,7 @@
 - 文件用小写中划线或单义词：`store.mjs`、`init-db.mjs`。
 - 函数用动词短语：`createTrunkItem`、`listEvents`、`updateTrunkItemStatus`。
 - 数据库字段一律 `snake_case`；JS 对象兼容 `camelCase` 入参（`pick()` 处理）。
-- 表名、状态枚举、字段名必须与 `docs/04_详细方案.md` 一致；如需调整先改文档再改代码。
+- 表名、状态枚举、字段名必须与当前实现和有效决定一致；历史设计见 `docs/bak/`，如需调整先改文档再改代码。
 
 ## ID 前缀约定
 
