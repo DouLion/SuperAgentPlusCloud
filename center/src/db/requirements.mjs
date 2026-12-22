@@ -313,9 +313,8 @@ function normalizeImpactModules(value) {
 /**
  * 新建评估。必填 requirement_id；assessed_level 允许 L0..L4 或 undecided（缺省 undecided）；
  * proposed_action 允许 accept/relevel/ask/reject/investigate；assessor_type 缺省 AI。
- * 关联规则：必须引用相关主干条目（related_item_ids 非空），或明确标记信息不足
- * （assessed_level=undecided）；两者都不满足时抛 code=ASSESSMENT_NOT_LINKED（400），
- * 不允许用空关联默认降级。
+ * 关联规则（P14）：主干条目改为可选来源，评估不再强制引用；信息不足时仍建议
+ * assessed_level=undecided，但不再作为门禁。
  * 若需求当前为 submitted，自动置为 assessed。
  * @returns {object} 已解析 JSON 字段的完整评估行
  */
@@ -331,16 +330,7 @@ export function createAssessment(db, input = {}) {
     throw new Error(`非法的评估等级：${assessedLevel}`);
   }
 
-  // 关联校验：有主干条目引用，或明确标记信息不足（undecided）。
   const relatedItemIds = pick(input, 'related_item_ids', 'relatedItemIds');
-  const hasRelatedItems = Array.isArray(relatedItemIds) && relatedItemIds.length > 0;
-  if (!hasRelatedItems && assessedLevel !== 'undecided') {
-    throw codedError(
-      'ASSESSMENT_NOT_LINKED',
-      '评估必须引用相关主干条目；信息不足时请使用 assessed_level=undecided',
-      400,
-    );
-  }
 
   const proposedAction = pick(input, 'proposed_action', 'proposedAction');
   if (proposedAction !== undefined && !PROPOSED_ACTIONS.includes(proposedAction)) {

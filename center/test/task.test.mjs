@@ -158,23 +158,15 @@ test('任务：开放前必须指回主干——无关联抛 TASK_NOT_LINKED，�
   const { project } = seed();
   const item = seedItem(project.project_id);
 
-  // 既无 serves_item_ids 又无 related_question_id：创建允许（草稿），开放拒绝。
+  // P14：主干改为可选来源，无 serves_item_ids / related_question_id 也能开放。
   const bare = createTask(db, {
     project_id: project.project_id,
     purpose: '无关联任务',
     done_when: ['缺少主干关联'],
   });
   assert.equal(bare.status, 'draft');
-  assert.throws(
-    () => openTask(db, bare.task_id),
-    (error) => {
-      assert.equal(error.code, 'TASK_NOT_LINKED');
-      assert.equal(error.status, 400);
-      assert.match(error.message, /必须关联主干条目/);
-      return true;
-    },
-  );
-  assert.equal(getTask(db, bare.task_id).status, 'draft');
+  const opened = openTask(db, bare.task_id);
+  assert.equal(opened.status, 'open');
 
   // 探索任务以待决问题为主，可以正常开放。
   const question = createQuestion(db, {
@@ -326,7 +318,7 @@ test('HTTP：批量拆解自动开放，claim 冲突返回 409 且带 code', asy
     assert.ok(created.every((task) => task.status === 'open'));
     assert.ok(created.every((task) => task.project_id === project.project_id));
 
-    // 无关联的拆解任务应返回 400 TASK_NOT_LINKED。
+    // P14：主干改为可选来源，无关联的拆解任务也能创建并开放。
     const unlinked = await fetch(
       `${base}/requirements/${requirement.requirement_id}/tasks`,
       {
@@ -338,14 +330,15 @@ test('HTTP：批量拆解自动开放，claim 冲突返回 409 且带 code', asy
         }),
       },
     );
-    assert.equal(unlinked.status, 400);
+    assert.equal(unlinked.status, 201);
     const unlinkedBody = await unlinked.json();
-    assert.equal(unlinkedBody.code, 'TASK_NOT_LINKED');
+    assert.equal(unlinkedBody[0].status, 'open');
 
     const listed = await fetch(
       `${base}/tasks?project_id=${project.project_id}&status=open`,
     ).then((res) => res.json());
-    assert.equal(listed.length, 2);
+    // P14：无关联任务也会开放，所以是 3 条。
+    assert.equal(listed.length, 3);
 
     const taskId = created[0].task_id;
     const first = await fetch(`${base}/tasks/${taskId}/claim`, {

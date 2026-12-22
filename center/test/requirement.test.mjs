@@ -205,7 +205,7 @@ test('评估：创建后需求状态自动变为 assessed，字段往返一致',
   );
 });
 
-test('评估：无关联主干且等级非 undecided 抛 ASSESSMENT_NOT_LINKED；undecided 可通过', () => {
+test('评估（P14）：主干改为可选来源，无关联也能评估', () => {
   const project = createProject(db, { name: '评估关联项目' });
   const requirement = createRequirement(db, {
     project_id: project.project_id,
@@ -213,19 +213,13 @@ test('评估：无关联主干且等级非 undecided 抛 ASSESSMENT_NOT_LINKED�
     kind: 'feature',
   });
 
-  // 有等级但无法指回主干：不允许默认降级，直接拒绝。
-  assert.throws(
-    () => createAssessment(db, {
-      requirement_id: requirement.requirement_id,
-      assessed_level: 'L1',
-    }),
-    (error) => {
-      assert.equal(error.code, 'ASSESSMENT_NOT_LINKED');
-      assert.equal(error.status, 400);
-      assert.match(error.message, /必须引用相关主干条目/);
-      return true;
-    },
-  );
+  // P14：不再强制引用主干条目。
+  const linked = createAssessment(db, {
+    requirement_id: requirement.requirement_id,
+    assessed_level: 'L1',
+  });
+  assert.equal(linked.assessed_level, 'L1');
+  assert.deepEqual(linked.related_item_ids, []);
 
   // 信息不足时显式标记 undecided，允许创建且不带关联条目。
   const undecided = createAssessment(db, {
@@ -242,14 +236,14 @@ test('评估：无关联主干且等级非 undecided 抛 ASSESSMENT_NOT_LINKED�
     kind: 'goal',
     statement: '评估关联目标',
   });
-  const linked = createAssessment(db, {
+  const withItem = createAssessment(db, {
     requirement_id: requirement.requirement_id,
     assessed_level: 'L2',
     related_item_ids: [item.item_id],
     options: ASSESS_OPTIONS,
   });
-  assert.equal(linked.assessed_level, 'L2');
-  assert.deepEqual(linked.related_item_ids, [item.item_id]);
+  assert.equal(withItem.assessed_level, 'L2');
+  assert.deepEqual(withItem.related_item_ids, [item.item_id]);
 });
 
 test('决定：accepted 缺 confirmed_by 抛错；缺 final_level 抛错', () => {

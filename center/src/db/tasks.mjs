@@ -119,20 +119,7 @@ export function createTask(db, input = {}) {
     throw new Error(`非法的任务状态：${status}`);
   }
 
-  // 草稿阶段允许信息不足；一旦直接创建为可认领或更后状态，必须已能指回主干，
-  // 否则会绕过 openTask 的关联校验。
-  if (status !== 'draft') {
-    const serves = pick(input, 'serves_item_ids', 'servesItemIds');
-    const question = pick(input, 'related_question_id', 'relatedQuestionId');
-    const linked = (Array.isArray(serves) && serves.length > 0) || (question !== undefined && question !== null && question !== '');
-    if (!linked) {
-      throw codedError(
-        'TASK_NOT_LINKED',
-        '任务进入可认领状态前，必须关联主干条目（serves_item_ids）或明确待决问题（related_question_id）',
-        400,
-      );
-    }
-  }
+  // P14：主干降级为可选来源。任务只要挂在需求或直接挂项目即可，不再强制 serves_item_ids。
 
   assertProjectExists(db, projectId);
 
@@ -546,17 +533,9 @@ export function openTask(db, taskId, patch = {}) {
     throw new Error(`任务当前状态不可开放：${existing.status}`);
   }
 
-  const servesItemIds = Array.isArray(existing.serves_item_ids) ? existing.serves_item_ids : [];
   const hasQuestion = existing.related_question_id !== null
     && existing.related_question_id !== undefined
     && String(existing.related_question_id).trim() !== '';
-  if (servesItemIds.length === 0 && !hasQuestion) {
-    throw codedError(
-      'TASK_NOT_LINKED',
-      '任务进入可认领状态前，必须关联主干条目（serves_item_ids）或明确待决问题（related_question_id）',
-      400,
-    );
-  }
   if (hasQuestion) {
     assertQuestionInProject(db, existing.related_question_id, existing.project_id);
   }
