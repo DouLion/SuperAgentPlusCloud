@@ -58,6 +58,7 @@ const slaProjectId = ref('');
 const slaProject = ref(null);
 const slaInput = ref('');
 const assignmentSlaInput = ref('');
+const capacityInput = ref('');
 const slaLoading = ref(false);
 const slaSaving = ref(false);
 const slaError = ref('');
@@ -101,6 +102,17 @@ const assignmentSlaEffectiveText = computed(() => {
   return assignmentSlaIsDefault.value
     ? `${SLA_DEFAULT_HOURS} 小时（默认）`
     : `${slaProject.value.assignment_sla_hours} 小时（项目配置）`;
+});
+const capacityIsDefault = computed(() => {
+  if (!slaProject.value) return false;
+  const value = slaProject.value.workload_capacity;
+  return value === null || value === undefined;
+});
+const capacityEffectiveText = computed(() => {
+  if (!slaProject.value) return '—';
+  return capacityIsDefault.value
+    ? '5 人（默认）'
+    : `${slaProject.value.workload_capacity} 人（项目配置）`;
 });
 
 function firstQuery(value) {
@@ -158,6 +170,7 @@ async function loadSlaProjectDetail() {
     slaProject.value = null;
     slaInput.value = '';
     assignmentSlaInput.value = '';
+    capacityInput.value = '';
     return;
   }
   slaLoading.value = true;
@@ -182,6 +195,8 @@ async function loadSlaProjectDetail() {
     slaInput.value = hours === null || hours === undefined ? '' : String(hours);
     const assignmentHours = project?.assignment_sla_hours;
     assignmentSlaInput.value = assignmentHours === null || assignmentHours === undefined ? '' : String(assignmentHours);
+    const capacity = project?.workload_capacity;
+    capacityInput.value = capacity === null || capacity === undefined ? '' : String(capacity);
     await loadSlaReviewStats();
   } catch (err) {
     slaProject.value = null;
@@ -210,6 +225,7 @@ async function selectSlaProject(id) {
   slaReviewStats.value = null;
   slaInput.value = '';
   assignmentSlaInput.value = '';
+  capacityInput.value = '';
   if (slaProjectId.value) await loadSlaProjectDetail();
   syncSlaQuery();
 }
@@ -231,6 +247,16 @@ function parseAssignmentSlaInput() {
   const num = Number(raw);
   if (!Number.isInteger(num) || num < SLA_MIN_HOURS || num > SLA_MAX_HOURS) {
     return { error: `请输入 ${SLA_MIN_HOURS}–${SLA_MAX_HOURS} 的整数（收到：${raw}）` };
+  }
+  return { value: num };
+}
+
+function parseCapacityInput() {
+  const raw = String(capacityInput.value ?? '').trim();
+  if (raw === '') return { value: null };
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 1 || num > 50) {
+    return { error: `请输入 1–50 的整数（收到：${raw}）` };
   }
   return { value: num };
 }
@@ -270,6 +296,12 @@ async function saveSla() {
     slaErrorCode.value = 'ASSIGNMENT_SLA_INVALID_INPUT';
     return false;
   }
+  const parsedCapacity = parseCapacityInput();
+  if (parsedCapacity.error) {
+    slaError.value = parsedCapacity.error;
+    slaErrorCode.value = 'CAPACITY_INVALID_INPUT';
+    return false;
+  }
   slaSaving.value = true;
   slaError.value = '';
   slaErrorCode.value = '';
@@ -277,6 +309,7 @@ async function saveSla() {
     const project = await api.updateProject(id, {
       review_sla_hours: parsed.value,
       assignment_sla_hours: parsedAssignment.value,
+      workload_capacity: parsedCapacity.value,
     });
     slaProject.value = project && Object.hasOwn(project, 'review_sla_hours') ? project : null;
     if (!slaProject.value) {
@@ -286,9 +319,11 @@ async function saveSla() {
       slaInput.value = hours === null || hours === undefined ? '' : String(hours);
       const assignmentHours = slaProject.value.assignment_sla_hours;
       assignmentSlaInput.value = assignmentHours === null || assignmentHours === undefined ? '' : String(assignmentHours);
+      const capacity = slaProject.value.workload_capacity;
+      capacityInput.value = capacity === null || capacity === undefined ? '' : String(capacity);
       await loadSlaReviewStats();
     }
-    ElMessage.success(`时限已保存：评审 ${parsed.value ?? SLA_DEFAULT_HOURS} 小时，指派 ${parsedAssignment.value ?? SLA_DEFAULT_HOURS} 小时`);
+    ElMessage.success(`已保存：评审 ${parsed.value ?? SLA_DEFAULT_HOURS}h，指派 ${parsedAssignment.value ?? SLA_DEFAULT_HOURS}h，容量 ${parsedCapacity.value ?? 5}`);
     return true;
   } catch (err) {
     slaErrorCode.value = err?.code || '';
@@ -312,6 +347,13 @@ async function resetAssignmentSlaDefault() {
   assignmentSlaInput.value = '';
   const ok = await saveSla();
   if (!ok) assignmentSlaInput.value = before;
+}
+
+async function resetCapacityDefault() {
+  const before = capacityInput.value;
+  capacityInput.value = '';
+  const ok = await saveSla();
+  if (!ok) capacityInput.value = before;
 }
 
 function focusSlaCard() {
@@ -686,6 +728,46 @@ const restartHint = () => {
             <div class="sla-meta">
               <span>当前生效：{{ assignmentSlaEffectiveText }}</span>
               <span class="muted">已指派但超过该时长仍未认领的任务，会在任务列表和工作负载页标为指派超时。</span>
+            </div>
+          </el-form-item>
+          <el-form-item label="工作负载容量">
+            <div class="sla-row">
+              <el-input
+                v-model="capacityInput"
+                type="number"
+                :min="1"
+                :max="50"
+                :step="1"
+                placeholder="5"
+                class="sla-input"
+                :disabled="!slaCanEdit || slaSaving"
+                @keyup.enter="saveSla"
+              />
+              <el-button
+                type="primary"
+                :loading="slaSaving"
+                :disabled="!slaCanEdit"
+                @click="saveSla"
+              >
+                保存
+              </el-button>
+              <el-tooltip
+                :content="capacityIsDefault ? '当前已是默认值' : '恢复默认 5 人'"
+                placement="top"
+              >
+                <span>
+                  <el-button
+                    :disabled="!slaCanEdit || capacityIsDefault"
+                    @click="resetCapacityDefault"
+                  >
+                    恢复默认 5 人
+                  </el-button>
+                </span>
+              </el-tooltip>
+            </div>
+            <div class="sla-meta">
+              <span>当前生效：{{ capacityEffectiveText }}</span>
+              <span class="muted">工作负载页按该容量计算负载率；超过容量显示“超载”。</span>
             </div>
           </el-form-item>
         </el-form>

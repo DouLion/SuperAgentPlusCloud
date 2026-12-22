@@ -300,6 +300,7 @@ export function migrate(db = openStore()) {
   ensureColumn(db, 'trunk_changes', 'policy_ref', 'TEXT');
   ensureColumn(db, 'projects', 'review_sla_hours', 'INTEGER');
   ensureColumn(db, 'projects', 'assignment_sla_hours', 'INTEGER');
+  ensureColumn(db, 'projects', 'workload_capacity', 'INTEGER');
   ensureColumn(db, 'tasks', 'revision', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn(db, 'tasks', 'role_hint', 'TEXT');
   for (const [table, column] of ACTOR_TYPE_COLUMNS) {

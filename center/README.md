@@ -72,6 +72,7 @@ center/
 | `POST` | `/tasks/attribution` | 批量归因建议 |
 | `PATCH` | `/tasks/:id` | 简单任务自行修改目的/范围/完成条件 |
 | `GET` | `/workload?project_id=` | 工作负载：已指派/处理中/待评审/指派超时/负载率 |
+| `GET` | `/workload?project_id=&days=` | 工作负载趋势与指派分析：容量/趋势/认领耗时/超时率/改派 |
 | `GET/POST` | `/trunk-items` | 主干条目列表 / 新建（默认 proposed） |
 | `GET` | `/trunk-items/:id` | 查询单个条目 |
 | `POST` | `/trunk-items/:id/confirm` | proposed → active，body `{confirmed_by, valid_from}` |

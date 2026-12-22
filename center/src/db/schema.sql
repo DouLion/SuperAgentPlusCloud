@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS projects (
   policy_ref    TEXT,
   review_sla_hours INTEGER,
   assignment_sla_hours INTEGER,
+  workload_capacity INTEGER,
   created_at    TEXT NOT NULL,
   created_by    TEXT
 );

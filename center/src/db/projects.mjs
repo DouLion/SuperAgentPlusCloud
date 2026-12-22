@@ -7,6 +7,9 @@ import { camel, codedError, newId, nowIso, pick, required } from './json.mjs';
 /** 评审 SLA 默认值（小时）；projects.review_sla_hours 为 NULL 时使用（与 reviews.mjs 的 REVIEW_SLA_HOURS 一致）。 */
 export const PROJECT_DEFAULT_SLA_HOURS = 24;
 export const PROJECT_DEFAULT_ASSIGNMENT_SLA_HOURS = 24;
+export const PROJECT_DEFAULT_WORKLOAD_CAPACITY = 5;
+export const PROJECT_WORKLOAD_CAPACITY_MIN = 1;
+export const PROJECT_WORKLOAD_CAPACITY_MAX = 50;
 /** 评审 SLA 允许区间（小时，含端点）。 */
 export const PROJECT_SLA_MIN_HOURS = 1;
 export const PROJECT_SLA_MAX_HOURS = 720;
@@ -58,9 +61,27 @@ function normalizeAssignmentSlaHours(raw) {
   return value;
 }
 
+/** 工作负载容量：1–50 整数；null 恢复默认 5。 */
+function normalizeWorkloadCapacity(raw) {
+  if (raw === null) return null;
+  const value = typeof raw === 'number'
+    ? raw
+    : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(value)
+    || value < PROJECT_WORKLOAD_CAPACITY_MIN
+    || value > PROJECT_WORKLOAD_CAPACITY_MAX) {
+    throw codedError(
+      'PROJECT_CAPACITY_INVALID',
+      `非法的工作负载容量：${String(raw)}（需为 ${PROJECT_WORKLOAD_CAPACITY_MIN}–${PROJECT_WORKLOAD_CAPACITY_MAX} 的整数，或 null 恢复默认 ${PROJECT_DEFAULT_WORKLOAD_CAPACITY}）`,
+      400,
+    );
+  }
+  return value;
+}
+
 const INSERT_PROJECT = `INSERT INTO projects (
-  project_id, name, purpose, scope_summary, status, policy_ref, review_sla_hours, assignment_sla_hours, created_at, created_by
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  project_id, name, purpose, scope_summary, status, policy_ref, review_sla_hours, assignment_sla_hours, workload_capacity, created_at, created_by
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /**
  * 新建项目。project_id 缺省自动生成 `prj_` 前缀 ID。
@@ -83,6 +104,9 @@ export function createProject(db, input = {}) {
   const assignmentSlaHours = hasField(input, 'assignment_sla_hours', 'assignmentSlaHours')
     ? normalizeAssignmentSlaHours(pick(input, 'assignment_sla_hours', 'assignmentSlaHours') ?? null)
     : null;
+  const workloadCapacity = hasField(input, 'workload_capacity', 'workloadCapacity')
+    ? normalizeWorkloadCapacity(pick(input, 'workload_capacity', 'workloadCapacity') ?? null)
+    : null;
 
   db.prepare(INSERT_PROJECT).run(
     projectId,
@@ -93,6 +117,7 @@ export function createProject(db, input = {}) {
     pick(input, 'policy_ref', 'policyRef'),
     slaHours,
     assignmentSlaHours,
+    workloadCapacity,
     now,
     createdBy,
   );
@@ -165,6 +190,16 @@ export function updateProject(db, projectId, patch = {}) {
     changes.push(assignmentSlaHours === null
       ? `assignment_sla_hours=null（恢复默认 ${PROJECT_DEFAULT_ASSIGNMENT_SLA_HOURS}h）`
       : `assignment_sla_hours=${assignmentSlaHours}`);
+  }
+  if (hasField(patch, 'workload_capacity', 'workloadCapacity')) {
+    const workloadCapacity = normalizeWorkloadCapacity(
+      pick(patch, 'workload_capacity', 'workloadCapacity') ?? null,
+    );
+    sets.push('workload_capacity = ?');
+    params.push(workloadCapacity);
+    changes.push(workloadCapacity === null
+      ? `workload_capacity=null（恢复默认 ${PROJECT_DEFAULT_WORKLOAD_CAPACITY}）`
+      : `workload_capacity=${workloadCapacity}`);
   }
 
   const name = pick(patch, 'name');

@@ -92,6 +92,21 @@ test('PATCH 项目：assignment_sla_hours 独立更新并写事件', () => {
   );
 });
 
+test('PATCH 项目：workload_capacity 独立更新并校验', () => {
+  const project = seedProject(db);
+  const updated = updateProject(db, project.project_id, { workload_capacity: 8, actor: 'act_tester' });
+  assert.equal(updated.workload_capacity, 8);
+  assert.equal(getProject(db, project.project_id).workload_capacity, 8);
+  assert.throws(
+    () => updateProject(db, project.project_id, { workload_capacity: 0 }),
+    (err) => err.code === 'PROJECT_CAPACITY_INVALID' && err.status === 400,
+  );
+  assert.throws(
+    () => updateProject(db, project.project_id, { workload_capacity: 51 }),
+    (err) => err.code === 'PROJECT_CAPACITY_INVALID' && err.status === 400,
+  );
+});
+
 test('PATCH 项目：null 恢复默认 24', () => {
   const project = seedProject(db);
   updateProject(db, project.project_id, { review_sla_hours: 96 });

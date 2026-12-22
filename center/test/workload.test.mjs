@@ -33,7 +33,7 @@ function seedTask(overrides = {}) {
 
 test.before(async () => {
   db = openStore(dbPath);
-  project = createProject(db, { name: '工作量项目', assignment_sla_hours: 1 });
+  project = createProject(db, { name: '工作量项目', assignment_sla_hours: 1, workload_capacity: 3 });
   alice = createActor(db, { type: 'human', display_name: 'Alice' });
   bob = createActor(db, { type: 'human', display_name: 'Bob' });
   server = createServer(db);
@@ -62,6 +62,8 @@ test('工作量：按负责人统计 assigned/claimed/submitted/overdue', () => 
   const view = buildWorkload(db, { project_id: project.project_id });
   assert.equal(view.project_id, project.project_id);
   assert.equal(view.assignment_sla_hours, 1);
+  assert.equal(view.capacity, 3);
+  assert.equal(view.capacity_source, 'project');
   const aliceRow = view.actors.find((actor) => actor.actor_id === alice.actor_id);
   const bobRow = view.actors.find((actor) => actor.actor_id === bob.actor_id);
   assert.equal(aliceRow.assigned_open, 1);
@@ -71,6 +73,32 @@ test('工作量：按负责人统计 assigned/claimed/submitted/overdue', () => 
   assert.equal(bobRow.overdue_assigned, 0);
   assert.equal(view.summary.unassigned, 1);
   assert.equal(view.summary.overdue, 1);
+  assert.equal(view.trend.length, 14);
+  assert.ok(view.trend.some((day) => day.assigned >= 1));
+  assert.ok(view.trend.some((day) => day.claimed >= 1));
+  assert.equal(view.analytics.assigned_total, 2);
+  assert.ok(view.analytics.overdue_rate > 0);
+  assert.equal(view.analytics.reassignment_count, 0);
+  assert.deepEqual(view.analytics.top_reassigned, []);
+});
+
+test('工作量：改派次数进入 analytics 与任务行', () => {
+  const task = seedTask();
+  assignTask(db, task.task_id, { assignee_id: alice.actor_id, assigned_by: bob.actor_id });
+  assignTask(db, task.task_id, {
+    assignee_id: bob.actor_id,
+    assigned_by: alice.actor_id,
+    source: 'reassign',
+    reason: '测试改派',
+  });
+  const view = buildWorkload(db, { project_id: project.project_id });
+  assert.equal(view.analytics.reassignment_count, 1);
+  assert.equal(view.analytics.top_reassigned[0].task_id, task.task_id);
+  assert.equal(view.analytics.top_reassigned[0].count, 1);
+  const loaded = db.prepare(`SELECT (SELECT COUNT(*) FROM events e WHERE e.object_type = 'task'
+    AND e.object_id = tasks.task_id AND e.event_type = 'task.reassigned') AS reassignment_count
+    FROM tasks WHERE task_id = ?`).get(task.task_id);
+  assert.equal(loaded.reassignment_count, 1);
 });
 
 test('工作量：项目不存在 404，缺 project_id 400', () => {

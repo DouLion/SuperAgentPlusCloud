@@ -196,7 +196,9 @@ export function createTask(db, input = {}) {
 /** 按 ID 查询任务；不存在返回 null。 */
 export function getTask(db, taskId) {
   const row = db.prepare(`SELECT t.*, a.display_name AS assignee_name,
-      COALESCE(p.assignment_sla_hours, 24) AS assignment_sla_hours
+      COALESCE(p.assignment_sla_hours, 24) AS assignment_sla_hours,
+      (SELECT COUNT(*) FROM events e WHERE e.object_type = 'task' AND e.object_id = t.task_id
+        AND e.event_type = 'task.reassigned') AS reassignment_count
     FROM tasks t
     LEFT JOIN actors a ON a.actor_id = t.assignee_id
     LEFT JOIN projects p ON p.project_id = t.project_id
@@ -258,7 +260,9 @@ export function listTasks(db, query = {}) {
   const rows = db
     .prepare(
       `SELECT t.*, a.display_name AS assignee_name,
-              COALESCE(p.assignment_sla_hours, 24) AS assignment_sla_hours
+              COALESCE(p.assignment_sla_hours, 24) AS assignment_sla_hours,
+              (SELECT COUNT(*) FROM events e WHERE e.object_type = 'task' AND e.object_id = t.task_id
+                AND e.event_type = 'task.reassigned') AS reassignment_count
          FROM tasks t
          LEFT JOIN actors a ON a.actor_id = t.assignee_id
          LEFT JOIN projects p ON p.project_id = t.project_id

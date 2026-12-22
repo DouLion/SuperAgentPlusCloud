@@ -71,6 +71,7 @@ http://127.0.0.1:8787/sap-cloud/api/*
 /sap-cloud/project/:id/team
 /sap-cloud/project/:id/insights
 /sap-cloud/project/:id/workload
+/sap-cloud/project/:id/workload?days=14
 /sap-cloud/project/:id/changes
 /sap-cloud/project/:id/timeline
 ```

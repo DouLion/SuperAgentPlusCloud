@@ -409,6 +409,9 @@ onMounted(() => {
             <el-tag v-if="task.assignment_overdue" size="small" type="danger" effect="plain">
               指派超时
             </el-tag>
+            <el-tag v-if="task.reassignment_count > 0" size="small" type="warning" effect="plain">
+              改派 {{ task.reassignment_count }} 次
+            </el-tag>
             <span class="muted">{{ formatTime(task.created_at) }}</span>
           </div>
 

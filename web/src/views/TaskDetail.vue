@@ -739,6 +739,9 @@ onBeforeUnmount(() => {
                 </span>
                 <span v-else class="muted">未指派</span>
                 <el-tag v-if="task.is_simple" size="small" type="info" effect="plain" style="margin-left: 6px">简单任务</el-tag>
+                <el-tag v-if="task.reassignment_count > 0" size="small" type="warning" effect="plain" style="margin-left: 6px">
+                  改派 {{ task.reassignment_count }} 次
+                </el-tag>
                 <el-button size="small" text type="primary" @click="openAssign">指派</el-button>
                 <el-button
                   v-if="task.is_simple || task.created_by === actorId"

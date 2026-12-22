@@ -37,7 +37,11 @@ export const ROUTES = [
     pattern: '/projects/:id',
     handler: ({ params, body, db, req }) => {
       const payload = body ?? {};
-      const allowed = new Set(['review_sla_hours', 'reviewSlaHours', 'assignment_sla_hours', 'assignmentSlaHours']);
+      const allowed = new Set([
+        'review_sla_hours', 'reviewSlaHours',
+        'assignment_sla_hours', 'assignmentSlaHours',
+        'workload_capacity', 'workloadCapacity',
+      ]);
       const extra = Object.keys(payload).filter((key) => !allowed.has(key));
       if (extra.length > 0) {
         return {
@@ -45,7 +49,7 @@ export const ROUTES = [
           body: {
             ok: false,
             code: 'PROJECT_FIELD_READONLY',
-            error: `只允许修改 review_sla_hours / assignment_sla_hours：${extra.join(', ')}`,
+            error: `只允许修改 review_sla_hours / assignment_sla_hours / workload_capacity：${extra.join(', ')}`,
           },
         };
       }
@@ -54,6 +58,7 @@ export const ROUTES = [
       const project = updateProject(db, params.id, {
         review_sla_hours: payload.review_sla_hours ?? payload.reviewSlaHours ?? null,
         assignment_sla_hours: payload.assignment_sla_hours ?? payload.assignmentSlaHours ?? null,
+        workload_capacity: payload.workload_capacity ?? payload.workloadCapacity ?? null,
         actor: auth.actor?.actor_id ?? auth.actor?.display_name ?? 'system',
       });
       return {
@@ -62,6 +67,8 @@ export const ROUTES = [
         sla_source: project.review_sla_hours ? 'project' : 'default',
         assignment_sla_effective_hours: project.assignment_sla_hours ?? 24,
         assignment_sla_source: project.assignment_sla_hours ? 'project' : 'default',
+        workload_capacity_effective: project.workload_capacity ?? 5,
+        workload_capacity_source: project.workload_capacity ? 'project' : 'default',
       };
     },
   },

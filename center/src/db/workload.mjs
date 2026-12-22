@@ -6,11 +6,22 @@ import { getProject } from './projects.mjs';
 import { codedError } from './json.mjs';
 
 export const WORKLOAD_CAPACITY = 5;
+export const WORKLOAD_TREND_DEFAULT_DAYS = 14;
+export const WORKLOAD_TREND_MAX_DAYS = 90;
 
 function parseMs(value) {
   if (!value) return null;
   const time = Date.parse(value);
   return Number.isNaN(time) ? null : time;
+}
+
+function trendDates(days) {
+  const dates = [];
+  const now = new Date();
+  for (let i = days - 1; i >= 0; i -= 1) {
+    dates.push(new Date(now.getTime() - i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  }
+  return dates;
 }
 
 /**
@@ -31,6 +42,10 @@ export function buildWorkload(db, query = {}) {
 
   const now = Date.now();
   const slaHours = Number(project.assignment_sla_hours ?? 24);
+  const capacity = Number(project.workload_capacity ?? WORKLOAD_CAPACITY);
+  let days = Number(query.days);
+  if (!Number.isFinite(days) || days <= 0) days = WORKLOAD_TREND_DEFAULT_DAYS;
+  days = Math.min(Math.trunc(days), WORKLOAD_TREND_MAX_DAYS);
   const tasks = db.prepare('SELECT * FROM tasks WHERE project_id = ?').all(projectId);
   const taskIds = tasks.map((task) => task.task_id);
   const claims = taskIds.length > 0
@@ -48,7 +63,7 @@ export function buildWorkload(db, query = {}) {
       return assignedMs !== null && assignedMs + slaHours * 3600000 < now;
     });
     const totalLoad = assigned.length + claimed.length + submitted.length;
-    const ratio = totalLoad / WORKLOAD_CAPACITY;
+    const ratio = totalLoad / capacity;
     const credential = db.prepare('SELECT MAX(last_used_at) AS last_used_at FROM actor_credentials WHERE actor_id = ?')
       .get(actor.actor_id);
     return {
@@ -61,7 +76,7 @@ export function buildWorkload(db, query = {}) {
       submitted: submitted.length,
       overdue_assigned: overdue.length,
       total_load: totalLoad,
-      capacity: WORKLOAD_CAPACITY,
+      capacity,
       load_ratio: Number(ratio.toFixed(2)),
       load_status: ratio > 1 ? 'overloaded' : ratio >= 0.5 ? 'balanced' : 'free',
       last_active: credential?.last_used_at ?? null,
@@ -70,18 +85,82 @@ export function buildWorkload(db, query = {}) {
   });
 
   const unassigned = tasks.filter((task) => !task.assignee_id && ['open', 'rework'].includes(task.status));
+  const assignedTotal = tasks.filter((task) => task.assignee_id).length;
+  const overdueTotal = actors.reduce((sum, actor) => sum + actor.overdue_assigned, 0);
+
+  const dates = trendDates(days);
+  const assignedByDay = new Map(db.prepare(`SELECT substr(assigned_at, 1, 10) AS day, COUNT(*) AS count
+    FROM tasks WHERE project_id = ? AND assigned_at IS NOT NULL GROUP BY day`).all(projectId)
+    .map((row) => [row.day, Number(row.count)]));
+  const claimedByDay = new Map(db.prepare(`SELECT substr(c.claimed_at, 1, 10) AS day, COUNT(*) AS count
+    FROM claims c JOIN tasks t ON t.task_id = c.task_id
+    WHERE t.project_id = ? GROUP BY day`).all(projectId)
+    .map((row) => [row.day, Number(row.count)]));
+  const submittedByDay = new Map(db.prepare(`SELECT substr(s.submitted_at, 1, 10) AS day, COUNT(*) AS count
+    FROM submissions s JOIN tasks t ON t.task_id = s.task_id
+    WHERE t.project_id = ? GROUP BY day`).all(projectId)
+    .map((row) => [row.day, Number(row.count)]));
+  const reassignedByDay = new Map(db.prepare(`SELECT substr(occurred_at, 1, 10) AS day, COUNT(*) AS count
+    FROM events WHERE project_id = ? AND event_type = 'task.reassigned' GROUP BY day`).all(projectId)
+    .map((row) => [row.day, Number(row.count)]));
+  const trend = dates.map((date) => ({
+    date,
+    assigned: assignedByDay.get(date) ?? 0,
+    claimed: claimedByDay.get(date) ?? 0,
+    submitted: submittedByDay.get(date) ?? 0,
+    reassigned: reassignedByDay.get(date) ?? 0,
+  }));
+
+  const claimLatencyRows = db.prepare(`SELECT t.task_id, t.assigned_at, MIN(c.claimed_at) AS first_claim
+    FROM tasks t JOIN claims c ON c.task_id = t.task_id AND c.role = 'owner'
+    WHERE t.project_id = ? AND t.assigned_at IS NOT NULL
+    GROUP BY t.task_id`).all(projectId);
+  const latencies = claimLatencyRows
+    .map((row) => {
+      const assigned = parseMs(row.assigned_at);
+      const claimed = parseMs(row.first_claim);
+      return assigned === null || claimed === null ? null : (claimed - assigned) / 3600000;
+    })
+    .filter((value) => Number.isFinite(value) && value >= 0);
+  const avgClaimLatencyHours = latencies.length
+    ? Number((latencies.reduce((sum, value) => sum + value, 0) / latencies.length).toFixed(1))
+    : null;
+
+  const reassignmentCount = Number(db.prepare(`SELECT COUNT(*) AS n FROM events
+    WHERE project_id = ? AND event_type = 'task.reassigned'`).get(projectId).n);
+  const topReassigned = db.prepare(`SELECT e.object_id AS task_id, COUNT(*) AS count,
+      t.purpose, a.display_name AS assignee_name
+    FROM events e
+    LEFT JOIN tasks t ON t.task_id = e.object_id
+    LEFT JOIN actors a ON a.actor_id = t.assignee_id
+    WHERE e.project_id = ? AND e.event_type = 'task.reassigned'
+    GROUP BY e.object_id
+    ORDER BY count DESC, e.object_id ASC
+    LIMIT 5`).all(projectId);
+
   return {
     generated_at: new Date(now).toISOString(),
     project_id: projectId,
     project_name: project.name,
     assignment_sla_hours: slaHours,
+    capacity,
+    capacity_source: project.workload_capacity ? 'project' : 'default',
     actors,
+    trend,
+    analytics: {
+      avg_claim_latency_hours: avgClaimLatencyHours,
+      overdue_rate: assignedTotal > 0 ? Number((overdueTotal / assignedTotal).toFixed(3)) : 0,
+      reassignment_count: reassignmentCount,
+      top_reassigned: topReassigned,
+      assigned_total: assignedTotal,
+    },
     summary: {
       actors: actors.length,
       overloaded: actors.filter((actor) => actor.load_status === 'overloaded').length,
       overdue: actors.reduce((sum, actor) => sum + actor.overdue_assigned, 0),
       unassigned: unassigned.length,
       total_load: actors.reduce((sum, actor) => sum + actor.total_load, 0),
+      capacity,
     },
   };
 }
