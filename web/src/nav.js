@@ -100,6 +100,11 @@ export function workloadTarget(projectId) {
   return { name: 'workload', params: { id: projectId } };
 }
 
+/** 跨项目负载总览页位置（P9 §4）：/workload，可带 ?days= 深链。 */
+export function workloadOverviewTarget(query = {}) {
+  return { name: 'workload-overview', query };
+}
+
 /**
  * 反馈与迭代页位置（P5 §4.2）：/feedback，全局页不带 id。
  * 可带 ?project_id=&kind=&status=&severity=&q=&days= 深链（Insights 反馈指标组下钻用）。
@@ -141,7 +146,10 @@ export function globalNavGroups() {
     },
     {
       title: '运行',
-      items: [{ name: 'agents', title: '主体与在线状态', icon: 'Connection' }],
+      items: [
+        { name: 'agents', title: '主体与在线状态', icon: 'Connection' },
+        { name: 'workload-overview', title: '跨项目负载', icon: 'Histogram' },
+      ],
     },
     {
       title: '评审',

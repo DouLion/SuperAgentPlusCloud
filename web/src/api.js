@@ -173,6 +173,8 @@ export const api = {
   // generated_at/scope/reviews/tasks/agents/memory。错误码 PROJECT_NOT_FOUND（404）。
   getInsights: (query) => request('GET', `/insights${queryString(query)}`),
   getWorkload: (query) => request('GET', `/workload${queryString(query)}`),
+  // P9 §3 跨项目负载总览（只读）：days 默认 14，最大 90；返回 totals/projects。
+  getWorkloadOverview: (query) => request('GET', `/workload/overview${queryString(query)}`),
 
   // 观测（P5）
   observabilityActors: () => request('GET', '/observability/actors'),

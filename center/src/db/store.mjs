@@ -320,6 +320,8 @@ export function migrate(db = openStore()) {
   ensureColumn(db, 'tasks', 'allowed_paths', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'tasks', 'concern', "TEXT NOT NULL DEFAULT 'other'");
   ensureColumn(db, 'tasks', 'assignee_id', 'TEXT');
+  // 索引依赖 assignee_id；旧库补列后才能创建，不能放在 schema.sql 的建表段里。
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks (assignee_id)');
   ensureColumn(db, 'tasks', 'assigned_by', 'TEXT');
   ensureColumn(db, 'tasks', 'assigned_at', 'TEXT');
   ensureColumn(db, 'tasks', 'assignment_source', 'TEXT');

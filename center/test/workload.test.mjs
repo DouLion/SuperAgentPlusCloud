@@ -7,7 +7,7 @@ import path from 'node:path';
 
 import { openStore, createProject, createActor, createTask } from '../src/store.mjs';
 import { assignTask } from '../src/db/tasks.mjs';
-import { buildWorkload } from '../src/db/workload.mjs';
+import { buildWorkload, buildWorkloadOverview } from '../src/db/workload.mjs';
 import { claimTask } from '../src/db/claims.mjs';
 import { createServer } from '../src/server.mjs';
 
@@ -126,4 +126,39 @@ test('HTTP：GET /workload 返回 200；缺参与项目不存在走错误信封'
   const notFound = await fetch(`${base}/sap-cloud/api/workload?project_id=prj_missing`);
   assert.equal(notFound.status, 404);
   assert.equal((await notFound.json()).code, 'PROJECT_NOT_FOUND');
+});
+
+test('P9 跨项目负载：汇总多项目容量/负载/超载并按负载率降序', () => {
+  const overview = buildWorkloadOverview(db, { days: 7 });
+  assert.equal(overview.days, 7);
+  assert.ok(overview.projects.length >= 1);
+  assert.equal(overview.totals.projects, overview.projects.length);
+  assert.ok(overview.totals.capacity >= overview.projects.length);
+  for (let i = 1; i < overview.projects.length; i += 1) {
+    assert.ok(overview.projects[i - 1].load_ratio >= overview.projects[i].load_ratio);
+  }
+  const first = overview.projects[0];
+  assert.ok(['overloaded', 'balanced', 'free'].includes(first.load_status));
+  assert.equal(first.trend.length, 7);
+  assert.ok(Array.isArray(first.trend));
+  assert.equal(
+    overview.totals.overloaded_projects,
+    overview.projects.filter((item) => item.load_status === 'overloaded').length,
+  );
+});
+
+test('P9 跨项目负载：days 默认 14、上限 90', () => {
+  assert.equal(buildWorkloadOverview(db, {}).days, 14);
+  assert.equal(buildWorkloadOverview(db, { days: 999 }).days, 90);
+  assert.equal(buildWorkloadOverview(db, { days: 0 }).days, 14);
+});
+
+test('HTTP：GET /workload/overview 返回 200 与汇总结构', async () => {
+  const res = await fetch(`${base}/sap-cloud/api/workload/overview?days=7`);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.days, 7);
+  assert.ok(Array.isArray(body.projects));
+  assert.ok(body.totals.projects >= 1);
+  assert.equal(typeof body.totals.capacity, 'number');
 });

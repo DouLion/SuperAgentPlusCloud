@@ -163,7 +163,6 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks (project_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks (status);
 CREATE INDEX IF NOT EXISTS idx_tasks_requirement ON tasks (requirement_id);
-CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks (assignee_id);
 
 -- 认领 --------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS claims (

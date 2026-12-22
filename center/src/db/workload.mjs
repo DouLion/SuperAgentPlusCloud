@@ -2,7 +2,7 @@
 // 只读；不写事件。
 
 import { listActors } from './actors.mjs';
-import { getProject } from './projects.mjs';
+import { getProject, listProjects } from './projects.mjs';
 import { codedError } from './json.mjs';
 
 export const WORKLOAD_CAPACITY = 5;
@@ -162,5 +162,70 @@ export function buildWorkload(db, query = {}) {
       total_load: actors.reduce((sum, actor) => sum + actor.total_load, 0),
       capacity,
     },
+  };
+}
+
+/**
+ * 跨项目工作量总览（P9）。
+ * 只读；复用单项目 workload 口径，按负载率降序汇总所有 active 项目。
+ * @param {object} db
+ * @param {object} query { days }
+ * @returns {object} overview 响应
+ */
+export function buildWorkloadOverview(db, query = {}) {
+  let days = Number(query.days);
+  if (!Number.isFinite(days) || days <= 0) days = WORKLOAD_TREND_DEFAULT_DAYS;
+  days = Math.min(Math.trunc(days), WORKLOAD_TREND_MAX_DAYS);
+
+  const projects = listProjects(db, { status: 'active' });
+  const items = projects.map((project) => {
+    const view = buildWorkload(db, { project_id: project.project_id, days });
+    const ratio = view.capacity > 0
+      ? Number((view.summary.total_load / view.capacity).toFixed(2))
+      : 0;
+    return {
+      project_id: view.project_id,
+      project_name: view.project_name,
+      capacity: view.capacity,
+      capacity_source: view.capacity_source,
+      assignment_sla_hours: view.assignment_sla_hours,
+      total_load: view.summary.total_load,
+      load_ratio: ratio,
+      load_status: ratio > 1 ? 'overloaded' : ratio >= 0.5 ? 'balanced' : 'free',
+      assigned_total: view.analytics.assigned_total,
+      overdue_total: view.summary.overdue,
+      reassignment_total: view.analytics.reassignment_count,
+      overloaded_actors: view.summary.overloaded,
+      unassigned: view.summary.unassigned,
+      trend: view.trend,
+    };
+  });
+  items.sort((a, b) => b.load_ratio - a.load_ratio || a.project_id.localeCompare(b.project_id));
+
+  const totals = items.reduce((acc, item) => ({
+    projects: acc.projects + 1,
+    capacity: acc.capacity + item.capacity,
+    total_load: acc.total_load + item.total_load,
+    assigned_total: acc.assigned_total + item.assigned_total,
+    overdue_total: acc.overdue_total + item.overdue_total,
+    reassignment_total: acc.reassignment_total + item.reassignment_total,
+    unassigned_total: acc.unassigned_total + item.unassigned,
+    overloaded_projects: acc.overloaded_projects + (item.load_status === 'overloaded' ? 1 : 0),
+  }), {
+    projects: 0,
+    capacity: 0,
+    total_load: 0,
+    assigned_total: 0,
+    overdue_total: 0,
+    reassignment_total: 0,
+    unassigned_total: 0,
+    overloaded_projects: 0,
+  });
+
+  return {
+    generated_at: new Date().toISOString(),
+    days,
+    totals,
+    projects: items,
   };
 }
