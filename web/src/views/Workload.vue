@@ -16,6 +16,7 @@ const loading = ref(false);
 const data = ref(null);
 const error = ref('');
 const loadDays = ref(14);
+const loadGranularity = ref('day');
 
 const summary = computed(() => data.value?.summary ?? {});
 const actors = computed(() => data.value?.actors ?? []);
@@ -37,7 +38,11 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    data.value = await api.getWorkload({ project_id: projectId, days: loadDays.value });
+    data.value = await api.getWorkload({
+      project_id: projectId,
+      days: loadDays.value,
+      granularity: loadGranularity.value,
+    });
   } catch (err) {
     error.value = errorMessage(err, '加载工作负载失败');
   } finally {
@@ -58,6 +63,11 @@ function trendHeight(value) {
 
 function changeDays(days) {
   loadDays.value = days;
+  load();
+}
+
+function changeGranularity(value) {
+  loadGranularity.value = value;
   load();
 }
 
@@ -138,6 +148,11 @@ onMounted(load);
               <el-radio-button :value="30">30 天</el-radio-button>
               <el-radio-button :value="90">90 天</el-radio-button>
             </el-radio-group>
+            <el-radio-group v-model="loadGranularity" size="small" @change="changeGranularity">
+              <el-radio-button value="day">按日</el-radio-button>
+              <el-radio-button value="week">按周</el-radio-button>
+              <el-radio-button value="month">按月</el-radio-button>
+            </el-radio-group>
           </div>
         </div>
         <div class="trend-legend">
@@ -154,7 +169,7 @@ onMounted(load);
               <i class="trend-bar trend-bar--submitted" :style="{ height: trendHeight(day.submitted) }" />
               <i class="trend-bar trend-bar--reassigned" :style="{ height: trendHeight(day.reassigned) }" />
             </div>
-            <span class="trend-date">{{ day.date.slice(5) }}</span>
+            <span class="trend-date">{{ day.label || day.date.slice(5) }}</span>
           </div>
         </div>
       </div>
@@ -315,6 +330,7 @@ onMounted(load);
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .trend-legend {

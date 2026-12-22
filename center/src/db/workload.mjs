@@ -9,6 +9,7 @@ export const WORKLOAD_CAPACITY = 5;
 export const WORKLOAD_TREND_DEFAULT_DAYS = 14;
 export const WORKLOAD_TREND_MAX_DAYS = 90;
 export const WORKLOAD_DEFAULT_TIMEZONE = 'Asia/Shanghai';
+export const WORKLOAD_GRANULARITIES = ['day', 'week', 'month'];
 
 function parseMs(value) {
   if (!value) return null;
@@ -55,6 +56,63 @@ function countByDay(rows, field, timeZone) {
   return counts;
 }
 
+/** 解析趋势粒度：day（默认）/ week / month。 */
+function resolveGranularity(query = {}) {
+  const value = String(query.granularity ?? query.group_by ?? 'day').toLowerCase();
+  return WORKLOAD_GRANULARITIES.includes(value) ? value : 'day';
+}
+
+function dayParts(dayKeyValue) {
+  const [year, month, day] = dayKeyValue.split('-').map(Number);
+  return { year, month, day };
+}
+
+/** 本地日期所在周的周一（YYYY-MM-DD）。 */
+function weekStartKey(dayKeyValue) {
+  const { year, month, day } = dayParts(dayKeyValue);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const offset = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function bucketOf(dayKeyValue, granularity) {
+  if (granularity === 'week') return weekStartKey(dayKeyValue);
+  if (granularity === 'month') return dayKeyValue.slice(0, 7);
+  return dayKeyValue;
+}
+
+function bucketLabel(key, granularity) {
+  if (granularity === 'month') return key;
+  if (granularity === 'week') return `${key.slice(5)} 周`;
+  return key.slice(5);
+}
+
+/** 把逐日计数合并成日/周/月趋势，逐桶补 0。 */
+function buildTrend(dailyMaps, days, granularity, timeZone) {
+  const buckets = new Map();
+  for (const day of trendDates(days, timeZone)) {
+    const key = bucketOf(day, granularity);
+    if (!buckets.has(key)) {
+      buckets.set(key, {
+        date: key,
+        label: bucketLabel(key, granularity),
+        assigned: 0,
+        claimed: 0,
+        submitted: 0,
+        reassigned: 0,
+      });
+    }
+  }
+  for (const [field, counts] of Object.entries(dailyMaps)) {
+    for (const [day, count] of counts) {
+      const bucket = buckets.get(bucketOf(day, granularity));
+      if (bucket) bucket[field] += count;
+    }
+  }
+  return [...buckets.values()];
+}
+
 /**
  * 项目工作量视图。
  * @param {object} db
@@ -73,6 +131,7 @@ export function buildWorkload(db, query = {}) {
 
   const now = Date.now();
   const timeZone = resolveTimezone(query);
+  const granularity = resolveGranularity(query);
   const slaHours = Number(project.assignment_sla_hours ?? 24);
   const capacity = Number(project.workload_capacity ?? WORKLOAD_CAPACITY);
   const roleCapacities = getRoleCapacities(db, projectId);
@@ -135,7 +194,6 @@ export function buildWorkload(db, query = {}) {
   const assignedTotal = tasks.filter((task) => task.assignee_id).length;
   const overdueTotal = actors.reduce((sum, actor) => sum + actor.overdue_assigned, 0);
 
-  const dates = trendDates(days, timeZone);
   const assignedByDay = countByDay(tasks, 'assigned_at', timeZone);
   const claimRows = taskIds.length > 0
     ? db.prepare(`SELECT claimed_at FROM claims WHERE task_id IN (${taskIds.map(() => '?').join(', ')})`)
@@ -148,13 +206,12 @@ export function buildWorkload(db, query = {}) {
   const reassignedRows = db.prepare(`SELECT occurred_at FROM events
     WHERE project_id = ? AND event_type = 'task.reassigned'`).all(projectId);
   const reassignedByDay = countByDay(reassignedRows, 'occurred_at', timeZone);
-  const trend = dates.map((date) => ({
-    date,
-    assigned: assignedByDay.get(date) ?? 0,
-    claimed: claimedByDay.get(date) ?? 0,
-    submitted: submittedByDay.get(date) ?? 0,
-    reassigned: reassignedByDay.get(date) ?? 0,
-  }));
+  const trend = buildTrend({
+    assigned: assignedByDay,
+    claimed: claimedByDay,
+    submitted: submittedByDay,
+    reassigned: reassignedByDay,
+  }, days, granularity, timeZone);
 
   const claimLatencyRows = db.prepare(`SELECT t.task_id, t.assigned_at, MIN(c.claimed_at) AS first_claim
     FROM tasks t JOIN claims c ON c.task_id = t.task_id AND c.role = 'owner'
@@ -188,6 +245,7 @@ export function buildWorkload(db, query = {}) {
     project_id: projectId,
     project_name: project.name,
     timezone: timeZone,
+    granularity,
     assignment_sla_hours: slaHours,
     capacity,
     capacity_source: project.workload_capacity ? 'project' : 'default',
@@ -224,10 +282,13 @@ export function buildWorkloadOverview(db, query = {}) {
   if (!Number.isFinite(days) || days <= 0) days = WORKLOAD_TREND_DEFAULT_DAYS;
   days = Math.min(Math.trunc(days), WORKLOAD_TREND_MAX_DAYS);
   const timeZone = resolveTimezone(query);
+  const granularity = resolveGranularity(query);
 
   const projects = listProjects(db, { status: 'active' });
   const items = projects.map((project) => {
-    const view = buildWorkload(db, { project_id: project.project_id, days, tz: timeZone });
+    const view = buildWorkload(db, {
+      project_id: project.project_id, days, tz: timeZone, granularity,
+    });
     const ratio = view.capacity > 0
       ? Number((view.summary.total_load / view.capacity).toFixed(2))
       : 0;
@@ -275,6 +336,7 @@ export function buildWorkloadOverview(db, query = {}) {
     generated_at: new Date().toISOString(),
     days,
     timezone: timeZone,
+    granularity,
     totals,
     projects: items,
   };

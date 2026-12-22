@@ -206,3 +206,29 @@ test('P10 角色容量校验：非法角色/越界值被拒', () => {
     (err) => err.code === 'ROLE_CAPACITY_INVALID' && err.status === 400,
   );
 });
+
+test('P11 趋势支持按周/月聚合且计数守恒', () => {
+  const day = buildWorkload(db, { project_id: project.project_id, days: 30, granularity: 'day' });
+  const week = buildWorkload(db, { project_id: project.project_id, days: 30, granularity: 'week' });
+  const month = buildWorkload(db, { project_id: project.project_id, days: 30, granularity: 'month' });
+
+  assert.equal(day.granularity, 'day');
+  assert.equal(week.granularity, 'week');
+  assert.equal(month.granularity, 'month');
+  assert.equal(day.trend.length, 30);
+  assert.ok(week.trend.length >= 1 && week.trend.length <= 6);
+  assert.ok(month.trend.length >= 1 && month.trend.length <= 3);
+
+  const sum = (rows, field) => rows.reduce((total, row) => total + row[field], 0);
+  for (const field of ['assigned', 'claimed', 'submitted', 'reassigned']) {
+    assert.equal(sum(week.trend, field), sum(day.trend, field), `${field} 周聚合应守恒`);
+    assert.equal(sum(month.trend, field), sum(day.trend, field), `${field} 月聚合应守恒`);
+  }
+  assert.ok(week.trend.every((row) => typeof row.label === 'string' && row.label.length > 0));
+  assert.ok(month.trend.every((row) => /^\d{4}-\d{2}$/.test(row.date)));
+});
+
+test('P11 非法粒度回落到 day', () => {
+  const view = buildWorkload(db, { project_id: project.project_id, granularity: 'quarter' });
+  assert.equal(view.granularity, 'day');
+});

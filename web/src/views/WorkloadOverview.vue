@@ -12,6 +12,7 @@ const loading = ref(false);
 const data = ref(null);
 const error = ref('');
 const loadDays = ref(Number(route.query.days) || 14);
+const loadGranularity = ref(String(route.query.granularity) || 'day');
 
 const totals = computed(() => data.value?.totals ?? {});
 const projects = computed(() => data.value?.projects ?? []);
@@ -28,11 +29,27 @@ const LOAD_TYPE = {
   free: 'success',
 };
 
+const ROLE_LABELS = {
+  owner: '负责人',
+  contributor: '执行者',
+  reviewer: '评审者',
+  direction: '方向负责人',
+  publisher: '发布者',
+  observer: '观察者',
+};
+
+function roleLabel(role) {
+  return ROLE_LABELS[role] ?? role;
+}
+
 async function load() {
   loading.value = true;
   error.value = '';
   try {
-    data.value = await api.getWorkloadOverview({ days: loadDays.value });
+    data.value = await api.getWorkloadOverview({
+      days: loadDays.value,
+      granularity: loadGranularity.value,
+    });
   } catch (err) {
     error.value = errorMessage(err, '加载跨项目负载失败');
   } finally {
@@ -42,7 +59,13 @@ async function load() {
 
 function changeDays(days) {
   loadDays.value = days;
-  router.replace({ query: { ...route.query, days } });
+  router.replace({ query: { ...route.query, days, granularity: loadGranularity.value } });
+  load();
+}
+
+function changeGranularity(value) {
+  loadGranularity.value = value;
+  router.replace({ query: { ...route.query, days: loadDays.value, granularity: value } });
   load();
 }
 
@@ -59,6 +82,14 @@ watch(() => route.query.days, (value) => {
   const days = Number(value) || 14;
   if (days !== loadDays.value) {
     loadDays.value = days;
+    load();
+  }
+});
+
+watch(() => route.query.granularity, (value) => {
+  const granularity = String(value || 'day');
+  if (granularity !== loadGranularity.value) {
+    loadGranularity.value = granularity;
     load();
   }
 });
@@ -124,6 +155,11 @@ onMounted(load);
             <el-radio-button :value="30">30 天</el-radio-button>
             <el-radio-button :value="90">90 天</el-radio-button>
           </el-radio-group>
+          <el-radio-group v-model="loadGranularity" size="small" @change="changeGranularity">
+            <el-radio-button value="day">按日</el-radio-button>
+            <el-radio-button value="week">按周</el-radio-button>
+            <el-radio-button value="month">按月</el-radio-button>
+          </el-radio-group>
         </div>
 
         <EmptyState v-if="projects.length === 0" description="还没有 active 项目" :height="'160px'" />
@@ -162,6 +198,22 @@ onMounted(load);
           </el-table-column>
           <el-table-column label="改派" width="80" prop="reassignment_total" />
           <el-table-column label="超载成员" width="100" prop="overloaded_actors" />
+          <el-table-column label="角色容量" min-width="220">
+            <template #default="{ row }">
+              <template v-if="row.role_capacities && Object.keys(row.role_capacities).length">
+                <el-tag
+                  v-for="(cap, role) in row.role_capacities"
+                  :key="role"
+                  size="small"
+                  effect="plain"
+                  class="role-tag"
+                >
+                  {{ roleLabel(role) }} {{ cap }}
+                </el-tag>
+              </template>
+              <span v-else class="muted">—</span>
+            </template>
+          </el-table-column>
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
               <el-tag size="small" :type="LOAD_TYPE[row.load_status] || 'info'" effect="plain">
@@ -241,6 +293,11 @@ onMounted(load);
 
 .load-bar__fill--overloaded {
   background: var(--sap-danger, #d9534f);
+}
+
+.role-tag {
+  margin-right: 4px;
+  margin-bottom: 2px;
 }
 
 @media (max-width: 768px) {
