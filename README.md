@@ -131,6 +131,7 @@ logo.svg / logo.png / logo.ico / logo-preview.png   标识资源
 
 - [平台能力模型](docs/00_平台能力模型.md)：9 个核心能力、能力关系、边界与落地场景
 - [模块划分与串联](docs/01_模块划分与串联.md)：项目管理 / 开发协同 / 多层记忆三个大模块、串联机制与闭环
+- [现状诊断与路线图](docs/02_现状诊断与路线图.md)：现有功能归类、问题清单、方案对比与 Now/Next/Later 路线
 - [记忆分层与公共记忆治理](docs/记忆分层与公共记忆治理.md)：registry 驱动的分层（当前 9 层，可扩展）、读写时机、读取边界与跨项目共享规则
 - [新项目 AGENTS.md 模板](docs/templates/project-AGENTS.md)：项目创建时生成的公共记忆维护入口
 
