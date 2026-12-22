@@ -232,3 +232,23 @@ test('P11 非法粒度回落到 day', () => {
   const view = buildWorkload(db, { project_id: project.project_id, granularity: 'quarter' });
   assert.equal(view.granularity, 'day');
 });
+
+test('P12 跨项目总览返回角色容量合计并支持按容量排序', () => {
+  const byLoad = buildWorkloadOverview(db, { days: 7 });
+  assert.equal(byLoad.sort, 'load');
+  const first = byLoad.projects[0];
+  assert.equal(typeof first.role_capacity_total, 'number');
+  assert.equal(typeof first.role_capacity_max, 'number');
+  assert.equal(
+    first.role_capacity_total,
+    Object.values(first.role_capacities).reduce((sum, value) => sum + Number(value), 0),
+  );
+
+  const byCapacity = buildWorkloadOverview(db, { days: 7, sort: 'capacity' });
+  assert.equal(byCapacity.sort, 'capacity');
+  for (let i = 1; i < byCapacity.projects.length; i += 1) {
+    assert.ok(
+      byCapacity.projects[i - 1].role_capacity_total >= byCapacity.projects[i].role_capacity_total,
+    );
+  }
+});

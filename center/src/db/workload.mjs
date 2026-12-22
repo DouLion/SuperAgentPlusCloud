@@ -292,12 +292,17 @@ export function buildWorkloadOverview(db, query = {}) {
     const ratio = view.capacity > 0
       ? Number((view.summary.total_load / view.capacity).toFixed(2))
       : 0;
+    const roleCapacityValues = Object.values(view.role_capacities).map(Number);
+    const roleCapacityTotal = roleCapacityValues.reduce((sum, value) => sum + value, 0);
+    const roleCapacityMax = roleCapacityValues.length > 0 ? Math.max(...roleCapacityValues) : 0;
     return {
       project_id: view.project_id,
       project_name: view.project_name,
       capacity: view.capacity,
       capacity_source: view.capacity_source,
       role_capacities: view.role_capacities,
+      role_capacity_total: roleCapacityTotal,
+      role_capacity_max: roleCapacityMax,
       assignment_sla_hours: view.assignment_sla_hours,
       total_load: view.summary.total_load,
       load_ratio: ratio,
@@ -310,7 +315,14 @@ export function buildWorkloadOverview(db, query = {}) {
       trend: view.trend,
     };
   });
-  items.sort((a, b) => b.load_ratio - a.load_ratio || a.project_id.localeCompare(b.project_id));
+  const sort = String(query.sort ?? 'load');
+  if (sort === 'capacity') {
+    items.sort((a, b) => b.role_capacity_total - a.role_capacity_total
+      || b.load_ratio - a.load_ratio
+      || a.project_id.localeCompare(b.project_id));
+  } else {
+    items.sort((a, b) => b.load_ratio - a.load_ratio || a.project_id.localeCompare(b.project_id));
+  }
 
   const totals = items.reduce((acc, item) => ({
     projects: acc.projects + 1,
@@ -337,6 +349,7 @@ export function buildWorkloadOverview(db, query = {}) {
     days,
     timezone: timeZone,
     granularity,
+    sort,
     totals,
     projects: items,
   };

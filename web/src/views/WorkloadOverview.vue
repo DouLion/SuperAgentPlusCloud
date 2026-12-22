@@ -13,6 +13,7 @@ const data = ref(null);
 const error = ref('');
 const loadDays = ref(Number(route.query.days) || 14);
 const loadGranularity = ref(String(route.query.granularity) || 'day');
+const loadSort = ref(String(route.query.sort) || 'load');
 
 const totals = computed(() => data.value?.totals ?? {});
 const projects = computed(() => data.value?.projects ?? []);
@@ -49,6 +50,7 @@ async function load() {
     data.value = await api.getWorkloadOverview({
       days: loadDays.value,
       granularity: loadGranularity.value,
+      sort: loadSort.value,
     });
   } catch (err) {
     error.value = errorMessage(err, '加载跨项目负载失败');
@@ -59,13 +61,25 @@ async function load() {
 
 function changeDays(days) {
   loadDays.value = days;
-  router.replace({ query: { ...route.query, days, granularity: loadGranularity.value } });
+  router.replace({
+    query: { ...route.query, days, granularity: loadGranularity.value, sort: loadSort.value },
+  });
   load();
 }
 
 function changeGranularity(value) {
   loadGranularity.value = value;
-  router.replace({ query: { ...route.query, days: loadDays.value, granularity: value } });
+  router.replace({
+    query: { ...route.query, days: loadDays.value, granularity: value, sort: loadSort.value },
+  });
+  load();
+}
+
+function changeSort(value) {
+  loadSort.value = value;
+  router.replace({
+    query: { ...route.query, days: loadDays.value, granularity: loadGranularity.value, sort: value },
+  });
   load();
 }
 
@@ -90,6 +104,14 @@ watch(() => route.query.granularity, (value) => {
   const granularity = String(value || 'day');
   if (granularity !== loadGranularity.value) {
     loadGranularity.value = granularity;
+    load();
+  }
+});
+
+watch(() => route.query.sort, (value) => {
+  const sort = String(value || 'load');
+  if (sort !== loadSort.value) {
+    loadSort.value = sort;
     load();
   }
 });
@@ -147,19 +169,25 @@ onMounted(load);
       </div>
 
       <div class="panel">
-        <div class="panel__head">
+        <div class="panel__head panel__head--wrap">
           <span class="panel__title">项目负载</span>
-          <el-radio-group v-model="loadDays" size="small" @change="changeDays">
-            <el-radio-button :value="7">7 天</el-radio-button>
-            <el-radio-button :value="14">14 天</el-radio-button>
-            <el-radio-button :value="30">30 天</el-radio-button>
-            <el-radio-button :value="90">90 天</el-radio-button>
-          </el-radio-group>
-          <el-radio-group v-model="loadGranularity" size="small" @change="changeGranularity">
-            <el-radio-button value="day">按日</el-radio-button>
-            <el-radio-button value="week">按周</el-radio-button>
-            <el-radio-button value="month">按月</el-radio-button>
-          </el-radio-group>
+          <div class="trend-actions">
+            <el-radio-group v-model="loadDays" size="small" @change="changeDays">
+              <el-radio-button :value="7">7 天</el-radio-button>
+              <el-radio-button :value="14">14 天</el-radio-button>
+              <el-radio-button :value="30">30 天</el-radio-button>
+              <el-radio-button :value="90">90 天</el-radio-button>
+            </el-radio-group>
+            <el-radio-group v-model="loadGranularity" size="small" @change="changeGranularity">
+              <el-radio-button value="day">按日</el-radio-button>
+              <el-radio-button value="week">按周</el-radio-button>
+              <el-radio-button value="month">按月</el-radio-button>
+            </el-radio-group>
+            <el-radio-group v-model="loadSort" size="small" @change="changeSort">
+              <el-radio-button value="load">按负载率</el-radio-button>
+              <el-radio-button value="capacity">按角色容量</el-radio-button>
+            </el-radio-group>
+          </div>
         </div>
 
         <EmptyState v-if="projects.length === 0" description="还没有 active 项目" :height="'160px'" />
@@ -298,6 +326,17 @@ onMounted(load);
 .role-tag {
   margin-right: 4px;
   margin-bottom: 2px;
+}
+
+.panel__head--wrap {
+  flex-wrap: wrap;
+}
+
+.trend-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 768px) {
