@@ -23,7 +23,7 @@
 ## 公共记忆分层
 
 <!-- memory-layers:start -->
-> 本表由 `docs/memory-layers.json` 生成；当前 profile：`default`，共 **7** 层。修改层数、名称、顺序或读写边界请编辑 registry，然后运行 `npm run memory:render`；不要手改本表。
+> 本表由 `docs/memory-layers.json` 生成；当前 profile：`default`，共 **9** 层。修改层数、名称、顺序或读写边界请编辑 registry，然后运行 `npm run memory:render`；不要手改本表。
 
 | 层（类型 / 存储） | 放什么 | 写入（何时 / 入口） | 读取（何时） | 读取边界 | 失效 |
 |---|---|---|---|---|---|
@@ -31,18 +31,33 @@
 | **L1 会话工作记忆**<br>`working` / `session` | 当前目标、不做范围、已改文件、待决问题 | 任务开始与每步；会话内；MPAC begin_task | 每步 | current_task / current_files；不限 | 任务结束即失效 |
 | **L2 项目协作记忆**<br>`collaboration` / `mcp-mpac` | MPAC 意图、冲突、文件状态、参与者 | 开工、改文件、提交、冲突时；MPAC MCP | 改文件前、冲突时 | current_workspace / current_files；≤ 20 | yield、解决或超时 |
 | **L3 项目决策记忆**<br>`decision` / `mcp-entirecontext` | EntireContext 决定、理由、被否方案、证据、outcome | 决定形成或被推翻时；EntireContext MCP | 改相关文件/任务前 | current_project / current_files / current_task；≤ 5 | supersede/outcome，历史保留 |
-| **L4 项目权威记录**<br>`authoritative` / `center-api` | Center 主干、约定、契约、任务、确认决定 | 人或规则确认时；Center API/受控命令 | 任务上下文、契约/约定变更时 | current_project / active_objects；≤ 20 | superseded/retired，历史保留 |
-| **L5 跨项目共享记忆**<br>`shared` / `shared` | 团队约定模板、可复用模式、跨项目教训 | 至少 2 个项目验证后；Center team pack；EntireContext 跨项目检索 | 新项目初始化、同类问题时 | allowlist / public_templates；≤ 20 | 版本化；导入快照 |
-| **L6 证据层**<br>`evidence` / `filesystem` | 代码、测试、Git、文档、日志 | 随工作产生；Git/命令 | 验证、追溯时 | file_commit_task；不限 | 保留；不当作记忆写入入口 |
+| **L4 领域知识**<br>`domain` / `center-api` | 行业背景、业务概念、业务规则、典型流程、领域术语、硬约束 | 立项、需求澄清、现场调研后；Center API（领域知识对象/材料提取） | 需求、设计、开发、验收前 | current_project / domain_objects；≤ 20 | superseded/retired，历史保留 |
+| **L5 项目权威记录**<br>`authoritative` / `center-api` | Center 主干、约定、契约、任务、确认决定 | 人或规则确认时；Center API/受控命令 | 任务上下文、契约/约定变更时 | current_project / active_objects；≤ 20 | superseded/retired，历史保留 |
+| **L6 项目经验**<br>`experience` / `mcp-entirecontext` | 项目内教训、复盘结论、踩坑记录、可复用模式 | 复盘、问题关闭、阶段结束时；EntireContext 决定/经验；Center 反馈 | 同类问题、新阶段开始、复盘时 | current_project；≤ 10 | 长期保留；可被新经验替代 |
+| **L7 跨项目共享记忆**<br>`shared` / `shared` | 团队约定模板、可复用模式、跨项目教训 | 至少 2 个项目验证后；Center team pack；EntireContext 跨项目检索 | 新项目初始化、同类问题时 | allowlist / public_templates；≤ 20 | 版本化；导入快照 |
+| **L8 证据层**<br>`evidence` / `filesystem` | 代码、测试、Git、文档、日志 | 随工作产生；Git/命令 | 验证、追溯时 | file_commit_task；不限 | 保留；不当作记忆写入入口 |
 
 ### 读取场景
 
 | 场景 | 必读层 | 按需层 | 说明 |
 |---|---|---|---|
-| 默认 | L0 指令入口 → L1 会话工作记忆 → L2 项目协作记忆 → L3 项目决策记忆 → L4 项目权威记录 → L6 证据层 | L5 跨项目共享记忆 | 共享层只在跨项目任务、新项目初始化或同类问题复用前插入 |
-| 小改动 | L0 指令入口 → L1 会话工作记忆 → L2 项目协作记忆 | L3 项目决策记忆 | 只读相关文件关联的决定；不主动读权威/共享/证据层全量 |
-| 新模块/公共 API/架构调整 | L0 指令入口 → L1 会话工作记忆 → L3 项目决策记忆 → L4 项目权威记录 → L6 证据层 | L2 项目协作记忆、L5 跨项目共享记忆 | 需要核对契约、约定、主干和影响面 |
-| 跨项目复用 | L0 指令入口 → L1 会话工作记忆 → L3 项目决策记忆 → L5 跨项目共享记忆 | L4 项目权威记录、L6 证据层 | 共享层必须使用明确 allowlist，只读参考 |
+| 默认 | L0 指令入口 → L1 会话工作记忆 → L2 项目协作记忆 → L3 项目决策记忆 → L4 领域知识 → L5 项目权威记录 → L8 证据层 | L6 项目经验、L7 跨项目共享记忆 | 共享层只在跨项目任务、新项目初始化或同类问题复用前插入 |
+| 小改动 | L0 指令入口 → L1 会话工作记忆 → L2 项目协作记忆 | L3 项目决策记忆、L4 领域知识 | 只读相关文件关联的决定与领域知识；不主动读权威/共享/证据层全量 |
+| 新模块/公共 API/架构调整 | L0 指令入口 → L1 会话工作记忆 → L3 项目决策记忆 → L4 领域知识 → L5 项目权威记录 → L8 证据层 | L2 项目协作记忆、L7 跨项目共享记忆 | 需要核对领域知识、契约、约定、主干和影响面 |
+| 跨项目复用 | L0 指令入口 → L1 会话工作记忆 → L3 项目决策记忆 → L7 跨项目共享记忆 | L5 项目权威记录、L8 证据层 | 共享层必须使用明确 allowlist，只读参考 |
+
+### 生命周期阶段
+
+| 阶段 | 必读层 | 必写层 | 说明 |
+|---|---|---|---|
+| 立项 | L0 指令入口 → L3 项目决策记忆 → L4 领域知识 | L4 领域知识、L5 项目权威记录 | 定背景、目标、干系人、范围、约束；沉淀行业背景知识 |
+| 需求 | L0 指令入口 → L3 项目决策记忆 → L4 领域知识 → L5 项目权威记录 | L5 项目权威记录 | 提需求、改需求；需求变更走影响分析 |
+| 设计 | L0 指令入口 → L3 项目决策记忆 → L4 领域知识 → L5 项目权威记录 → L8 证据层 | L5 项目权威记录 | 定技术路线、约定、契约、数据模型 |
+| 开发 | L0 指令入口 → L1 会话工作记忆 → L2 项目协作记忆 → L3 项目决策记忆 → L5 项目权威记录 | L5 项目权威记录、L8 证据层 | 拆任务、认领、提交；AI 辅助写代码与自查 |
+| 验收 | L0 指令入口 → L3 项目决策记忆 → L5 项目权威记录 → L8 证据层 | L5 项目权威记录 | 按块验收；逐条覆盖完成条件 |
+| 发布 | L0 指令入口 → L3 项目决策记忆 → L5 项目权威记录 | L5 项目权威记录 | 定版本、发布记录、部署检查 |
+| 运维 | L0 指令入口 → L3 项目决策记忆 → L5 项目权威记录 → L6 项目经验 | L5 项目权威记录、L6 项目经验 | 处理问题、收反馈；沉淀项目内经验 |
+| 复盘 | L0 指令入口 → L3 项目决策记忆 → L5 项目权威记录 → L6 项目经验 | L6 项目经验、L5 项目权威记录 | 复盘结论、经验库、归档 |
 
 ### 层契约
 

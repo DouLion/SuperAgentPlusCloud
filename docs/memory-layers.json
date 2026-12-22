@@ -117,16 +117,44 @@
       "notes": "append-only；不覆盖旧记录"
     },
     {
-      "id": "authority",
-      "label": "L4 项目权威记录",
+      "id": "domain",
+      "label": "L4 领域知识",
       "order": 4,
+      "kind": "domain",
+      "storage": "center-api",
+      "authority": "domain",
+      "persistence": "long-term",
+      "mutable": false,
+      "required": true,
+      "aliases": ["L4"],
+      "description": "行业背景、业务概念、业务规则、典型流程、领域术语、硬约束",
+      "write": {
+        "when": "立项、需求澄清、现场调研后",
+        "mechanism": "Center API（领域知识对象/材料提取）",
+        "owner": "human/agent"
+      },
+      "read": {
+        "when": "需求、设计、开发、验收前",
+        "scope": ["current_project", "domain_objects"],
+        "limit": 20,
+        "default_filters": ["active"]
+      },
+      "retention": "superseded/retired，历史保留",
+      "failure_mode": "block",
+      "cross_project": false,
+      "notes": "行业知识是一等资产；没有它，行业信息化会退化成增删查改"
+    },
+    {
+      "id": "authority",
+      "label": "L5 项目权威记录",
+      "order": 5,
       "kind": "authoritative",
       "storage": "center-api",
       "authority": "authoritative",
       "persistence": "long-term",
       "mutable": false,
       "required": true,
-      "aliases": ["L4"],
+      "aliases": ["L5"],
       "description": "Center 主干、约定、契约、任务、确认决定",
       "write": {
         "when": "人或规则确认时",
@@ -145,16 +173,44 @@
       "notes": "按对象类型读取，不拉全项目"
     },
     {
+      "id": "experience",
+      "label": "L6 项目经验",
+      "order": 6,
+      "kind": "experience",
+      "storage": "mcp-entirecontext",
+      "authority": "experience",
+      "persistence": "long-term",
+      "mutable": true,
+      "required": false,
+      "aliases": ["L6"],
+      "description": "项目内教训、复盘结论、踩坑记录、可复用模式",
+      "write": {
+        "when": "复盘、问题关闭、阶段结束时",
+        "mechanism": "EntireContext 决定/经验；Center 反馈",
+        "owner": "agent/human"
+      },
+      "read": {
+        "when": "同类问题、新阶段开始、复盘时",
+        "scope": ["current_project"],
+        "limit": 10,
+        "default_filters": ["fresh"]
+      },
+      "retention": "长期保留；可被新经验替代",
+      "failure_mode": "degrade",
+      "cross_project": false,
+      "notes": "项目内经验；跨项目经验走 L7"
+    },
+    {
       "id": "shared",
-      "label": "L5 跨项目共享记忆",
-      "order": 5,
+      "label": "L7 跨项目共享记忆",
+      "order": 7,
       "kind": "shared",
       "storage": "shared",
       "authority": "reference",
       "persistence": "versioned",
       "mutable": false,
       "required": false,
-      "aliases": ["L5"],
+      "aliases": ["L7"],
       "description": "团队约定模板、可复用模式、跨项目教训",
       "write": {
         "when": "至少 2 个项目验证后",
@@ -174,15 +230,15 @@
     },
     {
       "id": "evidence",
-      "label": "L6 证据层",
-      "order": 6,
+      "label": "L8 证据层",
+      "order": 8,
       "kind": "evidence",
       "storage": "filesystem",
       "authority": "evidence",
       "persistence": "long-term",
       "mutable": false,
       "required": true,
-      "aliases": ["L6"],
+      "aliases": ["L8"],
       "description": "代码、测试、Git、文档、日志",
       "write": {
         "when": "随工作产生",
@@ -205,23 +261,23 @@
     {
       "id": "default",
       "label": "默认",
-      "layers": ["instruction", "working", "coordination", "decision", "authority", "evidence"],
-      "optional_layers": ["shared"],
+      "layers": ["instruction", "working", "coordination", "decision", "domain", "authority", "evidence"],
+      "optional_layers": ["experience", "shared"],
       "note": "共享层只在跨项目任务、新项目初始化或同类问题复用前插入"
     },
     {
       "id": "small_change",
       "label": "小改动",
       "layers": ["instruction", "working", "coordination"],
-      "optional_layers": ["decision"],
-      "note": "只读相关文件关联的决定；不主动读权威/共享/证据层全量"
+      "optional_layers": ["decision", "domain"],
+      "note": "只读相关文件关联的决定与领域知识；不主动读权威/共享/证据层全量"
     },
     {
       "id": "new_module",
       "label": "新模块/公共 API/架构调整",
-      "layers": ["instruction", "working", "decision", "authority", "evidence"],
+      "layers": ["instruction", "working", "decision", "domain", "authority", "evidence"],
       "optional_layers": ["coordination", "shared"],
-      "note": "需要核对契约、约定、主干和影响面"
+      "note": "需要核对领域知识、契约、约定、主干和影响面"
     },
     {
       "id": "cross_project",
@@ -231,10 +287,70 @@
       "note": "共享层必须使用明确 allowlist，只读参考"
     }
   ],
+  "stage_profiles": [
+    {
+      "id": "initiation",
+      "label": "立项",
+      "read": ["instruction", "decision", "domain"],
+      "write": ["domain", "authority"],
+      "note": "定背景、目标、干系人、范围、约束；沉淀行业背景知识"
+    },
+    {
+      "id": "requirements",
+      "label": "需求",
+      "read": ["instruction", "decision", "domain", "authority"],
+      "write": ["authority"],
+      "note": "提需求、改需求；需求变更走影响分析"
+    },
+    {
+      "id": "design",
+      "label": "设计",
+      "read": ["instruction", "decision", "domain", "authority", "evidence"],
+      "write": ["authority"],
+      "note": "定技术路线、约定、契约、数据模型"
+    },
+    {
+      "id": "development",
+      "label": "开发",
+      "read": ["instruction", "working", "coordination", "decision", "authority"],
+      "write": ["authority", "evidence"],
+      "note": "拆任务、认领、提交；AI 辅助写代码与自查"
+    },
+    {
+      "id": "acceptance",
+      "label": "验收",
+      "read": ["instruction", "decision", "authority", "evidence"],
+      "write": ["authority"],
+      "note": "按块验收；逐条覆盖完成条件"
+    },
+    {
+      "id": "release",
+      "label": "发布",
+      "read": ["instruction", "decision", "authority"],
+      "write": ["authority"],
+      "note": "定版本、发布记录、部署检查"
+    },
+    {
+      "id": "operations",
+      "label": "运维",
+      "read": ["instruction", "decision", "authority", "experience"],
+      "write": ["authority", "experience"],
+      "note": "处理问题、收反馈；沉淀项目内经验"
+    },
+    {
+      "id": "retrospective",
+      "label": "复盘",
+      "read": ["instruction", "decision", "authority", "experience"],
+      "write": ["experience", "authority"],
+      "note": "复盘结论、经验库、归档"
+    }
+  ],
   "invariants": {
     "max_decision_items": 5,
     "max_coordination_items": 20,
+    "max_domain_items": 20,
     "max_authority_items": 20,
+    "max_experience_items": 10,
     "max_search_hits": 20,
     "max_text_chars": 1000,
     "default_fresh_only": true,

@@ -36,7 +36,7 @@ test('新项目 AGENTS：根入口与模板保留同一套记忆规则', () => {
   const template = fs.readFileSync(new URL('../../docs/templates/project-AGENTS.md', import.meta.url), 'utf8');
   for (const content of [root, template]) {
     assert.match(content, /第一原则：AI 只出草稿，公共记忆只通过 MCP 维护/);
-    assert.match(content, /L5 跨项目共享记忆/);
+    assert.match(content, /跨项目共享记忆/);
     assert.match(content, /小改动不读全量记忆/);
     assert.match(content, /不默认 `repos: "\*"`/);
     assert.match(content, /Token 纪律：必要查询，摘要回传，增量复查/);

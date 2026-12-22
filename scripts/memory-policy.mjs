@@ -125,6 +125,35 @@ export function validatePolicy(policy) {
   if (!policy.invariants || typeof policy.invariants !== 'object') {
     errors.push('invariants 必须是对象');
   }
+
+  if (policy.stage_profiles !== undefined) {
+    if (!Array.isArray(policy.stage_profiles)) {
+      errors.push('stage_profiles 必须是数组');
+    } else {
+      const stageIds = new Set();
+      for (const [index, stage] of policy.stage_profiles.entries()) {
+        const prefix = `stage_profiles[${index}]`;
+        if (!stage || typeof stage !== 'object') {
+          errors.push(`${prefix} 必须是对象`);
+          continue;
+        }
+        if (!nonEmpty(stage.id)) errors.push(`${prefix}.id 不能为空`);
+        else if (stageIds.has(stage.id)) errors.push(`${prefix}.id 重复：${stage.id}`);
+        else stageIds.add(stage.id);
+        if (!nonEmpty(stage.label)) errors.push(`${prefix}.label 不能为空`);
+        if (!Array.isArray(stage.read) || stage.read.length === 0) {
+          errors.push(`${prefix}.read 至少 1 层`);
+        }
+        for (const id of stage.read ?? []) {
+          if (!ids.has(id)) errors.push(`${prefix}.read 未知层：${id}`);
+        }
+        if (!Array.isArray(stage.write)) errors.push(`${prefix}.write 必须是数组`);
+        for (const id of stage.write ?? []) {
+          if (!ids.has(id)) errors.push(`${prefix}.write 未知层：${id}`);
+        }
+      }
+    }
+  }
   return errors;
 }
 
@@ -152,6 +181,18 @@ export function renderPolicy(policy) {
     lines.push(`| ${cell(profile.label)} | ${cell(required)} | ${cell(optional.length ? optional.join('、') : '—')} | ${cell(profile.note)} |`);
   }
   lines.push('');
+  if ((policy.stage_profiles ?? []).length > 0) {
+    lines.push('### 生命周期阶段');
+    lines.push('');
+    lines.push('| 阶段 | 必读层 | 必写层 | 说明 |');
+    lines.push('|---|---|---|---|');
+    for (const stage of policy.stage_profiles) {
+      const read = stage.read.map((id) => byId.get(id)?.label ?? id).join(' → ');
+      const write = (stage.write ?? []).map((id) => byId.get(id)?.label ?? id);
+      lines.push(`| ${cell(stage.label)} | ${cell(read)} | ${cell(write.length ? write.join('、') : '—')} | ${cell(stage.note ?? '')} |`);
+    }
+    lines.push('');
+  }
   lines.push('### 层契约');
   lines.push('');
   lines.push('每层必须声明：存什么、谁写/何时写、写入口、何时读、读取边界与预算、失效/迁移方式。新增或删除层时，同步更新 `read_profiles`，不要在任何代码或文档里硬编码层数。');

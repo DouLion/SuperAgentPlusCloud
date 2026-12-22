@@ -19,6 +19,10 @@
       "minItems": 1,
       "items": { "$ref": "#/$defs/readProfile" }
     },
+    "stage_profiles": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/stageProfile" }
+    },
     "invariants": {
       "type": "object",
       "additionalProperties": true
@@ -94,6 +98,18 @@
         "label": { "type": "string", "minLength": 1 },
         "layers": { "type": "array", "minItems": 1, "items": { "type": "string" } },
         "optional_layers": { "type": "array", "items": { "type": "string" } },
+        "note": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "stageProfile": {
+      "type": "object",
+      "required": ["id", "label", "read", "write", "note"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "read": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "write": { "type": "array", "items": { "type": "string" } },
         "note": { "type": "string" }
       },
       "additionalProperties": false
