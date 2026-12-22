@@ -79,19 +79,24 @@ export function stuckTasks(db, now = Date.now(), query = {}) {
     params.push(projectId);
   }
   const tasks = db.prepare(`SELECT t.* FROM tasks t ${where}`).all(...params);
+  const projectRows = db.prepare('SELECT project_id, name, review_sla_hours FROM projects').all();
+  const projectById = new Map(projectRows.map((row) => [row.project_id, row]));
   const stuck = [];
 
   for (const task of tasks) {
     if (task.status === 'submitted') {
       const submittedAt = lastSubmissionAt(db, task.task_id);
       const submittedMs = ms(submittedAt);
-      if (submittedMs !== null && (now - submittedMs) >= REVIEW_OVERDUE_MS) {
+      const slaHours = projectById.get(task.project_id)?.review_sla_hours ?? 24;
+      const overdueMs = slaHours * 60 * 60 * 1000;
+      if (submittedMs !== null && (now - submittedMs) >= overdueMs) {
         stuck.push({
           kind: 'review_overdue',
           task_id: task.task_id,
           project_id: task.project_id,
           since: submittedAt,
-          detail: `提交后已 ${Math.floor((now - submittedMs) / 3600000)} 小时未评审`,
+          sla_hours: slaHours,
+          detail: `提交后已 ${Math.floor((now - submittedMs) / 3600000)} 小时未评审（SLA ${slaHours}h）`,
         });
       }
       continue;

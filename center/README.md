@@ -1,7 +1,7 @@
 # SuperAgentPlus Center
 
 中心服务：保存项目权威主干记录、需求、评估、决定、任务、提交、评审与事件历史。
-当前进度：**T0–T13**（核心链、主干变更、模型建议、面板/初始化、约定包、编排模板、项目制品、OpenAPI 校验、同源接口文档与 Mock 可用）。
+当前进度：**T0–T15 + P0 产品表面**（核心链、主干变更、模型建议、面板/初始化、约定包、编排模板、项目制品、OpenAPI 校验、同源接口文档与 Mock、Today/Inbox/Search/Quick Change 可用）。
 
 - 运行时：Node.js v26+（本机 v26.12.1），全部 ESM。
 - 依赖：零第三方依赖，仅 Node 内置模块（`node:http`、`node:sqlite`、`node:test`、`node:fs`、`node:path`、`node:url`、`node:crypto`）。
@@ -45,6 +45,33 @@ center/
 |---|---|---|
 | `GET` | `/healthz` | 健康检查 |
 | `GET/POST` | `/projects` | 项目列表 / 新建 |
+| `GET` | `/today` | 单项目今日聚合：需要我处理 / 受阻 / 待检查影响 / Agent 活动 / 记忆健康 |
+| `GET` | `/inbox` | 通知 + 待评审 + 待检查影响聚合；`unread` 只过滤通知 |
+| `GET` | `/search` | 全局搜索需求、任务、主干、制品、事件；支持 `limit/offset/total` |
+| `POST` | `/quick-changes` | 低影响快速改动：事务内创建需求→评估→决定→任务 |
+| `GET` | `/submissions/:id/review-context` | 评审工作台上下文：任务/需求/主干/约定/契约/提交/评审/评论/边界/检查项 |
+| `GET` | `/submissions/:id/patch?hash=` | 只读 commit patch；需要仓库 `local_path`；512 KiB 截断 |
+| `GET/POST` | `/submissions/:id/comments` | 提交评论列表 / 追加；`DELETE /submissions/:id/comments/:commentId` 软删除 |
+| `GET` | `/memory/layers` | 读取 `docs/memory-layers.json` registry |
+| `GET` | `/memory/health?project_id=` | 项目记忆健康：8 个质量数字、ratios、缺口列表 |
+| `GET` | `/reviews?project_id=&status=&sort=` | 评审列表：提交维度、5 状态、SLA、跨项目 `all` |
+| `PATCH` | `/projects/:id` | 更新项目评审 SLA（仅 `review_sla_hours`，1–720，null 恢复默认 24） |
+| `GET` | `/agents/overview?project_id=` | Agent 控制台聚合：主体/在线/卡住/统计 + 可选 MPAC 摘要 |
+| `GET` | `/projects/:id/members` | 项目成员列表：主体/角色/角色标签/权限/模板 |
+| `DELETE` | `/projects/:id/members/:actorId` | 移除项目成员；最后一位负责人 409 |
+| `GET` | `/insights?project_id=` | 运营洞察：评审/任务/Agent/记忆指标 |
+| `POST` | `/feedback` | 提交真实使用反馈：bug/建议/改进/疑问/表扬 |
+| `GET` | `/feedback?project_id=&status=` | 反馈列表：筛选、分页、状态计数 |
+| `GET` | `/feedback/:id` | 反馈详情：上下文、事件、关联需求/任务 |
+| `PATCH` | `/feedback/:id` | 反馈分诊：状态/严重度/处理说明/关联 |
+| `POST` | `/feedback/:id/convert` | 反馈转需求：保留来源，幂等 |
+| `GET` | `/feedback/stats?project_id=&days=` | 反馈统计：类型/状态/严重度/来源/页面/趋势 |
+| `POST` | `/tasks/:id/assign` | 指派任务负责人；指派不等于认领 |
+| `POST` | `/tasks/batch-assign` | 批量指派，支持逐项不同负责人 |
+| `GET` | `/tasks/:id/attribution` | 归因建议：本任务/同需求/同主干/同路径/同关注点 |
+| `POST` | `/tasks/attribution` | 批量归因建议 |
+| `PATCH` | `/tasks/:id` | 简单任务自行修改目的/范围/完成条件 |
+| `GET` | `/workload?project_id=` | 工作负载：已指派/处理中/待评审/指派超时/负载率 |
 | `GET/POST` | `/trunk-items` | 主干条目列表 / 新建（默认 proposed） |
 | `GET` | `/trunk-items/:id` | 查询单个条目 |
 | `POST` | `/trunk-items/:id/confirm` | proposed → active，body `{confirmed_by, valid_from}` |

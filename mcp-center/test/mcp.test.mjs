@@ -1,0 +1,881 @@
+// mcp-center 测试（P1-brief §5 + P1-spec §5/§6.6）：spawn 真实 server 进程，走 stdio JSON-RPC 2.0，
+// 用本地 mock Center HTTP server 验证请求前缀、Bearer、command_id、错误形状与只读铁律。
+//
+// 运行：node --test mcp-center/test/mcp.test.mjs
+
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const serverPath = path.resolve(here, '..', 'server.mjs');
+
+const TOKEN = 'test-token-abc';
+const ACTOR_ID = 'act_tester';
+const PROJECT_ID = 'prj_demo';
+const SUBMISSION_ID = 'sub_1';
+const TASK_ID = 'task_1';
+
+const MEMORY_REGISTRY = {
+  version: 1,
+  profile: 'default',
+  layers: [
+    { id: 'instruction', label: 'L0 指令入口', order: 0, kind: 'instruction' },
+    { id: 'working', label: 'L1 会话工作记忆', order: 1, kind: 'working' },
+  ],
+  read_profiles: [{ id: 'default', layers: ['instruction', 'working'] }],
+  invariants: ['层数由 registry 决定，不硬编码'],
+};
+
+const MANY_ITEMS = Array.from({ length: 25 }, (_, index) => ({
+  type: 'requirement',
+  id: `req_${index}`,
+  title: `需求 ${index}`,
+  subtitle: '',
+  project_id: PROJECT_ID,
+  href: '/x',
+  score: 10 - index / 10,
+}));
+
+const FIXTURES = {
+  // 与 Center 实际形态一致：分段是分页对象 { total, limit, offset, has_more, items }。
+  today: {
+    generated_at: '2026-01-01T00:00:00.000Z',
+    project: { project_id: PROJECT_ID, name: '演示项目' },
+    actor: { actor_id: ACTOR_ID, display_name: '测试主体', type: 'human' },
+    counts: { needs_you: 1, blocked: 0, impacts_to_check: 0, memory_health: 0 },
+    needs_you: {
+      total: 1,
+      limit: 20,
+      offset: 0,
+      has_more: false,
+      items: [
+        { kind: 'task', id: TASK_ID, title: '开放任务', status: 'open', project_id: PROJECT_ID, meta: '', href: '/x' },
+      ],
+    },
+    blocked: { total: 0, limit: 20, offset: 0, has_more: false, items: [] },
+    impacts_to_check: { total: 0, limit: 20, offset: 0, has_more: false, items: [] },
+    agent_activity: { total: 0, limit: 20, offset: 0, has_more: false, items: [] },
+    recent_events: { total: 0, limit: 20, offset: 0, has_more: false, items: [] },
+    memory: { registry_profile: 'default', layer_count: 2, stale_decisions: 0, missing_rationale: 0 },
+  },
+  search: { query: '登录', total: MANY_ITEMS.length, items: MANY_ITEMS },
+  'trunk-items': [
+    { item_id: 'item_1', project_id: PROJECT_ID, kind: 'principle', status: 'active', statement: '零第三方依赖', rationale: '便于离线部署' },
+  ],
+  requirements: [
+    { requirement_id: 'req_1', project_id: PROJECT_ID, status: 'submitted', kind: 'feature', raw_text: '登录后回到上一页' },
+  ],
+  tasks: [{ task_id: TASK_ID, project_id: PROJECT_ID, status: 'open', purpose: '修登录跳转', requirement_id: 'req_1' }],
+  'convention-packs': [{ pack_id: 'pack_1', project_id: PROJECT_ID, name: '后端约定', scope: 'project', status: 'active' }],
+  'memory/layers': MEMORY_REGISTRY,
+  'memory/health': {
+    project_id: PROJECT_ID,
+    profile: 'default',
+    layer_count: 2,
+    quality: { active_trunk: 1, missing_rationale: 1, open_tasks: 1 },
+    gaps: [
+      { kind: 'trunk', id: 'item_1', issue: 'missing_rationale', href: '/trunk/item_1' },
+      { kind: 'trunk', id: 'item_2', issue: 'missing_sources', href: '/trunk/item_2' },
+    ],
+    generated_at: '2026-01-01T00:00:00.000Z',
+  },
+  'submissions/sub_1/review-context': {
+    submission: { submission_id: SUBMISSION_ID, task_id: TASK_ID, status: 'submitted' },
+    task: { task_id: TASK_ID, purpose: '修登录跳转', done_when: ['回到上一页'] },
+    requirement: { requirement_id: 'req_1', status: 'submitted' },
+    trunk_items: [],
+    conventions: [],
+    artifacts: [{ artifact_id: 'art_1', name: '接口契约', local_path: 'D:/secret/local' }],
+    claims: [],
+    submissions: [],
+    reviews: [],
+    comments: [],
+    facts: [],
+    boundary: { status: 'ok', outside: [] },
+    checklist: [{ criterion: '回到上一页', check: { kind: 'manual' }, latest_result: '未覆盖', evidence: '' }],
+    can_review: true,
+    generated_at: '2026-01-01T00:00:00.000Z',
+  },
+  'submissions/sub_1/patch': {
+    sha: 'deadbeef',
+    subject: '修登录跳转',
+    author: 'act_tester',
+    committed_at: '2026-01-01T00:00:00.000Z',
+    stat: ' web/src/views/Login.vue | 4 ++--',
+    patch: 'diff --git a/web/src/views/Login.vue b/web/src/views/Login.vue',
+    truncated: false,
+  },
+  'submissions/sub_1/comments': {
+    total: 1,
+    items: [{ comment_id: 'cmt_1', submission_id: SUBMISSION_ID, author_id: 'act_tester', body: '看起来对', created_at: '2026-01-01T00:00:00.000Z' }],
+  },
+  'tasks/task_1/context': {
+    task: { task_id: TASK_ID, status: 'open', purpose: '修登录跳转' },
+    requirement: { requirement_id: 'req_1', status: 'submitted' },
+    active_trunk: [{ item_id: 'item_1', status: 'active' }],
+    active_conventions: [],
+    relevant_contracts: [],
+    prior_submissions: [],
+    review_history: [],
+    policy: { allowed_actions: ['submit'], human_only: ['review.record'] },
+    degraded: false,
+    generated_at: '2026-01-01T00:00:00.000Z',
+  },
+  feedback: {
+    total: 1,
+    limit: 20,
+    offset: 0,
+    has_more: false,
+    counts: { new: 1, triaged: 0, accepted: 0, rejected: 0, duplicate: 0, implemented: 0, closed: 0, total: 1 },
+    items: [
+      {
+        feedback_id: 'fb_1',
+        project_id: PROJECT_ID,
+        project_name: '演示项目',
+        actor_id: ACTOR_ID,
+        actor_name: '测试主体',
+        kind: 'bug',
+        title: '评审列表加载更多后重复一行',
+        severity: 'normal',
+        status: 'new',
+        source: 'mcp',
+        page_url: '/sap-cloud/project/prj_demo/reviews',
+        tags: ['review-list'],
+        linked_requirement_id: null,
+        linked_task_id: null,
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+  },
+  healthz: { ok: true, db: 'ok', version: 1 },
+};
+
+/** 记录请求并返回固定响应的 mock Center。 */
+function createMockCenter() {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://mock.local');
+    let raw = '';
+    req.on('data', (chunk) => { raw += chunk; });
+    req.on('end', () => {
+      let body = null;
+      if (raw) {
+        try { body = JSON.parse(raw); } catch { body = raw; }
+      }
+      requests.push({
+        method: req.method,
+        path: url.pathname,
+        query: Object.fromEntries(url.searchParams),
+        headers: req.headers,
+        body,
+      });
+
+      const send = (status, payload) => {
+        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(payload));
+      };
+
+      const apiPath = url.pathname.startsWith('/sap-cloud/api/')
+        ? url.pathname.slice('/sap-cloud/api'.length)
+        : null;
+      if (!apiPath) {
+        send(404, { ok: false, error: 'not_found' });
+        return;
+      }
+
+      // 错误映射用例：项目不存在。
+      if (apiPath === '/today' && url.searchParams.get('project_id') === 'prj_missing') {
+        send(404, { ok: false, error: '项目不存在：prj_missing', code: 'PROJECT_NOT_FOUND' });
+        return;
+      }
+      // 分段截断用例：单段 25 条，超过只读上限 20。
+      if (apiPath === '/today' && url.searchParams.get('project_id') === 'prj_many') {
+        const items = Array.from({ length: 25 }, (_, index) => ({
+          kind: 'task',
+          id: `task_${index}`,
+          title: `任务 ${index}`,
+          status: 'open',
+          project_id: 'prj_many',
+          meta: '',
+          href: '/x',
+        }));
+        send(200, {
+          ...FIXTURES.today,
+          project: { project_id: 'prj_many', name: '多任务项目' },
+          needs_you: { total: 25, limit: 25, offset: 0, has_more: true, items },
+        });
+        return;
+      }
+      // 人类专属：agent 主体。
+      const actorMatch = /^\/actors\/([^/]+)$/.exec(apiPath);
+      if (actorMatch) {
+        const actorId = decodeURIComponent(actorMatch[1]);
+        send(200, { actor_id: actorId, type: actorId.startsWith('act_agent') ? 'agent' : 'human', status: 'active' });
+        return;
+      }
+      // 主干条目存在性校验。
+      const itemMatch = /^\/trunk-items\/([^/]+)$/.exec(apiPath);
+      if (itemMatch) {
+        const itemId = decodeURIComponent(itemMatch[1]);
+        if (itemId === 'item_1') send(200, FIXTURES['trunk-items'][0]);
+        else send(404, { ok: false, error: `主干条目不存在：${itemId}`, code: 'TRUNK_ITEM_NOT_FOUND' });
+        return;
+      }
+      // 提交评审。
+      if (req.method === 'POST' && apiPath === '/submissions/sub_1/review') {
+        send(201, { review_id: 'rev_1', submission_id: SUBMISSION_ID, ...body });
+        return;
+      }
+      // 提交评论。
+      if (req.method === 'POST' && apiPath === '/submissions/sub_1/comments') {
+        send(201, { comment: { comment_id: 'cmt_new', submission_id: SUBMISSION_ID, ...body } });
+        return;
+      }
+      if (req.method === 'POST' && apiPath === '/quick-changes') {
+        send(201, { requirement: { requirement_id: 'req_q' }, assessment: { assessment_id: 'asm_q' }, decision: { decision_id: 'dec_q' }, task: { task_id: 'task_q' }, ...body });
+        return;
+      }
+      if (req.method === 'POST' && apiPath === '/requirements') {
+        send(201, { requirement_id: 'req_new', project_id: PROJECT_ID, status: 'submitted', ...body });
+        return;
+      }
+      if (req.method === 'POST' && apiPath === '/tasks') {
+        send(201, { task_id: 'task_new', project_id: PROJECT_ID, status: 'open', ...body });
+        return;
+      }
+      if (req.method === 'POST' && apiPath === '/tasks/task_1/submissions') {
+        send(201, { submission_id: SUBMISSION_ID, task_id: TASK_ID, status: 'submitted', ...body });
+        return;
+      }
+      // 提交反馈。
+      if (req.method === 'POST' && apiPath === '/feedback') {
+        send(201, { feedback_id: 'fb_new', status: 'new', ...body });
+        return;
+      }
+      // 反馈分页用例：单页 25 条，超过只读上限 20。
+      if (req.method === 'GET' && apiPath === '/feedback' && url.searchParams.get('project_id') === 'prj_many_feedback') {
+        const items = Array.from({ length: 25 }, (_, index) => ({
+          feedback_id: `fb_${index}`,
+          project_id: 'prj_many_feedback',
+          kind: 'bug',
+          title: `反馈 ${index}`,
+          severity: 'normal',
+          status: 'new',
+          source: 'mcp',
+          tags: [],
+          linked_requirement_id: null,
+          linked_task_id: null,
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: '2026-01-01T00:00:00.000Z',
+        }));
+        send(200, {
+          total: 25,
+          limit: 20,
+          offset: 0,
+          has_more: true,
+          counts: { new: 25, triaged: 0, accepted: 0, rejected: 0, duplicate: 0, implemented: 0, closed: 0, total: 25 },
+          items,
+        });
+        return;
+      }
+
+      const listKey = apiPath.replace(/^\//, '');
+      if (req.method === 'GET' && Object.hasOwn(FIXTURES, listKey)) {
+        send(200, FIXTURES[listKey]);
+        return;
+      }
+
+      send(404, { ok: false, error: `mock 未实现：${req.method} ${apiPath}` });
+    });
+  });
+
+  return {
+    requests,
+    async start() {
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const { port } = server.address();
+      return `http://127.0.0.1:${port}`;
+    },
+    async stop() {
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
+
+/** 连接被测进程的 stdio，提供请求/响应读写。 */
+function connect(child) {
+  const state = { buffer: '', queue: [], waiters: [], stderr: '' };
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk) => { state.stderr += chunk; });
+
+  const flush = () => {
+    while (state.queue.length > 0 && state.waiters.length > 0) {
+      state.waiters.shift().resolve(state.queue.shift());
+    }
+  };
+
+  child.stdout.on('data', (chunk) => {
+    state.buffer += chunk;
+    for (;;) {
+      const index = state.buffer.indexOf('\n');
+      if (index < 0) break;
+      const line = state.buffer.slice(0, index).trim();
+      state.buffer = state.buffer.slice(index + 1);
+      if (line === '') continue;
+      state.queue.push(JSON.parse(line));
+    }
+    flush();
+  });
+
+  return {
+    send(message) {
+      child.stdin.write(`${JSON.stringify(message)}\n`);
+    },
+    sendRaw(text) {
+      child.stdin.write(`${text}\n`);
+    },
+    next(timeoutMs = 8000) {
+      if (state.queue.length > 0) return Promise.resolve(state.queue.shift());
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('等待 MCP 响应超时')), timeoutMs);
+        state.waiters.push({ resolve: (value) => { clearTimeout(timer); resolve(value); } });
+      });
+    },
+    pendingCount() {
+      return state.queue.length;
+    },
+    stderrText() {
+      return state.stderr;
+    },
+  };
+}
+
+let mock;
+let centerUrl;
+let child;
+let client;
+let nextId = 1;
+
+function spawnServer(envOverrides = {}) {
+  const proc = spawn(process.execPath, [serverPath], {
+    env: { ...process.env, CENTER_URL: centerUrl, SAP_TOKEN: TOKEN, SAP_ACTOR_ID: ACTOR_ID, ...envOverrides },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  return { proc, client: connect(proc) };
+}
+
+async function request(method, params, target = client) {
+  const id = nextId++;
+  target.send({ jsonrpc: '2.0', id, method, params });
+  const response = await target.next();
+  assert.equal(response.jsonrpc, '2.0');
+  assert.equal(response.id, id);
+  return response;
+}
+
+async function callTool(name, args, target = client) {
+  return request('tools/call', { name, arguments: args }, target);
+}
+
+function toolText(response) {
+  assert.equal(response.error, undefined, `预期工具成功，实际 JSON-RPC 错误：${JSON.stringify(response.error)}`);
+  assert.ok(Array.isArray(response.result?.content), 'tools/call 必须返回 content 数组');
+  assert.equal(response.result.content[0]?.type, 'text');
+  return response.result.content[0].text;
+}
+
+function toolJson(response) {
+  return JSON.parse(toolText(response));
+}
+
+/** 断言工具失败：isError + { code, error, http_status }。 */
+function assertFailure(response, { code, httpStatus } = {}) {
+  assert.equal(response.result?.isError, true, `预期 isError，实际：${toolText(response)}`);
+  const payload = toolJson(response);
+  assert.equal(typeof payload.code, 'string');
+  assert.equal(typeof payload.error, 'string');
+  assert.ok('http_status' in payload);
+  if (code) assert.equal(payload.code, code);
+  if (httpStatus !== undefined) assert.equal(payload.http_status, httpStatus);
+  return payload;
+}
+
+before(async () => {
+  mock = createMockCenter();
+  centerUrl = await mock.start();
+  const session = spawnServer();
+  child = session.proc;
+  client = session.client;
+  const init = await request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test' } });
+  assert.equal(init.result?.serverInfo?.name, 'sap-center');
+  client.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+});
+
+after(async () => {
+  if (child) {
+    child.kill();
+    await new Promise((resolve) => child.once('exit', resolve));
+  }
+  if (mock) await mock.stop();
+});
+
+test('initialize 返回协议版本、能力与 serverInfo', async () => {
+  const response = await request('initialize', { protocolVersion: '2025-11-25' });
+  assert.equal(response.result.protocolVersion, '2025-11-25');
+  assert.deepEqual(response.result.capabilities, { tools: {} });
+  assert.deepEqual(response.result.serverInfo, { name: 'sap-center', version: '0.1.0' });
+});
+
+test('notifications/initialized 不产生响应', async () => {
+  client.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  const response = await request('tools/list');
+  assert.equal(response.result.tools.length > 0, true);
+  assert.equal(client.pendingCount(), 0, '通知不应产生任何响应');
+});
+
+test('tools/list 暴露 18 个工具（11 只读 + 7 写）', async () => {
+  const response = await request('tools/list');
+  const tools = response.result.tools;
+  assert.deepEqual(tools.map((tool) => tool.name), [
+    'sap_today',
+    'sap_search',
+    'sap_project_context',
+    'sap_memory_layers',
+    'sap_memory_health',
+    'sap_review_context',
+    'sap_submission_patch',
+    'sap_list_comments',
+    'sap_task_context',
+    'sap_health',
+    'sap_list_feedback',
+    'sap_create_requirement',
+    'sap_create_task',
+    'sap_submit',
+    'sap_review',
+    'sap_add_comment',
+    'sap_quick_change',
+    'sap_create_feedback',
+  ]);
+  assert.equal(tools.length, 18);
+  for (const tool of tools) {
+    assert.equal(tool.inputSchema?.type, 'object', `${tool.name} 必须有 object 入参 schema`);
+    assert.equal(tool.outputSchema?.type, 'object', `${tool.name} 必须有 outputSchema`);
+  }
+});
+
+test('sap_today 走 /sap-cloud/api 前缀并带 Bearer', async () => {
+  const before = mock.requests.length;
+  const response = await callTool('sap_today', { project_id: PROJECT_ID, limit: 5 });
+  const payload = toolJson(response);
+  assert.equal(payload.project.project_id, PROJECT_ID);
+  assert.equal(payload.needs_you.items.length, 1);
+  assert.equal(response.result.isError, undefined);
+
+  const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/today');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/today 请求');
+  assert.equal(call.query.project_id, PROJECT_ID);
+  assert.equal(call.query.limit, '5');
+  assert.equal(call.query.actor_id, ACTOR_ID);
+  assert.equal(call.headers.authorization, `Bearer ${TOKEN}`);
+  assert.equal(call.headers['x-sap-protocol-version'], '1');
+  // 只读工具不写 command_ledger：不得带幂等键。
+  assert.equal(call.headers['x-sap-command-id'], undefined);
+});
+
+test('sap_today 分页分段超过 20 条时截断', async () => {
+  const payload = toolJson(await callTool('sap_today', { project_id: 'prj_many' }));
+  assert.equal(payload.needs_you.total, 25);
+  assert.equal(payload.needs_you.items.length, 20);
+  assert.equal(payload.needs_you.has_more, true);
+  assert.equal(payload.needs_you.next_offset, 20);
+  assert.equal(payload.truncated.needs_you, 25);
+});
+
+test('sap_search 超过 20 条时截断并给 next_offset', async () => {
+  const response = await callTool('sap_search', { q: '登录', project_id: PROJECT_ID });
+  const payload = toolJson(response);
+  assert.equal(payload.total, 25);
+  assert.equal(payload.items.length, 20);
+  assert.equal(payload.truncated, true);
+  assert.equal(payload.next_offset, 20);
+  const call = mock.requests.find((item) => item.path === '/sap-cloud/api/search');
+  assert.equal(call.query.q, '登录');
+});
+
+test('sap_memory_layers 返回 registry', async () => {
+  const payload = toolJson(await callTool('sap_memory_layers', {}));
+  assert.equal(payload.profile, 'default');
+  assert.equal(payload.layers.length, 2);
+});
+
+test('sap_memory_health 返回缺口列表', async () => {
+  const payload = toolJson(await callTool('sap_memory_health', { project_id: PROJECT_ID }));
+  assert.equal(payload.project_id, PROJECT_ID);
+  assert.equal(payload.gaps.length, 2);
+  assert.equal(payload.gaps[0].issue, 'missing_rationale');
+});
+
+test('sap_project_context 汇总主干/需求/任务/约定', async () => {
+  const payload = toolJson(await callTool('sap_project_context', { project_id: PROJECT_ID }));
+  assert.equal(payload.project_id, PROJECT_ID);
+  assert.equal(payload.trunk.total, 1);
+  assert.equal(payload.trunk.items[0].statement, '零第三方依赖');
+  assert.equal(payload.requirements.total, 1);
+  assert.equal(payload.tasks.total, 1);
+  assert.equal(payload.conventions.total, 1);
+  assert.deepEqual(payload.degraded, []);
+  const paths = mock.requests.map((item) => item.path);
+  assert.ok(paths.includes('/sap-cloud/api/trunk-items'));
+  assert.ok(paths.includes('/sap-cloud/api/convention-packs'));
+});
+
+test('sap_review_context 过滤 local_path 等敏感字段', async () => {
+  const payload = toolJson(await callTool('sap_review_context', { submission_id: SUBMISSION_ID }));
+  assert.equal(payload.submission.submission_id, SUBMISSION_ID);
+  assert.equal(payload.checklist.length, 1);
+  assert.equal(JSON.stringify(payload).includes('D:/secret/local'), false, '不得返回 local_path 明文');
+  assert.equal(payload.artifacts[0].artifact_id, 'art_1');
+});
+
+test('sap_submission_patch 校验 sha 并返回 diff', async () => {
+  const payload = toolJson(await callTool('sap_submission_patch', { submission_id: SUBMISSION_ID, sha: 'deadbeef' }));
+  assert.equal(payload.sha, 'deadbeef');
+  assert.match(payload.patch, /^diff --git/);
+  const bad = assertFailure(await callTool('sap_submission_patch', { submission_id: SUBMISSION_ID, sha: 'zz' }), {
+    code: 'INVALID_ARGUMENT',
+    httpStatus: 400,
+  });
+  assert.match(bad.error, /sha 格式非法/);
+});
+
+test('sap_list_comments 返回评论', async () => {
+  const payload = toolJson(await callTool('sap_list_comments', { submission_id: SUBMISSION_ID }));
+  assert.equal(payload.total, 1);
+  assert.equal(payload.items[0].comment_id, 'cmt_1');
+});
+
+test('sap_task_context 返回任务上下文', async () => {
+  const payload = toolJson(await callTool('sap_task_context', { task_id: TASK_ID }));
+  assert.equal(payload.task.task_id, TASK_ID);
+  assert.equal(payload.degraded, false);
+});
+
+test('sap_health 调 /healthz', async () => {
+  const payload = toolJson(await callTool('sap_health', {}));
+  assert.equal(payload.ok, true);
+  assert.ok(mock.requests.some((item) => item.path === '/sap-cloud/api/healthz'));
+});
+
+test('sap_list_feedback 返回分页与状态计数，超过 20 条时截断', async () => {
+  const payload = toolJson(await callTool('sap_list_feedback', { project_id: 'prj_many_feedback' }));
+  assert.equal(payload.total, 25);
+  assert.equal(payload.items.length, 20);
+  assert.equal(payload.limit, 20);
+  assert.equal(payload.offset, 0);
+  assert.equal(payload.truncated, true);
+  assert.equal(payload.next_offset, 20);
+  assert.equal(payload.counts.total, 25);
+  assert.equal(payload.counts.new, 25);
+  assert.equal(payload.items[0].feedback_id, 'fb_0');
+
+  const call = mock.requests.find((item) => item.path === '/sap-cloud/api/feedback');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/feedback 请求');
+  assert.equal(call.query.project_id, 'prj_many_feedback');
+  assert.equal(call.query.limit, '20');
+  assert.equal(call.headers['x-sap-command-id'], undefined, '只读工具不得带幂等键');
+  assert.equal(call.headers.authorization, `Bearer ${TOKEN}`);
+});
+
+test('sap_list_feedback 透出筛选条件与偏移', async () => {
+  const payload = toolJson(await callTool('sap_list_feedback', {
+    project_id: PROJECT_ID,
+    kind: 'bug',
+    status: 'new',
+    severity: 'normal',
+    q: '分页',
+    offset: 5,
+  }));
+  assert.equal(payload.offset, 5);
+  assert.equal(payload.items.length, 1);
+  assert.equal(payload.items[0].feedback_id, 'fb_1');
+  const call = [...mock.requests].reverse().find((item) => item.path === '/sap-cloud/api/feedback');
+  assert.equal(call.query.kind, 'bug');
+  assert.equal(call.query.status, 'new');
+  assert.equal(call.query.severity, 'normal');
+  assert.equal(call.query.q, '分页');
+  assert.equal(call.query.offset, '5');
+});
+
+test('写工具缺 SAP_TOKEN 时返回 401 AUTH_REQUIRED', async () => {
+  const session = spawnServer({ SAP_TOKEN: '' });
+  const before = mock.requests.length;
+  try {
+    const response = await callTool('sap_create_requirement', {
+      project_id: PROJECT_ID,
+      raw_text: '无凭据写入',
+    }, session.client);
+    const payload = assertFailure(response, { code: 'AUTH_REQUIRED', httpStatus: 401 });
+    assert.match(payload.error, /SAP_TOKEN/);
+    const feedback = assertFailure(
+      await callTool('sap_create_feedback', { kind: 'bug', title: '无凭据反馈' }, session.client),
+      { code: 'AUTH_REQUIRED', httpStatus: 401 },
+    );
+    assert.match(feedback.error, /SAP_TOKEN/);
+    assert.equal(
+      mock.requests.slice(before).some((item) => item.method === 'POST'),
+      false,
+      '缺凭据时不得发出写请求',
+    );
+  } finally {
+    session.proc.kill();
+    await new Promise((resolve) => session.proc.once('exit', resolve));
+  }
+});
+
+test('sap_create_requirement 走 POST、带 command_id 并回传 body', async () => {
+  const response = await callTool('sap_create_requirement', {
+    project_id: PROJECT_ID,
+    raw_text: '新增记忆面板',
+    kind: 'feature',
+    command_id: 'cmd_fixed_1',
+  });
+  const payload = toolJson(response);
+  assert.equal(payload.command_id, 'cmd_fixed_1');
+  assert.equal(payload.http_status, 201);
+  assert.equal(payload.result.requirement_id, 'req_new');
+  assert.equal(payload.result.status, 'submitted');
+  const call = [...mock.requests].reverse().find((item) => item.method === 'POST' && item.path === '/sap-cloud/api/requirements');
+  assert.ok(call, '必须发出 POST /sap-cloud/api/requirements');
+  assert.equal(call.body.raw_text, '新增记忆面板');
+  assert.equal(call.body.author, ACTOR_ID, 'author 缺省取 SAP_ACTOR_ID');
+  assert.equal(call.headers['x-sap-command-id'], 'cmd_fixed_1');
+});
+
+test('sap_create_requirement 拒绝非 submitted 状态', async () => {
+  const payload = assertFailure(
+    await callTool('sap_create_requirement', { project_id: PROJECT_ID, raw_text: 'x', status: 'confirmed' }),
+    { code: 'INVALID_ARGUMENT', httpStatus: 400 },
+  );
+  assert.match(payload.error, /submitted/);
+});
+
+test('sap_create_task 校验 serves_item_ids 存在', async () => {
+  const ok = await callTool('sap_create_task', {
+    project_id: PROJECT_ID,
+    purpose: '修登录跳转',
+    done_when: ['回到上一页'],
+    serves_item_ids: ['item_1'],
+  });
+  assert.equal(toolJson(ok).result.task_id, 'task_new');
+  const call = [...mock.requests].reverse().find((item) => item.method === 'POST' && item.path === '/sap-cloud/api/tasks');
+  assert.equal(call.body.purpose, '修登录跳转');
+  assert.deepEqual(call.body.done_when, ['回到上一页']);
+  assert.equal(call.body.created_by, ACTOR_ID);
+
+  const bad = assertFailure(
+    await callTool('sap_create_task', {
+      project_id: PROJECT_ID,
+      purpose: 'x',
+      done_when: ['y'],
+      serves_item_ids: ['item_missing'],
+    }),
+    { code: 'TRUNK_ITEM_NOT_FOUND', httpStatus: 404 },
+  );
+  assert.match(bad.error, /item_missing/);
+});
+
+test('sap_submit 走任务提交路由', async () => {
+  const payload = toolJson(await callTool('sap_submit', {
+    task_id: TASK_ID,
+    claim_id: 'clm_1',
+    commit_refs: ['deadbeef'],
+    summary: '修好了',
+  }));
+  assert.equal(payload.result.submission_id, SUBMISSION_ID);
+  const call = [...mock.requests].reverse().find((item) => item.path === '/sap-cloud/api/tasks/task_1/submissions');
+  assert.ok(call, '提交必须打到 /tasks/:id/submissions');
+  assert.equal(call.body.submitted_by, ACTOR_ID);
+  assert.deepEqual(call.body.commit_refs, ['deadbeef']);
+  assert.ok(call.headers['x-sap-command-id']);
+});
+
+test('sap_review 人类主体可写入', async () => {
+  const payload = toolJson(await callTool('sap_review', {
+    submission_id: SUBMISSION_ID,
+    reviewer_id: 'act_reviewer',
+    conclusion: 'confirm',
+    criterion_results: [{ criterion: '回到上一页', result: 'pass', evidence: '测试通过' }],
+  }));
+  assert.equal(payload.result.review_id, 'rev_1');
+  const call = [...mock.requests].reverse().find((item) => item.path === '/sap-cloud/api/submissions/sub_1/review');
+  assert.ok(call, '评审必须打到 /submissions/:id/review');
+  assert.equal(call.body.reviewer_id, 'act_reviewer');
+  assert.equal(call.body.conclusion, 'confirm');
+});
+
+test('sap_review 对 agent 主体返回 403 HUMAN_ACTION_REQUIRED', async () => {
+  const before = mock.requests.length;
+  const payload = assertFailure(
+    await callTool('sap_review', {
+      submission_id: SUBMISSION_ID,
+      reviewer_id: 'act_agent_1',
+      conclusion: 'confirm',
+      criterion_results: [{ criterion: '回到上一页', result: 'pass' }],
+    }),
+    { code: 'HUMAN_ACTION_REQUIRED', httpStatus: 403 },
+  );
+  assert.match(payload.error, /agent/);
+  assert.equal(
+    mock.requests.slice(before).some((item) => item.method === 'POST' && item.path.endsWith('/review')),
+    false,
+    'agent 评审不得发到 Center 写成确认',
+  );
+});
+
+test('sap_add_comment 追加评论并校验长度', async () => {
+  const payload = toolJson(await callTool('sap_add_comment', {
+    submission_id: SUBMISSION_ID,
+    body: '补一句证据',
+  }));
+  assert.equal(payload.result.comment.comment_id, 'cmt_new');
+  const call = [...mock.requests].reverse().find((item) => item.path === '/sap-cloud/api/submissions/sub_1/comments');
+  assert.equal(call.body.author_id, ACTOR_ID);
+  assert.equal(call.body.body, '补一句证据');
+
+  const tooLong = assertFailure(
+    await callTool('sap_add_comment', { submission_id: SUBMISSION_ID, body: 'x'.repeat(4001) }),
+    { code: 'INVALID_ARGUMENT', httpStatus: 400 },
+  );
+  assert.match(tooLong.error, /4000/);
+});
+
+test('sap_quick_change 校验 kind 白名单', async () => {
+  const payload = toolJson(await callTool('sap_quick_change', {
+    project_id: PROJECT_ID,
+    title: '修一下登录跳转',
+    kind: 'bug',
+    done_when: ['回到上一页'],
+  }));
+  assert.equal(payload.result.requirement.requirement_id, 'req_q');
+  const call = [...mock.requests].reverse().find((item) => item.path === '/sap-cloud/api/quick-changes');
+  assert.equal(call.body.kind, 'bug');
+  assert.equal(call.body.actor_id, ACTOR_ID);
+
+  const bad = assertFailure(
+    await callTool('sap_quick_change', { project_id: PROJECT_ID, title: 'x', kind: ' refactor ', done_when: ['y'] }),
+    { code: 'INVALID_ARGUMENT', httpStatus: 400 },
+  );
+  assert.match(bad.error, /kind/);
+});
+
+test('sap_create_feedback 走 POST、带 Bearer 与 command_id', async () => {
+  const response = await callTool('sap_create_feedback', {
+    kind: 'bug',
+    title: '加载更多后重复一行',
+    project_id: PROJECT_ID,
+    body: '第 2 页重复第 1 页最后一行',
+    expected: '不重复',
+    actual: '重复一行',
+    steps: '1. 打开评审列表\n2. 点击加载更多',
+    page_url: '/sap-cloud/project/prj_demo/reviews',
+    browser: 'Chrome 131 / Windows 11',
+    app_version: '0.1.0',
+    severity: 'high',
+    tags: ['review-list', 'pagination'],
+    command_id: 'cmd_fb_1',
+  });
+  const payload = toolJson(response);
+  assert.equal(payload.command_id, 'cmd_fb_1');
+  assert.equal(payload.http_status, 201);
+  assert.equal(payload.result.feedback_id, 'fb_new');
+  assert.equal(payload.result.status, 'new');
+
+  const call = [...mock.requests].reverse().find((item) => item.method === 'POST' && item.path === '/sap-cloud/api/feedback');
+  assert.ok(call, '必须发出 POST /sap-cloud/api/feedback');
+  assert.equal(call.headers.authorization, `Bearer ${TOKEN}`);
+  assert.equal(call.headers['x-sap-protocol-version'], '1');
+  assert.equal(call.headers['x-sap-command-id'], 'cmd_fb_1');
+  assert.equal(call.body.kind, 'bug');
+  assert.equal(call.body.title, '加载更多后重复一行');
+  assert.equal(call.body.project_id, PROJECT_ID);
+  assert.equal(call.body.actor_id, ACTOR_ID, 'actor_id 缺省取 SAP_ACTOR_ID');
+  assert.equal(call.body.severity, 'high');
+  assert.equal(call.body.source, 'mcp', 'source 默认 mcp');
+  assert.deepEqual(call.body.tags, ['review-list', 'pagination']);
+});
+
+test('sap_create_feedback 校验 kind / severity / 长度', async () => {
+  const badKind = assertFailure(
+    await callTool('sap_create_feedback', { kind: ' refactor ', title: 'x' }),
+    { code: 'INVALID_ARGUMENT', httpStatus: 400 },
+  );
+  assert.match(badKind.error, /kind/);
+
+  const badSeverity = assertFailure(
+    await callTool('sap_create_feedback', { kind: 'bug', title: 'x', severity: 'urgent' }),
+    { code: 'INVALID_ARGUMENT', httpStatus: 400 },
+  );
+  assert.match(badSeverity.error, /severity/);
+
+  const tooLong = assertFailure(
+    await callTool('sap_create_feedback', { kind: 'bug', title: 'x'.repeat(201) }),
+    { code: 'INVALID_ARGUMENT', httpStatus: 400 },
+  );
+  assert.match(tooLong.error, /200/);
+
+  const noTitle = assertFailure(
+    await callTool('sap_create_feedback', { kind: 'bug' }),
+    { code: 'INVALID_ARGUMENT', httpStatus: 400 },
+  );
+  assert.match(noTitle.error, /title/);
+});
+
+test('未知工具返回 isError + 中文提示', async () => {
+  const payload = assertFailure(await callTool('sap_nope', {}), { code: 'TOOL_NOT_FOUND', httpStatus: 404 });
+  assert.match(payload.error, /未知工具：sap_nope/);
+  assert.match(payload.error, /sap_today/);
+});
+
+test('Center 错误映射为 isError + { code, error, http_status }', async () => {
+  const payload = assertFailure(await callTool('sap_today', { project_id: 'prj_missing' }), {
+    code: 'PROJECT_NOT_FOUND',
+    httpStatus: 404,
+  });
+  assert.match(payload.error, /Center 返回错误（404 PROJECT_NOT_FOUND）/);
+  assert.match(payload.error, /项目不存在：prj_missing/);
+});
+
+test('缺少必填参数返回 isError + 中文错误', async () => {
+  const payload = assertFailure(await callTool('sap_search', {}), { code: 'INVALID_ARGUMENT', httpStatus: 400 });
+  assert.match(payload.error, /缺少必填参数：q/);
+
+  const task = assertFailure(
+    await callTool('sap_create_task', { project_id: PROJECT_ID, purpose: 'x', done_when: [] }),
+    { code: 'INVALID_ARGUMENT', httpStatus: 400 },
+  );
+  assert.match(task.error, /done_when/);
+});
+
+test('非法 JSON 返回 -32700', async () => {
+  client.sendRaw('{not json');
+  const response = await client.next();
+  assert.equal(response.jsonrpc, '2.0');
+  assert.equal(response.error.code, -32700);
+  assert.match(response.error.message, /合法 JSON/);
+});
+
+test('未实现方法返回 -32601', async () => {
+  const response = await request('resources/list');
+  assert.equal(response.error.code, -32601);
+  assert.match(response.error.message, /resources\/list/);
+});
+
+test('运行期 stderr 没有异常输出', async () => {
+  assert.equal(client.stderrText(), '');
+});

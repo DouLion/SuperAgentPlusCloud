@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { appendDefinitionEvent } from './definition-events.mjs';
 import { appendEvent } from './events.mjs';
 import { releaseClaim } from './claims.mjs';
-import { assertProjectExists } from './projects.mjs';
+import { assertProjectExists, getProject } from './projects.mjs';
 import {
   codedError,
   decodeJson,
@@ -21,6 +21,15 @@ export const ACTOR_STATUSES = ['active', 'disabled'];
 
 /** 项目成员角色；只决定可被指派到哪些动作，不直接等于权限。 */
 export const PROJECT_ROLES = ['owner', 'contributor', 'reviewer', 'direction', 'publisher', 'observer'];
+
+export const PROJECT_ROLE_LABELS = {
+  owner: '负责人',
+  contributor: '执行者',
+  reviewer: '评审者',
+  direction: '方向负责人',
+  publisher: '发布者',
+  observer: '观察者',
+};
 
 /** Agent 委派的默认有效期（天）。 */
 export const DEFAULT_DELEGATION_DAYS = 90;
@@ -356,12 +365,14 @@ export function addMember(db, projectId, input = {}) {
   assertProjectExists(db, projectId);
   const actorId = required(input, 'actor_id', 'actorId');
   const actor = getActor(db, actorId);
-  if (!actor) throw Object.assign(new Error(`主体不存在：${actorId}`), { status: 404 });
+  if (!actor) throw codedError('ACTOR_NOT_FOUND', `主体不存在：${actorId}`, 404);
   const roles = pick(input, 'roles');
   const list = Array.isArray(roles) ? roles : [];
-  if (list.length === 0) throw new Error('roles 必须是非空数组');
+  if (list.length === 0) throw codedError('MEMBER_ROLES_INVALID', 'roles 必须是非空数组', 400);
   for (const role of list) {
-    if (!PROJECT_ROLES.includes(role)) throw new Error(`非法的项目角色：${role}`);
+    if (!PROJECT_ROLES.includes(role)) {
+      throw codedError('MEMBER_ROLE_INVALID', `非法的项目角色：${role}`, 400);
+    }
   }
   const now = nowIso();
   db.prepare(`INSERT INTO project_members (project_id, actor_id, roles, added_at)
@@ -382,6 +393,52 @@ export function getMember(db, projectId, actorId) {
 }
 
 export function listMembers(db, projectId) {
-  return db.prepare('SELECT * FROM project_members WHERE project_id = ? ORDER BY added_at ASC, actor_id ASC')
-    .all(projectId).map(parseMember);
+  const project = getProject(db, projectId);
+  if (!project) throw codedError('PROJECT_NOT_FOUND', `项目不存在：${projectId}`, 404);
+  const rows = db.prepare(`SELECT m.*, a.display_name, a.type, a.status, a.is_admin
+    FROM project_members m LEFT JOIN actors a ON a.actor_id = m.actor_id
+    WHERE m.project_id = ? ORDER BY m.added_at ASC, m.actor_id ASC`).all(projectId);
+  return rows.map((row) => {
+    const member = parseMember(row);
+    return {
+      ...member,
+      display_name: row.display_name ?? member.actor_id,
+      type: row.type ?? null,
+      status: row.status ?? null,
+      is_admin: Boolean(row.is_admin),
+      role_labels: (member.roles || []).map((role) => PROJECT_ROLE_LABELS[role] ?? role),
+    };
+  });
+}
+
+/**
+ * 移除项目成员（P4 §3）：只删除成员关系，不删除 actor、任务与评审历史。
+ * - 项目不存在 404 PROJECT_NOT_FOUND；成员不存在 404 MEMBER_NOT_FOUND。
+ * @returns {{removed: true, project_id: string, actor_id: string}}
+ */
+export function removeMember(db, projectId, actorId, patch = {}) {
+  if (!getProject(db, projectId)) {
+    throw codedError('PROJECT_NOT_FOUND', `项目不存在：${projectId}`, 404);
+  }
+  const member = getMember(db, projectId, actorId);
+  if (!member) {
+    throw codedError('MEMBER_NOT_FOUND', `项目成员不存在：${projectId} / ${actorId}`, 404);
+  }
+  if ((member.roles || []).includes('owner')) {
+    const owners = db.prepare(`SELECT COUNT(*) AS n FROM project_members
+      WHERE project_id = ? AND roles LIKE '%"owner"%'`).get(projectId);
+    if (Number(owners?.n ?? 0) <= 1) {
+      throw codedError('LAST_OWNER_REQUIRED', '项目至少需要保留一位负责人', 409);
+    }
+  }
+  db.prepare('DELETE FROM project_members WHERE project_id = ? AND actor_id = ?')
+    .run(projectId, actorId);
+  appendEvent(db, {
+    project_id: projectId, object_type: 'project_member', object_id: actorId,
+    event_type: 'project_member.removed',
+    actor: pick(patch, 'actor') ?? actorId,
+    occurred_at: nowIso(), reason: pick(patch, 'reason') ?? '移除项目成员',
+    refs: [actorId],
+  });
+  return { removed: true, project_id: projectId, actor_id: actorId };
 }

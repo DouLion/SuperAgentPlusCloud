@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage } from '../api.js';
@@ -18,7 +18,7 @@ import StatusTag from '../components/StatusTag.vue';
 import SuggestionCard from '../components/SuggestionCard.vue';
 import EmptyState from '../components/EmptyState.vue';
 import IdText from '../components/IdText.vue';
-import { go } from '../nav.js';
+import { go, memoryTarget } from '../nav.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -542,17 +542,138 @@ watch(
   },
 );
 
-onMounted(() => {
+// ── 记忆深链（docs/p2/P2-spec.md §3 US-MD-G2/G4/G5、§6.7 F41–F48）────────────
+// ?focus=original|assessment|decision|tasks：滚动到对应区块并高亮。
+// 只滚动 + 高亮：不改 URL、不写 history；非法值忽略并 console.warn（F42）。
+// 高亮统一 3000ms，之后由 transition 淡出 300ms，类名统一 is-deep-link-target。
+const HIGHLIGHT_MS = 3000;
+const MEMORY_RETURN_KEY = 'sap.memoryReturn';
+const FOCUS_LABELS = {
+  original: '原始表达区块',
+  assessment: '人工评估区块',
+  decision: '决定区块',
+  tasks: '已拆解任务区块',
+};
+const focusTarget = ref('');
+const focusNotice = ref('');
+const focusActive = ref(false);
+const pageRoot = ref(null);
+let focusTimer = null;
+
+/** 区块锚点用 data-focus 标记，避免为每个区块单独维护模板 ref。 */
+function focusEl(key) {
+  return pageRoot.value?.querySelector(`[data-focus~="${key}"]`) ?? null;
+}
+
+function clearFocus() {
+  if (focusTimer) {
+    clearTimeout(focusTimer);
+    focusTimer = null;
+  }
+  focusTarget.value = '';
+}
+
+function applyFocus() {
+  clearFocus();
+  focusActive.value = false;
+  focusNotice.value = '';
+  const raw = String(route.query.focus ?? '').trim();
+  if (!raw) return;
+  const focus = raw.toLowerCase(); // F43：大小写归一
+  if (!FOCUS_LABELS[focus]) {
+    // F42：非法值忽略 + 控制台 warn，不报错、不改页面
+    console.warn(`[memory-deep-link] 忽略非法 focus=${raw}，可用值：${Object.keys(FOCUS_LABELS).join('|')}`);
+    return;
+  }
+  focusActive.value = true;
+  focusTarget.value = focus;
+  focusNotice.value = `已定位到${FOCUS_LABELS[focus]}`;
+  nextTick(() => {
+    const el = focusEl(focus);
+    if (!el) {
+      focusNotice.value = `未找到${FOCUS_LABELS[focus]}，无法定位`;
+      return;
+    }
+    el.scrollIntoView({ block: 'center' }); // 已在视口内也执行高亮（AC-MD-G4-5）
+  });
+  // 3000ms 后移除类名，由 transition 完成 300ms 淡出；不改 URL（AC-MD-G4-2）。
+  focusTimer = setTimeout(() => {
+    focusTarget.value = '';
+    focusTimer = null;
+  }, HIGHLIGHT_MS);
+}
+
+/** [清除定位]：只清高亮与提示，不动 URL（AC-MD-G4-2）。 */
+function clearFocusState() {
+  clearFocus();
+  focusActive.value = false;
+  focusNotice.value = '';
+}
+
+/** [再次定位]：query 完全相同、路由 watch 不触发时的可见兜底（F45）。 */
+function relocalize() {
+  applyFocus();
+}
+
+// ── 返回记忆健康（AC-MD-G5-2 / G5-4）───────────────────────────────────────
+function readMemoryReturn() {
+  try {
+    return sessionStorage.getItem(MEMORY_RETURN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+/** 来源是记忆页时才显示：sessionStorage 标记 / ?from=memory / 浏览器历史。 */
+const showMemoryReturn = computed(() => (
+  String(route.query.from ?? '') === 'memory'
+  || Boolean(readMemoryReturn())
+  || String(window.history.state?.back ?? '').includes('/memory')
+));
+
+function backToMemory() {
+  const from = readMemoryReturn();
+  try {
+    sessionStorage.removeItem(MEMORY_RETURN_KEY); // 返回后清除（AC-MD-G5-4）
+  } catch {
+    /* 隐私模式下 sessionStorage 不可用，忽略 */
+  }
+  const target = memoryTarget(from || projectId);
+  go(router, target.name, target.params);
+}
+
+onMounted(async () => {
   if (!requirementId) {
     go(router, 'projects');
     return;
   }
-  load();
+  await load();
+  applyFocus();
 });
+
+// 浏览器前进/后退切换 query 时重新定位；query 被清空时移除高亮（AC-MD-G4-4）。
+watch(
+  () => String(route.query.focus ?? ''),
+  () => {
+    if (loading.value) return; // 首次加载未完成，onMounted 里会应用
+    applyFocus();
+  },
+);
+
+// KeepAlive 复用路由时 query 可能完全相同，watch 不触发：nextTick 后重放定位（F45）。
+onActivated(() => {
+  nextTick(applyFocus);
+});
+
+onBeforeUnmount(clearFocus);
 </script>
 
 <template>
-  <div class="page" v-loading="loading">
+  <div ref="pageRoot" class="page" v-loading="loading">
+    <div v-if="showMemoryReturn" class="deep-link-return">
+      <el-button size="small" text type="primary" @click="backToMemory">← 返回记忆健康</el-button>
+    </div>
+
     <div class="page-header">
       <div>
         <h2 class="page-title">需求详情与决定</h2>
@@ -564,13 +685,25 @@ onMounted(() => {
       </el-button>
     </div>
 
+    <div v-if="focusActive" class="deep-link-bar" role="status">
+      <span class="deep-link-bar__text">{{ focusNotice }}</span>
+      <span class="deep-link-bar__ops">
+        <el-button v-if="focusTarget" size="small" @click="relocalize">再次定位</el-button>
+        <el-button size="small" text @click="clearFocusState">清除定位</el-button>
+      </span>
+    </div>
+
     <EmptyState v-if="!loading && !requirement" description="需求不存在或加载失败" :height="'200px'">
       <el-button @click="go(router, 'projects')">返回项目列表</el-button>
     </EmptyState>
 
     <template v-else-if="requirement">
       <!-- 原文置顶，不被摘要替代 -->
-      <div class="panel original-panel">
+      <div
+        class="panel original-panel"
+        :class="{ 'is-deep-link-target': focusTarget === 'original' }"
+        data-focus="original"
+      >
         <div class="panel__head">
           <span class="panel__title">原始表达</span>
           <StatusTag group="requirement" :value="requirement.status" size="small" />
@@ -669,7 +802,11 @@ onMounted(() => {
             <div v-else class="muted">尚未生成建议。建议只是参考，采纳后会转成人工评估。</div>
           </SuggestionCard>
 
-          <div class="panel">
+          <div
+            class="panel"
+            :class="{ 'is-deep-link-target': focusTarget === 'assessment' }"
+            data-focus="assessment"
+          >
             <div class="panel__head">
               <span class="panel__title">人工评估（已确认，生效）</span>
               <el-button size="small" type="primary" plain :loading="assessSubmitting" @click="submitAssessment">
@@ -757,7 +894,11 @@ onMounted(() => {
             </el-form>
           </div>
 
-          <div class="panel">
+          <div
+            class="panel"
+            :class="{ 'is-deep-link-target': focusTarget === 'decision' }"
+            data-focus="decision"
+          >
             <div class="panel__head">
               <span class="panel__title">决定（人确认后才生效）</span>
             </div>
@@ -1001,7 +1142,11 @@ onMounted(() => {
         </el-col>
 
         <el-col :xs="24" :lg="10">
-          <div class="panel">
+          <div
+            class="panel"
+            :class="{ 'is-deep-link-target': focusTarget === 'tasks' }"
+            data-focus="tasks"
+          >
             <div class="panel__head">
               <span class="panel__title">已拆解任务（{{ tasks.length }}）</span>
             </div>
@@ -1129,5 +1274,49 @@ onMounted(() => {
 
 .done-list li {
   margin-bottom: 2px;
+}
+
+/* 深链定位（P2-spec §3）：过渡用于高亮类名移除后的 300ms 淡出 */
+.panel {
+  transition:
+    border-color 0.3s ease,
+    box-shadow 0.3s ease,
+    background-color 0.3s ease;
+}
+
+/* 目标区块高亮：类名 is-deep-link-target 保留 3000ms */
+.panel.is-deep-link-target {
+  border-color: var(--el-color-warning);
+  background-color: var(--el-color-warning-light-9);
+  box-shadow: 0 0 0 4px var(--el-color-warning-light-6);
+}
+
+.deep-link-return {
+  margin-bottom: 8px;
+}
+
+.deep-link-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--el-color-warning-light-5);
+  border-radius: 6px;
+  background: var(--el-color-warning-light-9);
+  font-size: 13px;
+  color: var(--el-text-color-primary);
+}
+
+.deep-link-bar__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.deep-link-bar__ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 </style>

@@ -33,6 +33,17 @@ import { ROUTES as REPOSITORY_ROUTES } from './routes/repositories.mjs';
 import { ROUTES as DIAGRAM_ROUTES } from './routes/diagrams.mjs';
 import { ROUTES as QUESTION_ROUTES } from './routes/questions.mjs';
 import { ROUTES as JUDGMENT_ROUTES } from './routes/judgments.mjs';
+import { ROUTES as TODAY_ROUTES } from './routes/today.mjs';
+import { ROUTES as SEARCH_ROUTES } from './routes/search.mjs';
+import { ROUTES as INBOX_ROUTES } from './routes/inbox.mjs';
+import { QUICK_CHANGE_ROUTES } from './routes/quick-changes.mjs';
+import { ROUTES as REVIEW_ROUTES } from './routes/review.mjs';
+import { ROUTES as MEMORY_ROUTES } from './routes/memory.mjs';
+import { ROUTES as REVIEW_LIST_ROUTES } from './routes/reviews.mjs';
+import { ROUTES as AGENTS_ROUTES } from './routes/agents.mjs';
+import { ROUTES as INSIGHTS_ROUTES } from './routes/insights.mjs';
+import { ROUTES as FEEDBACK_ROUTES } from './routes/feedback.mjs';
+import { ROUTES as WORKLOAD_ROUTES } from './routes/workload.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
@@ -136,6 +147,17 @@ export const ROUTES = [
   ...DIAGRAM_ROUTES,
   ...QUESTION_ROUTES,
   ...JUDGMENT_ROUTES,
+  ...TODAY_ROUTES,
+  ...SEARCH_ROUTES,
+  ...INBOX_ROUTES,
+  ...QUICK_CHANGE_ROUTES,
+  ...REVIEW_ROUTES,
+  ...MEMORY_ROUTES,
+  ...REVIEW_LIST_ROUTES,
+  ...AGENTS_ROUTES,
+  ...INSIGHTS_ROUTES,
+  ...FEEDBACK_ROUTES,
+  ...WORKLOAD_ROUTES,
 ];
 
 /** 面板与接口的统一前缀（见 docs/08 §1）。 */

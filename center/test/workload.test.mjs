@@ -1,0 +1,101 @@
+// P7 工作量视图与指派 SLA。
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+
+import { openStore, createProject, createActor, createTask } from '../src/store.mjs';
+import { assignTask } from '../src/db/tasks.mjs';
+import { buildWorkload } from '../src/db/workload.mjs';
+import { claimTask } from '../src/db/claims.mjs';
+import { createServer } from '../src/server.mjs';
+
+const dbPath = path.join(os.tmpdir(), `sap-workload-${process.pid}-${Date.now()}.db`);
+let db;
+let server;
+let base;
+let project;
+let alice;
+let bob;
+
+function seedTask(overrides = {}) {
+  return createTask(db, {
+    project_id: project.project_id,
+    purpose: `工作量任务-${Math.random().toString(16).slice(2)}`,
+    done_when: ['完成'],
+    status: 'open',
+    serves_item_ids: ['item_demo'],
+    created_by: alice.actor_id,
+    ...overrides,
+  });
+}
+
+test.before(async () => {
+  db = openStore(dbPath);
+  project = createProject(db, { name: '工作量项目', assignment_sla_hours: 1 });
+  alice = createActor(db, { type: 'human', display_name: 'Alice' });
+  bob = createActor(db, { type: 'human', display_name: 'Bob' });
+  server = createServer(db);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+test.after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  db.close();
+  await import('node:fs/promises').then((fs) => fs.rm(dbPath, { force: true }));
+});
+
+test('工作量：按负责人统计 assigned/claimed/submitted/overdue', () => {
+  const overdueTask = seedTask();
+  assignTask(db, overdueTask.task_id, { assignee_id: alice.actor_id, assigned_by: bob.actor_id });
+  db.prepare('UPDATE tasks SET assigned_at = ? WHERE task_id = ?')
+    .run(new Date(Date.now() - 2 * 3600_000).toISOString(), overdueTask.task_id);
+
+  const freshTask = seedTask();
+  assignTask(db, freshTask.task_id, { assignee_id: bob.actor_id, assigned_by: alice.actor_id });
+  claimTask(db, freshTask.task_id, bob.actor_id, { ttl_seconds: 3600 });
+
+  seedTask();
+
+  const view = buildWorkload(db, { project_id: project.project_id });
+  assert.equal(view.project_id, project.project_id);
+  assert.equal(view.assignment_sla_hours, 1);
+  const aliceRow = view.actors.find((actor) => actor.actor_id === alice.actor_id);
+  const bobRow = view.actors.find((actor) => actor.actor_id === bob.actor_id);
+  assert.equal(aliceRow.assigned_open, 1);
+  assert.equal(aliceRow.overdue_assigned, 1);
+  assert.equal(bobRow.assigned_open, 0);
+  assert.equal(bobRow.claimed, 1);
+  assert.equal(bobRow.overdue_assigned, 0);
+  assert.equal(view.summary.unassigned, 1);
+  assert.equal(view.summary.overdue, 1);
+});
+
+test('工作量：项目不存在 404，缺 project_id 400', () => {
+  assert.throws(
+    () => buildWorkload(db, { project_id: 'prj_missing' }),
+    (err) => err.code === 'PROJECT_NOT_FOUND' && err.status === 404,
+  );
+  assert.throws(
+    () => buildWorkload(db, {}),
+    (err) => err.code === 'WORKLOAD_PROJECT_REQUIRED' && err.status === 400,
+  );
+});
+
+test('HTTP：GET /workload 返回 200；缺参与项目不存在走错误信封', async () => {
+  const ok = await fetch(`${base}/sap-cloud/api/workload?project_id=${project.project_id}`);
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.equal(body.project_id, project.project_id);
+  assert.ok(Array.isArray(body.actors));
+
+  const missing = await fetch(`${base}/sap-cloud/api/workload`);
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).code, 'WORKLOAD_PROJECT_REQUIRED');
+
+  const notFound = await fetch(`${base}/sap-cloud/api/workload?project_id=prj_missing`);
+  assert.equal(notFound.status, 404);
+  assert.equal((await notFound.json()).code, 'PROJECT_NOT_FOUND');
+});

@@ -2,11 +2,65 @@
 
 import { appendEvent } from './events.mjs';
 import { PROJECT_STATUSES } from './enums.mjs';
-import { newId, nowIso, pick, required } from './json.mjs';
+import { camel, codedError, newId, nowIso, pick, required } from './json.mjs';
+
+/** 评审 SLA 默认值（小时）；projects.review_sla_hours 为 NULL 时使用（与 reviews.mjs 的 REVIEW_SLA_HOURS 一致）。 */
+export const PROJECT_DEFAULT_SLA_HOURS = 24;
+export const PROJECT_DEFAULT_ASSIGNMENT_SLA_HOURS = 24;
+/** 评审 SLA 允许区间（小时，含端点）。 */
+export const PROJECT_SLA_MIN_HOURS = 1;
+export const PROJECT_SLA_MAX_HOURS = 720;
+/** PATCH 项目时可直接写入的文本字段（snake_case）。 */
+const PROJECT_PATCH_TEXT_FIELDS = ['purpose', 'scope_summary', 'policy_ref'];
+
+/** patch 是否显式给出某字段（含 null / 空串）。 */
+function hasField(source, ...keys) {
+  return keys.some((key) => Object.prototype.hasOwnProperty.call(source ?? {}, key));
+}
+
+/**
+ * 归一 review_sla_hours：null → null（恢复默认 24）；否则必须是 1–720 的整数。
+ * 接受数字或可解析为整数的字符串，其余（小数、越界、布尔、对象等）抛 PROJECT_SLA_INVALID。
+ * 调用方用 pick() 取值，因此空串与缺省一样视为「未给出值」，落回 null（恢复默认）。
+ */
+function normalizeSlaHours(raw) {
+  if (raw === null) return null;
+  const value = typeof raw === 'number'
+    ? raw
+    : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(value)
+    || value < PROJECT_SLA_MIN_HOURS
+    || value > PROJECT_SLA_MAX_HOURS) {
+    throw codedError(
+      'PROJECT_SLA_INVALID',
+      `非法的评审 SLA：${String(raw)}（需为 ${PROJECT_SLA_MIN_HOURS}–${PROJECT_SLA_MAX_HOURS} 的整数，或 null 恢复默认 ${PROJECT_DEFAULT_SLA_HOURS}）`,
+      400,
+    );
+  }
+  return value;
+}
+
+/** 指派 SLA 与评审 SLA 同区间，但独立配置。 */
+function normalizeAssignmentSlaHours(raw) {
+  if (raw === null) return null;
+  const value = typeof raw === 'number'
+    ? raw
+    : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(value)
+    || value < PROJECT_SLA_MIN_HOURS
+    || value > PROJECT_SLA_MAX_HOURS) {
+    throw codedError(
+      'PROJECT_ASSIGNMENT_SLA_INVALID',
+      `非法的指派 SLA：${String(raw)}（需为 ${PROJECT_SLA_MIN_HOURS}–${PROJECT_SLA_MAX_HOURS} 的整数，或 null 恢复默认 ${PROJECT_DEFAULT_ASSIGNMENT_SLA_HOURS}）`,
+      400,
+    );
+  }
+  return value;
+}
 
 const INSERT_PROJECT = `INSERT INTO projects (
-  project_id, name, purpose, scope_summary, status, policy_ref, created_at, created_by
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+  project_id, name, purpose, scope_summary, status, policy_ref, review_sla_hours, assignment_sla_hours, created_at, created_by
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /**
  * 新建项目。project_id 缺省自动生成 `prj_` 前缀 ID。
@@ -23,6 +77,12 @@ export function createProject(db, input = {}) {
 
   const now = pick(input, 'created_at', 'createdAt') ?? nowIso();
   const createdBy = pick(input, 'created_by', 'createdBy');
+  const slaHours = hasField(input, 'review_sla_hours', 'reviewSlaHours')
+    ? normalizeSlaHours(pick(input, 'review_sla_hours', 'reviewSlaHours') ?? null)
+    : null;
+  const assignmentSlaHours = hasField(input, 'assignment_sla_hours', 'assignmentSlaHours')
+    ? normalizeAssignmentSlaHours(pick(input, 'assignment_sla_hours', 'assignmentSlaHours') ?? null)
+    : null;
 
   db.prepare(INSERT_PROJECT).run(
     projectId,
@@ -31,6 +91,8 @@ export function createProject(db, input = {}) {
     pick(input, 'scope_summary', 'scopeSummary'),
     status,
     pick(input, 'policy_ref', 'policyRef'),
+    slaHours,
+    assignmentSlaHours,
     now,
     createdBy,
   );
@@ -66,4 +128,76 @@ export function listProjects(db, query = {}) {
 /** 校验项目存在；不存在抛错。 */
 export function assertProjectExists(db, projectId) {
   if (!getProject(db, projectId)) throw new Error(`项目不存在：${projectId}`);
+}
+
+/**
+ * 更新项目（P3 §3）：评审 SLA（`review_sla_hours`，整数 1–720，null 恢复默认 24）
+ * 与可选文本字段（`name` / `purpose` / `scope_summary` / `policy_ref`）。
+ * 每次实际变更写一条 `project.updated` 事件，reason 列出变更字段；无变更时不写事件。
+ * @returns {object} 完整项目行
+ */
+export function updateProject(db, projectId, patch = {}) {
+  const existing = getProject(db, projectId);
+  if (!existing) {
+    throw codedError('PROJECT_NOT_FOUND', `项目不存在：${projectId}`, 404);
+  }
+
+  const sets = [];
+  const params = [];
+  const changes = [];
+
+  if (hasField(patch, 'review_sla_hours', 'reviewSlaHours')) {
+    const slaHours = normalizeSlaHours(
+      pick(patch, 'review_sla_hours', 'reviewSlaHours') ?? null,
+    );
+    sets.push('review_sla_hours = ?');
+    params.push(slaHours);
+    changes.push(slaHours === null
+      ? `review_sla_hours=null（恢复默认 ${PROJECT_DEFAULT_SLA_HOURS}h）`
+      : `review_sla_hours=${slaHours}`);
+  }
+  if (hasField(patch, 'assignment_sla_hours', 'assignmentSlaHours')) {
+    const assignmentSlaHours = normalizeAssignmentSlaHours(
+      pick(patch, 'assignment_sla_hours', 'assignmentSlaHours') ?? null,
+    );
+    sets.push('assignment_sla_hours = ?');
+    params.push(assignmentSlaHours);
+    changes.push(assignmentSlaHours === null
+      ? `assignment_sla_hours=null（恢复默认 ${PROJECT_DEFAULT_ASSIGNMENT_SLA_HOURS}h）`
+      : `assignment_sla_hours=${assignmentSlaHours}`);
+  }
+
+  const name = pick(patch, 'name');
+  if (name !== undefined) {
+    sets.push('name = ?');
+    params.push(name);
+    changes.push(`name=${name}`);
+  }
+
+  for (const field of PROJECT_PATCH_TEXT_FIELDS) {
+    if (!hasField(patch, field, camel(field))) continue;
+    const value = pick(patch, field, camel(field)) ?? null;
+    sets.push(`${field} = ?`);
+    params.push(value === '' ? null : value);
+    changes.push(`${field}=${value === null || value === '' ? 'null' : value}`);
+  }
+
+  if (sets.length === 0) return existing;
+
+  const at = nowIso();
+  db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE project_id = ?`)
+    .run(...params, projectId);
+
+  appendEvent(db, {
+    project_id: projectId,
+    object_type: 'project',
+    object_id: projectId,
+    event_type: 'project.updated',
+    actor: pick(patch, 'actor') ?? 'system',
+    occurred_at: at,
+    reason: `更新项目字段：${changes.join('；')}`,
+    refs: [],
+  });
+
+  return getProject(db, projectId);
 }

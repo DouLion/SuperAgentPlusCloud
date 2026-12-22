@@ -1,0 +1,23 @@
+{
+  "name": "mcp-center",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Center MCP server：零依赖 stdio JSON-RPC 2.0，把 Today/Search/项目上下文/需求/任务/提交/评审/记忆层暴露给 Agent",
+  "main": "./server.mjs",
+  "bin": {
+    "sap-center-mcp": "./server.mjs"
+  },
+  "files": [
+    "server.mjs",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/mcp.test.mjs"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "dependencies": {}
+}

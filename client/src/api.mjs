@@ -2,6 +2,8 @@
 // 零第三方依赖，使用 Node 26 内置 fetch；非 2xx 抛错并携带服务端 error 文本。
 
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { DEFAULT_CENTER_URL } from './help.mjs';
 
 /** 接口统一前缀（见 docs/08 §1）；CENTER_URL 只表示 origin。 */
@@ -16,6 +18,55 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 export function resolveCenterUrl(env = process.env) {
   const raw = env.CENTER_URL || DEFAULT_CENTER_URL;
   return raw.replace(/\/+$/, '');
+}
+
+/** manifest 文件名（见 P0 §3.5）。 */
+export const PROJECT_MANIFEST_FILE = 'sap.project.json';
+
+let manifestCache = null;
+
+/**
+ * 读取仓库根 sap.project.json（Q7：作为默认 project_id 来源）。
+ * 文件缺失或非法 JSON 时返回 null；结果按路径缓存。
+ * @param {{dir?:string}} [options]
+ * @returns {object|null}
+ */
+export function readProjectManifest(options = {}) {
+  const dir = path.resolve(options.dir ?? process.cwd());
+  const file = path.join(dir, PROJECT_MANIFEST_FILE);
+  if (manifestCache && manifestCache.file === file) return manifestCache.data;
+  let data = null;
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    data = null;
+  }
+  manifestCache = { file, data };
+  return data;
+}
+
+/** 清空 manifest 缓存（测试用）。 */
+export function clearProjectManifestCache() {
+  manifestCache = null;
+}
+
+/** 默认 project_id；manifest 缺失或未关联时返回 null。 */
+export function defaultProjectId(options = {}) {
+  const manifest = readProjectManifest(options);
+  const projectId = manifest && typeof manifest === 'object' ? manifest.project_id : null;
+  return typeof projectId === 'string' && projectId ? projectId : null;
+}
+
+/**
+ * 请求体/查询缺 project_id 时，用 manifest 的默认项目补齐。
+ * 已有 project_id 时原样返回，不覆盖显式入参。
+ */
+function withDefaultProject(payload, options) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+  const current = payload.project_id ?? payload.projectId;
+  if (current !== undefined && current !== null && current !== '') return payload;
+  const fallback = options?.projectId ?? defaultProjectId(options);
+  return fallback ? { ...payload, project_id: fallback } : payload;
 }
 
 /** 把查询对象编码为 URLSearchParams；空值忽略。 */
@@ -98,8 +149,9 @@ export const api = {
   createProject: (input, options) => apiRequest('POST', '/projects', input, options),
 
   listTrunkItems: (query, options) =>
-    apiRequest('GET', `/trunk-items${queryString(query)}`, undefined, options),
-  createTrunkItem: (input, options) => apiRequest('POST', '/trunk-items', input, options),
+    apiRequest('GET', `/trunk-items${queryString(withDefaultProject(query, options))}`, undefined, options),
+  createTrunkItem: (input, options) =>
+    apiRequest('POST', '/trunk-items', withDefaultProject(input, options), options),
   getTrunkItem: (itemId, options) =>
     apiRequest('GET', `/trunk-items/${encodeURIComponent(itemId)}`, undefined, options),
   confirmTrunkItem: (itemId, input, options) =>
@@ -108,10 +160,15 @@ export const api = {
     apiRequest('POST', `/trunk-items/${encodeURIComponent(itemId)}/retire`, input, options),
 
   listRequirements: (query, options) =>
-    apiRequest('GET', `/requirements${queryString(query)}`, undefined, options),
+    apiRequest('GET', `/requirements${queryString(withDefaultProject(query, options))}`, undefined, options),
   getRequirement: (requirementId, options) =>
     apiRequest('GET', `/requirements/${encodeURIComponent(requirementId)}`, undefined, options),
-  createRequirement: (input, options) => apiRequest('POST', '/requirements', input, options),
+  createRequirement: (input, options) =>
+    apiRequest('POST', '/requirements', withDefaultProject(input, options), options),
+
+  // 快速改动（P0 §3.4）：一条请求走完需求→评估→决定→任务，低影响通道。
+  createQuickChange: (input, options) =>
+    apiRequest('POST', '/quick-changes', withDefaultProject(input, options), options),
 
   listAssessments: (requirementId, options) =>
     apiRequest(
@@ -152,10 +209,11 @@ export const api = {
     ),
 
   listTasks: (query, options) =>
-    apiRequest('GET', `/tasks${queryString(query)}`, undefined, options),
+    apiRequest('GET', `/tasks${queryString(withDefaultProject(query, options))}`, undefined, options),
   getTask: (taskId, options) =>
     apiRequest('GET', `/tasks/${encodeURIComponent(taskId)}`, undefined, options),
-  createTask: (input, options) => apiRequest('POST', '/tasks', input, options),
+  createTask: (input, options) =>
+    apiRequest('POST', '/tasks', withDefaultProject(input, options), options),
   createRequirementTasks: (requirementId, input, options) =>
     apiRequest(
       'POST',

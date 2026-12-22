@@ -1,10 +1,15 @@
 // Center HTTP 路由：任务、认领、租约与提交。
 
 import {
+  assignTask,
+  batchAssignTasks,
   createTask,
   getTask,
+  getTaskAttribution,
+  getTaskAttributions,
   listTasks,
   openTask,
+  updateTaskSimple,
 } from '../../db/tasks.mjs';
 import {
   claimTask,
@@ -44,7 +49,12 @@ export const ROUTES = [
     pattern: '/tasks',
     handler: ({ body, db }) => {
       const task = createTask(db, body);
-      return { status: 201, body: openTask(db, task.task_id, { actor: body.created_by }) };
+      return {
+        status: 201,
+        body: task.status === 'draft'
+          ? openTask(db, task.task_id, { actor: body.created_by })
+          : task,
+      };
     },
   },
   {
@@ -58,6 +68,31 @@ export const ROUTES = [
       }
       return task;
     },
+  },
+  {
+    method: 'PATCH',
+    pattern: '/tasks/:id',
+    handler: ({ params, body, db }) => updateTaskSimple(db, params.id, body ?? {}),
+  },
+  {
+    method: 'POST',
+    pattern: '/tasks/:id/assign',
+    handler: ({ params, body, db }) => assignTask(db, params.id, body ?? {}),
+  },
+  {
+    method: 'GET',
+    pattern: '/tasks/:id/attribution',
+    handler: ({ params, db }) => getTaskAttribution(db, params.id),
+  },
+  {
+    method: 'POST',
+    pattern: '/tasks/batch-assign',
+    handler: ({ body, db }) => batchAssignTasks(db, body?.task_ids ?? body?.taskIds ?? [], body ?? {}),
+  },
+  {
+    method: 'POST',
+    pattern: '/tasks/attribution',
+    handler: ({ body, db }) => ({ items: getTaskAttributions(db, body?.task_ids ?? body?.taskIds ?? []) }),
   },
   {
     method: 'POST',

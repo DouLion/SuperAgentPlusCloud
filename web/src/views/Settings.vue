@@ -1,21 +1,337 @@
 <script setup>
 // 系统设置（T10）：查看并修改端口、监听、数据库与模型配置。
-import { onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage } from '../api.js';
 import { refreshAiHealth } from '../appState.js';
+import ActorPicker from '../components/ActorPicker.vue';
+import EmptyState from '../components/EmptyState.vue';
+import { copyText, shortId } from '../ids.js';
+import {
+  PROJECT_INIT_COMMAND,
+  PROJECT_MANIFEST_FILE,
+  PROJECT_WORKSPACE_FIELDS,
+  actorLabel,
+  actorTypeText,
+  projectManifestTemplate,
+  useActor,
+} from '../actor.js';
 
 const loading = ref(false);
 const submitting = ref(false);
 const formRef = ref(null);
 const needsRestart = ref([]);
 const status = ref(null);
+const route = useRoute();
+const router = useRouter();
 
-// 当前主体与通知偏好（E 枝）：面板不强制登录，主体 ID 存在本地。
-const actorId = ref(localStorage.getItem('sap.actorId') || '');
+// 当前主体与通知偏好（E 枝）：主体统一由 actor.js 读写，面板不强制登录。
+const { actorId, actor, loadActors } = useActor();
 const prefs = ref([]);
 const health = ref(null);
 const healthLoading = ref(false);
+
+// 项目工作区（P0 §3.5）：与项目列表共用同一份模板与字段说明。
+const workspaceVisible = ref(false);
+const manifestFile = PROJECT_MANIFEST_FILE;
+const initCommand = PROJECT_INIT_COMMAND;
+const manifestFields = PROJECT_WORKSPACE_FIELDS;
+const manifestPreview = projectManifestTemplate();
+
+async function copyManifest() {
+  const ok = await copyText(manifestPreview);
+  if (ok) ElMessage.success(`已复制 ${PROJECT_MANIFEST_FILE} 模板`);
+  else ElMessage.error('复制失败，请手动选择文本');
+}
+
+// 评审 SLA（P3 §7）：项目选择器 + review_sla_hours（整数 1–720，留空 = 默认 24）。
+// 保存只发 PATCH /projects/:id，body 仅含 review_sla_hours；失败保留输入。
+// 权限降级：P3 只按「主体存在 + 人类」判断可编辑，完整 owner/direction 由后端 403 兜底。
+const SLA_DEFAULT_HOURS = 24;
+const SLA_MIN_HOURS = 1;
+const SLA_MAX_HOURS = 720;
+
+const slaCardRef = ref(null);
+const slaProjects = ref([]);
+const slaProjectId = ref('');
+const slaProject = ref(null);
+const slaInput = ref('');
+const assignmentSlaInput = ref('');
+const slaLoading = ref(false);
+const slaSaving = ref(false);
+const slaError = ref('');
+const slaErrorCode = ref('');
+const slaForbiddenReason = ref('');
+const slaReviewStats = ref(null);
+
+const actorType = computed(() => actor.value?.type || '');
+const slaCanEdit = computed(() => actorType.value === 'human' && !slaForbiddenReason.value);
+const slaReadOnlyReason = computed(() => {
+  if (slaForbiddenReason.value) return slaForbiddenReason.value;
+  if (!actorId.value) {
+    return '未选择主体：评审时限只读，只有项目负责人（owner / direction）可以修改。';
+  }
+  if (!actor.value) {
+    return '当前主体不可用（可能已停用）：评审时限只读，只有项目负责人（owner / direction）可以修改。';
+  }
+  if (actorType.value !== 'human') {
+    return `当前主体类型为${actorTypeText(actor.value) || actorType.value}：只有人类负责人可以修改评审时限（只读）。`;
+  }
+  return '';
+});
+const slaIsDefault = computed(() => {
+  if (!slaProject.value) return false;
+  const hours = slaProject.value.review_sla_hours;
+  return hours === null || hours === undefined;
+});
+const slaEffectiveText = computed(() => {
+  if (!slaProject.value) return '—';
+  return slaIsDefault.value
+    ? `${SLA_DEFAULT_HOURS} 小时（默认）`
+    : `${slaProject.value.review_sla_hours} 小时（项目配置）`;
+});
+const assignmentSlaIsDefault = computed(() => {
+  if (!slaProject.value) return false;
+  const hours = slaProject.value.assignment_sla_hours;
+  return hours === null || hours === undefined;
+});
+const assignmentSlaEffectiveText = computed(() => {
+  if (!slaProject.value) return '—';
+  return assignmentSlaIsDefault.value
+    ? `${SLA_DEFAULT_HOURS} 小时（默认）`
+    : `${slaProject.value.assignment_sla_hours} 小时（项目配置）`;
+});
+
+function firstQuery(value) {
+  if (Array.isArray(value)) return String(value[0] ?? '');
+  return String(value ?? '');
+}
+
+/** 项目下选项文案：项目名 + 短 ID；非 active 项目补状态，避免选到已归档项目。 */
+function projectOptionLabel(project) {
+  const base = `${project.name}（${shortId(project.project_id)}）`;
+  return project.status && project.status !== 'active' ? `${base} · ${project.status}` : base;
+}
+
+function readStoredProjectId() {
+  try {
+    return localStorage.getItem('sap.projectId') || '';
+  } catch {
+    return '';
+  }
+}
+
+async function loadSlaProjects() {
+  try {
+    slaProjects.value = (await api.listProjects()) || [];
+  } catch (err) {
+    slaProjects.value = [];
+    slaError.value = errorMessage(err, '加载项目列表失败');
+    slaErrorCode.value = err?.code || '';
+  }
+  return slaProjects.value;
+}
+
+/** 评审统计：只取响应 counts，失败显示「暂不可用」，不前端估算。 */
+async function loadSlaReviewStats() {
+  if (!slaProjectId.value) {
+    slaReviewStats.value = null;
+    return;
+  }
+  try {
+    const data = await api.listReviewQueue({
+      project_id: slaProjectId.value,
+      sort: 'sla',
+      limit: 1,
+      offset: 0,
+    });
+    slaReviewStats.value = data?.counts && typeof data.counts === 'object' ? data.counts : null;
+  } catch {
+    slaReviewStats.value = null;
+  }
+}
+
+async function loadSlaProjectDetail() {
+  const id = slaProjectId.value;
+  if (!id) {
+    slaProject.value = null;
+    slaInput.value = '';
+    assignmentSlaInput.value = '';
+    return;
+  }
+  slaLoading.value = true;
+  slaError.value = '';
+  slaErrorCode.value = '';
+  try {
+    // 注意：Center 目前只注册了 GET /projects（列表）与 PATCH /projects/:id，
+    // 没有 GET /projects/:id；因此这里从列表取完整行，避免 404 被误读成「项目不存在」。
+    let project = slaProjects.value.find((one) => one.project_id === id) || null;
+    if (!project) {
+      await loadSlaProjects();
+      project = slaProjects.value.find((one) => one.project_id === id) || null;
+    }
+    slaProject.value = project;
+    if (!project) {
+      slaError.value = '项目不存在或已归档（不在项目列表中）';
+      slaErrorCode.value = 'PROJECT_NOT_FOUND';
+      slaReviewStats.value = null;
+      return;
+    }
+    const hours = project?.review_sla_hours;
+    slaInput.value = hours === null || hours === undefined ? '' : String(hours);
+    const assignmentHours = project?.assignment_sla_hours;
+    assignmentSlaInput.value = assignmentHours === null || assignmentHours === undefined ? '' : String(assignmentHours);
+    await loadSlaReviewStats();
+  } catch (err) {
+    slaProject.value = null;
+    slaReviewStats.value = null;
+    slaErrorCode.value = err?.code || '';
+    slaError.value = errorMessage(err, '加载项目评审时限失败');
+  } finally {
+    slaLoading.value = false;
+  }
+}
+
+/** 深链：选择项目写回 ?project_id=，刷新/分享后仍是同一项目。 */
+function syncSlaQuery() {
+  const query = { ...route.query };
+  if (slaProjectId.value) query.project_id = slaProjectId.value;
+  else delete query.project_id;
+  router.replace({ query });
+}
+
+async function selectSlaProject(id) {
+  slaProjectId.value = String(id || '');
+  slaError.value = '';
+  slaErrorCode.value = '';
+  slaForbiddenReason.value = '';
+  slaProject.value = null;
+  slaReviewStats.value = null;
+  slaInput.value = '';
+  assignmentSlaInput.value = '';
+  if (slaProjectId.value) await loadSlaProjectDetail();
+  syncSlaQuery();
+}
+
+/** 前端先拦非法值：非整数 / 越界 / 空串（空串 = 恢复默认）。 */
+function parseSlaInput() {
+  const raw = String(slaInput.value ?? '').trim();
+  if (raw === '') return { value: null };
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < SLA_MIN_HOURS || num > SLA_MAX_HOURS) {
+    return { error: `请输入 ${SLA_MIN_HOURS}–${SLA_MAX_HOURS} 的整数（收到：${raw}）` };
+  }
+  return { value: num };
+}
+
+function parseAssignmentSlaInput() {
+  const raw = String(assignmentSlaInput.value ?? '').trim();
+  if (raw === '') return { value: null };
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < SLA_MIN_HOURS || num > SLA_MAX_HOURS) {
+    return { error: `请输入 ${SLA_MIN_HOURS}–${SLA_MAX_HOURS} 的整数（收到：${raw}）` };
+  }
+  return { value: num };
+}
+
+function describeSlaError(err) {
+  if (!err) return '保存失败';
+  if (err.code === 'NETWORK_ERROR') return `${err.message}（输入值已保留）`;
+  if (err.code === 'PROJECT_SLA_INVALID') {
+    return `保存失败：${err.message}（允许范围 ${SLA_MIN_HOURS}–${SLA_MAX_HOURS} 的整数）`;
+  }
+  if (err.code === 'PROJECT_ASSIGNMENT_SLA_INVALID') {
+    return `保存失败：${err.message}（允许范围 ${SLA_MIN_HOURS}–${SLA_MAX_HOURS} 的整数）`;
+  }
+  if (err.code === 'PROJECT_FIELD_READONLY') return err.message || '该字段只读';
+  if (err.status === 404 || err.code === 'PROJECT_NOT_FOUND') return '项目不存在或已归档，无法保存';
+  if (err.status === 403
+    || err.code === 'PROJECT_ROLE_REQUIRED'
+    || err.code === 'HUMAN_ACTION_REQUIRED') {
+    return '只有项目负责人（owner / direction）可以修改评审时限';
+  }
+  return errorMessage(err, '保存评审时限失败');
+}
+
+/** 保存：只发 { review_sla_hours }；成功回显服务端值，失败保留输入。返回是否成功。 */
+async function saveSla() {
+  const id = slaProjectId.value;
+  if (!id || slaSaving.value) return false;
+  const parsed = parseSlaInput();
+  if (parsed.error) {
+    slaError.value = parsed.error;
+    slaErrorCode.value = 'SLA_INVALID_INPUT';
+    return false;
+  }
+  const parsedAssignment = parseAssignmentSlaInput();
+  if (parsedAssignment.error) {
+    slaError.value = parsedAssignment.error;
+    slaErrorCode.value = 'ASSIGNMENT_SLA_INVALID_INPUT';
+    return false;
+  }
+  slaSaving.value = true;
+  slaError.value = '';
+  slaErrorCode.value = '';
+  try {
+    const project = await api.updateProject(id, {
+      review_sla_hours: parsed.value,
+      assignment_sla_hours: parsedAssignment.value,
+    });
+    slaProject.value = project && Object.hasOwn(project, 'review_sla_hours') ? project : null;
+    if (!slaProject.value) {
+      await loadSlaProjectDetail();
+    } else {
+      const hours = slaProject.value.review_sla_hours;
+      slaInput.value = hours === null || hours === undefined ? '' : String(hours);
+      const assignmentHours = slaProject.value.assignment_sla_hours;
+      assignmentSlaInput.value = assignmentHours === null || assignmentHours === undefined ? '' : String(assignmentHours);
+      await loadSlaReviewStats();
+    }
+    ElMessage.success(`时限已保存：评审 ${parsed.value ?? SLA_DEFAULT_HOURS} 小时，指派 ${parsedAssignment.value ?? SLA_DEFAULT_HOURS} 小时`);
+    return true;
+  } catch (err) {
+    slaErrorCode.value = err?.code || '';
+    slaError.value = describeSlaError(err);
+    if (err?.status === 403) slaForbiddenReason.value = describeSlaError(err);
+    return false;
+  } finally {
+    slaSaving.value = false;
+  }
+}
+
+async function resetSlaDefault() {
+  const before = slaInput.value;
+  slaInput.value = '';
+  const ok = await saveSla();
+  if (!ok) slaInput.value = before;
+}
+
+async function resetAssignmentSlaDefault() {
+  const before = assignmentSlaInput.value;
+  assignmentSlaInput.value = '';
+  const ok = await saveSla();
+  if (!ok) assignmentSlaInput.value = before;
+}
+
+function focusSlaCard() {
+  nextTick(() => {
+    slaCardRef.value?.$el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+function goProjects() {
+  router.push({ name: 'projects' });
+}
+
+async function initSla() {
+  const fromQuery = firstQuery(route.query.project_id);
+  await loadSlaProjects();
+  const stored = fromQuery || readStoredProjectId();
+  const hit = slaProjects.value.find((one) => one.project_id === stored);
+  if (hit) await selectSlaProject(hit.project_id);
+  if (firstQuery(route.query.sla) === '1') focusSlaCard();
+}
 
 const KIND_TEXT = {
   task_available: '可认领任务',
@@ -25,13 +341,6 @@ const KIND_TEXT = {
   lease_expiring: '租约临期',
   system: '系统消息',
 };
-
-function saveActorId(value) {
-  actorId.value = value.trim();
-  if (actorId.value) localStorage.setItem('sap.actorId', actorId.value);
-  else localStorage.removeItem('sap.actorId');
-  loadPrefs();
-}
 
 async function loadPrefs() {
   if (!actorId.value) {
@@ -129,10 +438,30 @@ async function load() {
 }
 
 onMounted(() => {
+  // 深链：/settings?workspace=1 直接打开工作区模板对话框。
+  if (route.query.workspace === '1') workspaceVisible.value = true;
+  loadActors();
   load();
   loadPrefs();
   loadHealth();
+  // 深链：/settings?project_id=prj_x 预选项目；?sla=1 滚动到评审 SLA 分区。
+  initSla();
 });
+
+// 切换主体后重载该主体的通知偏好；SLA 只读原因随主体重算。
+watch(actorId, () => {
+  loadPrefs();
+  slaForbiddenReason.value = '';
+});
+
+// 外部深链改 ?project_id= 时同步选中项目（自己写回的同值不重复加载）。
+watch(
+  () => route.query.project_id,
+  (value) => {
+    const id = firstQuery(value);
+    if (id && id !== slaProjectId.value) selectSlaProject(id);
+  },
+);
 
 async function submit() {
   try {
@@ -180,6 +509,197 @@ const restartHint = () => {
 
 <template>
   <div class="settings-page">
+    <el-card class="settings-card card-gap" shadow="never">
+      <h2 class="settings-title">项目工作区</h2>
+      <div class="settings-hint">
+        用 <span class="mono">{{ manifestFile }}</span>
+        把 Center 项目、代码仓库、记忆 registry/profile 与 Agent 绑定到本地仓库；由
+        <span class="mono">npm run init:project</span> 生成，已有文件不会被覆盖。
+      </div>
+
+      <el-descriptions :column="1" size="small" border class="settings-desc">
+        <el-descriptions-item
+          v-for="field in manifestFields"
+          :key="field.key"
+          :label="field.key"
+        >
+          {{ field.label }}：{{ field.note }}
+        </el-descriptions-item>
+      </el-descriptions>
+
+      <pre class="workspace-code">{{ manifestPreview }}</pre>
+
+      <div class="settings-actions">
+        <el-button size="small" @click="copyManifest">
+          <el-icon><DocumentCopy /></el-icon>
+          复制模板
+        </el-button>
+        <el-button size="small" text @click="workspaceVisible = true">查看完整模板</el-button>
+      </div>
+    </el-card>
+
+    <el-card
+      ref="slaCardRef"
+      class="settings-card card-gap"
+      shadow="never"
+      v-loading="slaLoading"
+    >
+      <h2 class="settings-title">评审与指派 SLA</h2>
+      <div class="settings-hint">
+        为项目设置评审时限与指派时限（小时）：整数 {{ SLA_MIN_HOURS }}–{{ SLA_MAX_HOURS }}，留空表示使用默认
+        {{ SLA_DEFAULT_HOURS }} 小时。保存后立即按新时限重算进行中的评审与指派超时。
+      </div>
+
+      <el-alert
+        v-if="slaReadOnlyReason"
+        type="info"
+        :closable="false"
+        show-icon
+        :title="slaReadOnlyReason"
+        class="settings-alert sla-alert"
+      />
+
+      <el-form label-width="130px" class="settings-form">
+        <el-form-item label="当前项目">
+          <div class="actor-row">
+            <el-select
+              v-model="slaProjectId"
+              placeholder="选择项目"
+              filterable
+              clearable
+              class="sla-project-select"
+              @change="selectSlaProject"
+            >
+              <el-option
+                v-for="one in slaProjects"
+                :key="one.project_id"
+                :label="projectOptionLabel(one)"
+                :value="one.project_id"
+              />
+            </el-select>
+            <span v-if="slaProject" class="muted">
+              {{ slaProject.name }}（{{ shortId(slaProject.project_id) }}）
+            </span>
+          </div>
+        </el-form-item>
+      </el-form>
+
+      <template v-if="slaProjectId">
+        <el-form label-width="130px" class="settings-form">
+          <el-form-item label="评审时限（小时）">
+            <div class="sla-row">
+              <el-input
+                v-model="slaInput"
+                type="number"
+                :min="SLA_MIN_HOURS"
+                :max="SLA_MAX_HOURS"
+                :step="1"
+                placeholder="24"
+                class="sla-input"
+                :disabled="!slaCanEdit || slaSaving"
+                @keyup.enter="saveSla"
+              />
+              <el-button
+                type="primary"
+                :loading="slaSaving"
+                :disabled="!slaCanEdit"
+                @click="saveSla"
+              >
+                保存
+              </el-button>
+              <el-tooltip
+                :content="slaIsDefault ? '当前已是默认值' : `恢复默认 ${SLA_DEFAULT_HOURS} 小时`"
+                placement="top"
+              >
+                <span>
+                  <el-button
+                    :disabled="!slaCanEdit || slaIsDefault"
+                    @click="resetSlaDefault"
+                  >
+                    恢复默认 {{ SLA_DEFAULT_HOURS }} 小时
+                  </el-button>
+                </span>
+              </el-tooltip>
+            </div>
+            <div class="sla-meta">
+              <span>当前生效：{{ slaEffectiveText }}</span>
+              <span v-if="slaReviewStats">
+                进行中评审 {{ slaReviewStats.awaiting ?? 0 }} 条，其中
+                {{ slaReviewStats.sla_breached ?? 0 }} 条已超时
+              </span>
+              <span v-else class="muted">进行中评审统计暂不可用</span>
+            </div>
+            <el-alert
+              v-if="slaError"
+              type="error"
+              :closable="false"
+              show-icon
+              :title="slaError"
+              class="sla-alert"
+            >
+              <template #default>
+                <el-button
+                  v-if="slaErrorCode === 'NETWORK_ERROR'"
+                  size="small"
+                  @click="saveSla"
+                >
+                  重试
+                </el-button>
+              </template>
+            </el-alert>
+          </el-form-item>
+          <el-form-item label="指派时限（小时）">
+            <div class="sla-row">
+              <el-input
+                v-model="assignmentSlaInput"
+                type="number"
+                :min="SLA_MIN_HOURS"
+                :max="SLA_MAX_HOURS"
+                :step="1"
+                placeholder="24"
+                class="sla-input"
+                :disabled="!slaCanEdit || slaSaving"
+                @keyup.enter="saveSla"
+              />
+              <el-button
+                type="primary"
+                :loading="slaSaving"
+                :disabled="!slaCanEdit"
+                @click="saveSla"
+              >
+                保存
+              </el-button>
+              <el-tooltip
+                :content="assignmentSlaIsDefault ? '当前已是默认值' : `恢复默认 ${SLA_DEFAULT_HOURS} 小时`"
+                placement="top"
+              >
+                <span>
+                  <el-button
+                    :disabled="!slaCanEdit || assignmentSlaIsDefault"
+                    @click="resetAssignmentSlaDefault"
+                  >
+                    恢复默认 {{ SLA_DEFAULT_HOURS }} 小时
+                  </el-button>
+                </span>
+              </el-tooltip>
+            </div>
+            <div class="sla-meta">
+              <span>当前生效：{{ assignmentSlaEffectiveText }}</span>
+              <span class="muted">已指派但超过该时长仍未认领的任务，会在任务列表和工作负载页标为指派超时。</span>
+            </div>
+          </el-form-item>
+        </el-form>
+      </template>
+
+      <EmptyState
+        v-else
+        description="未选择项目：选择项目后可配置评审时限"
+        height="140px"
+      >
+        <el-button size="small" type="primary" plain @click="goProjects">去项目列表</el-button>
+      </EmptyState>
+    </el-card>
+
     <el-card class="settings-card" shadow="never" v-loading="loading">
       <h2 class="settings-title">系统设置</h2>
 
@@ -268,11 +788,11 @@ const restartHint = () => {
       <el-divider content-position="left">通知</el-divider>
       <el-form label-width="110px" class="settings-form">
         <el-form-item label="当前主体">
-          <el-input
-            :model-value="actorId"
-            placeholder="act_..."
-            @update:model-value="saveActorId"
-          />
+          <div class="actor-row">
+            <ActorPicker />
+            <span v-if="actor" class="muted">{{ actorLabel(actor) }}</span>
+            <span v-else class="muted">未选择主体</span>
+          </div>
         </el-form-item>
       </el-form>
       <el-alert
@@ -280,7 +800,7 @@ const restartHint = () => {
         type="info"
         :closable="false"
         show-icon
-        title="未填写主体"
+        title="未选择主体：顶部选择器或“主体与在线状态”页面可以切换当前主体"
         class="settings-alert"
       />
       <el-table v-else :data="prefs" size="small">
@@ -327,7 +847,7 @@ const restartHint = () => {
             {{ health.tables.notifications }}
           </el-descriptions-item>
         </el-descriptions>
-        <div class="settings-actions">
+      <div class="settings-actions">
           <el-button size="small" @click="loadHealth">
             <el-icon><Refresh /></el-icon>
             刷新
@@ -340,6 +860,31 @@ const restartHint = () => {
         </div>
       </div>
     </el-card>
+
+    <el-dialog
+      v-model="workspaceVisible"
+      :title="`项目工作区模板（${manifestFile}）`"
+      width="640px"
+      append-to-body
+    >
+      <el-alert type="info" :closable="false" show-icon class="settings-alert">
+        <template #title>
+          生成命令：<span class="mono">{{ initCommand }}</span>
+        </template>
+      </el-alert>
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="project_id 为 null 表示尚未关联 Center 项目；--id 为空时按契约保留 null，后续再关联。"
+        class="settings-alert"
+      />
+      <pre class="workspace-code workspace-code--dialog">{{ manifestPreview }}</pre>
+      <template #footer>
+        <el-button @click="workspaceVisible = false">关闭</el-button>
+        <el-button type="primary" @click="copyManifest">复制模板</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -359,6 +904,42 @@ const restartHint = () => {
   font-size: 20px;
 }
 
+.settings-hint {
+  font-size: 13px;
+  color: var(--sap-muted);
+  line-height: 1.6;
+}
+
+.settings-desc {
+  margin-top: 12px;
+}
+
+.workspace-code {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  max-height: 240px;
+  overflow: auto;
+  background: var(--sap-bg-soft);
+  border: 1px solid var(--sap-border-soft);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sap-text-secondary);
+}
+
+.workspace-code--dialog {
+  max-height: 320px;
+  margin-top: 0;
+}
+
+.actor-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .settings-alert {
   margin-bottom: 14px;
 }
@@ -371,5 +952,34 @@ const restartHint = () => {
   display: flex;
   gap: 8px;
   margin-top: 12px;
+}
+
+.sla-project-select {
+  width: 280px;
+}
+
+.sla-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sla-input {
+  width: 140px;
+}
+
+.sla-meta {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--sap-muted);
+}
+
+.sla-alert {
+  margin-top: 10px;
+  margin-bottom: 0;
 }
 </style>

@@ -6,6 +6,7 @@ import { TASK_STATUSES, TASK_CONCERNS, CORE_CONCERNS } from './enums.mjs';
 import { assertProjectExists } from './projects.mjs';
 import { assertQuestionInProject } from './questions.mjs';
 import { getRequirement } from './requirements.mjs';
+import { getActor } from './actors.mjs';
 import { normalizeDoneWhen } from './checklist.mjs';
 import { isSafePath } from '../boundary/match.mjs';
 import {
@@ -23,8 +24,9 @@ import {
 const INSERT_TASK = `INSERT INTO tasks (
   task_id, project_id, requirement_id, serves_item_ids, related_question_id,
   purpose, scope, non_scope, done_when, acceptance_evidence, blocked_by,
-  status, role_hint, concern, allowed_paths, created_by, created_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  status, role_hint, concern, allowed_paths, assignee_id, assigned_by, assigned_at,
+  assignment_source, is_simple, simple_change, created_by, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /** 关注点校验：非法值直接拒绝，缺省为 other。 */
 export function normalizeConcern(value) {
@@ -76,6 +78,7 @@ function parseTask(row) {
     acceptance_evidence: decodeJson(row.acceptance_evidence, []),
     blocked_by: decodeJson(row.blocked_by, []),
     allowed_paths: decodeJson(row.allowed_paths, []),
+    is_simple: Boolean(row.is_simple),
   };
 }
 
@@ -143,6 +146,12 @@ export function createTask(db, input = {}) {
 
   const now = pick(input, 'created_at', 'createdAt') ?? nowIso();
   const createdBy = pick(input, 'created_by', 'createdBy');
+  const assigneeId = pick(input, 'assignee_id', 'assigneeId') ?? null;
+  if (assigneeId && !getActor(db, assigneeId)) {
+    throw codedError('ASSIGNEE_NOT_FOUND', `负责人不存在：${assigneeId}`, 404);
+  }
+  const isSimple = pick(input, 'is_simple', 'isSimple') ? 1 : 0;
+  const simpleChange = pick(input, 'simple_change', 'simpleChange') ?? null;
 
   db.prepare(INSERT_TASK).run(
     taskId,
@@ -160,6 +169,12 @@ export function createTask(db, input = {}) {
     pick(input, 'role_hint', 'roleHint') ?? null,
     normalizeConcern(pick(input, 'concern')),
     encodeJson(normalizeAllowedPaths(pick(input, 'allowed_paths', 'allowedPaths'))),
+    assigneeId,
+    assigneeId ? createdBy : null,
+    assigneeId ? now : null,
+    assigneeId ? 'created' : null,
+    isSimple,
+    simpleChange,
     createdBy,
     now,
   );
@@ -180,7 +195,34 @@ export function createTask(db, input = {}) {
 
 /** 按 ID 查询任务；不存在返回 null。 */
 export function getTask(db, taskId) {
-  return parseTask(db.prepare('SELECT * FROM tasks WHERE task_id = ?').get(taskId));
+  const row = db.prepare(`SELECT t.*, a.display_name AS assignee_name,
+      COALESCE(p.assignment_sla_hours, 24) AS assignment_sla_hours
+    FROM tasks t
+    LEFT JOIN actors a ON a.actor_id = t.assignee_id
+    LEFT JOIN projects p ON p.project_id = t.project_id
+    WHERE t.task_id = ?`).get(taskId);
+  return decorateAssignment(parseTask(row));
+}
+
+/** 指派 SLA：已指派但仍在 open/rework 且超过项目阈值，视为指派超时。 */
+function decorateAssignment(task, now = Date.now()) {
+  if (!task) return task;
+  const slaHours = Number(task.assignment_sla_hours ?? 24);
+  const assignedMs = task.assigned_at ? Date.parse(task.assigned_at) : null;
+  const dueMs = assignedMs === null || Number.isNaN(assignedMs)
+    ? null
+    : assignedMs + slaHours * 3600000;
+  return {
+    ...task,
+    assignment_sla_hours: slaHours,
+    assignment_due_at: dueMs === null ? null : new Date(dueMs).toISOString(),
+    assignment_overdue: Boolean(
+      task.assignee_id
+      && dueMs !== null
+      && ['open', 'rework'].includes(task.status)
+      && dueMs < now,
+    ),
+  };
 }
 
 /** 列出任务，可按 project_id / status / requirement_id 过滤，按创建时间升序。 */
@@ -206,14 +248,280 @@ export function listTasks(db, query = {}) {
     clauses.push('requirement_id = ?');
     params.push(requirementId);
   }
+  const assigneeId = pick(query, 'assignee_id', 'assigneeId');
+  if (assigneeId) {
+    clauses.push('assignee_id = ?');
+    params.push(assigneeId);
+  }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
   const rows = db
     .prepare(
-      `SELECT * FROM tasks ${where} ORDER BY created_at ASC, task_id ASC`,
+      `SELECT t.*, a.display_name AS assignee_name,
+              COALESCE(p.assignment_sla_hours, 24) AS assignment_sla_hours
+         FROM tasks t
+         LEFT JOIN actors a ON a.actor_id = t.assignee_id
+         LEFT JOIN projects p ON p.project_id = t.project_id
+         ${where.replace(/\b(project_id|status|requirement_id|assignee_id)\b/g, 't.$1')}
+        ORDER BY t.created_at ASC, t.task_id ASC`,
     )
     .all(...params);
-  return rows.map(parseTask);
+  return rows.map((row) => decorateAssignment(parseTask(row)));
+}
+
+// -------------------------------------------------------------- 指派与归因
+
+const ASSIGNMENT_SOURCES = ['manual', 'batch', 'attribution', 'created', 'reassign'];
+
+function assertAssignee(db, actorId) {
+  if (!actorId) throw codedError('ASSIGNEE_REQUIRED', '缺少必填字段：assignee_id', 400);
+  const actor = getActor(db, actorId);
+  if (!actor) throw codedError('ASSIGNEE_NOT_FOUND', `负责人不存在：${actorId}`, 404);
+  return actor;
+}
+
+/**
+ * 指派任务负责人。指派不是认领：任务状态不变，负责人仍需自己认领。
+ * @returns {object} 完整任务行
+ */
+export function assignTask(db, taskId, input = {}) {
+  const task = getTask(db, taskId);
+  if (!task) throw codedError('TASK_NOT_FOUND', `任务不存在：${taskId}`, 404);
+  const assigneeId = pick(input, 'assignee_id', 'assigneeId');
+  assertAssignee(db, assigneeId);
+  const assignedBy = pick(input, 'assigned_by', 'assignedBy') ?? assigneeId;
+  const source = pick(input, 'source') ?? 'manual';
+  if (!ASSIGNMENT_SOURCES.includes(source)) {
+    throw codedError('ASSIGNMENT_SOURCE_INVALID', `非法的指派来源：${source}`, 400);
+  }
+  const at = nowIso();
+  const previousAssignee = task.assignee_id ?? null;
+  const reassigned = Boolean(previousAssignee && previousAssignee !== assigneeId);
+  db.prepare(`UPDATE tasks SET assignee_id = ?, assigned_by = ?, assigned_at = ?, assignment_source = ?
+    WHERE task_id = ?`).run(assigneeId, assignedBy, at, source, taskId);
+  appendEvent(db, {
+    project_id: task.project_id,
+    object_type: 'task',
+    object_id: taskId,
+    event_type: reassigned ? 'task.reassigned' : 'task.assigned',
+    actor: assignedBy,
+    occurred_at: at,
+    reason: reassigned
+      ? `改派：${previousAssignee} → ${assigneeId}（${source}）${pick(input, 'reason') ? `；${pick(input, 'reason')}` : ''}`
+      : `指派给 ${assigneeId}（${source}）${pick(input, 'reason') ? `；${pick(input, 'reason')}` : ''}`,
+    refs: [assigneeId],
+  });
+  return getTask(db, taskId);
+}
+
+/** 批量指派；单条失败不阻断其他任务，返回成功/失败明细。 */
+export function batchAssignTasks(db, taskIds, input = {}) {
+  const assignments = Array.isArray(input.assignments) && input.assignments.length > 0
+    ? input.assignments
+    : (Array.isArray(taskIds) ? taskIds.map((taskId) => ({ task_id: taskId, assignee_id: input.assignee_id })) : []);
+  if (assignments.length === 0) {
+    throw codedError('TASK_IDS_REQUIRED', 'task_ids 或 assignments 必须是非空数组', 400);
+  }
+  if (assignments.length > 100) {
+    throw codedError('TASK_IDS_TOO_MANY', '一次最多指派 100 个任务', 400);
+  }
+  const items = [];
+  for (const assignment of assignments) {
+    const taskId = assignment.task_id ?? assignment.taskId;
+    try {
+      const task = assignTask(db, taskId, {
+        ...input,
+        assignee_id: assignment.assignee_id ?? assignment.assigneeId ?? input.assignee_id,
+        source: assignment.source ?? input.source ?? 'batch',
+      });
+      items.push({ task_id: taskId, ok: true, task });
+    } catch (err) {
+      items.push({ task_id: taskId, ok: false, code: err.code ?? 'TASK_ASSIGN_FAILED', error: err.message });
+    }
+  }
+  return {
+    assigned: items.filter((item) => item.ok).length,
+    failed: items.filter((item) => !item.ok).length,
+    items,
+  };
+}
+
+/**
+ * 简单任务自行修改：简单任务允许负责人/创建人改目的、范围、完成条件与简单改动说明；
+ * 非简单任务只允许创建人改。所有修改写 task.updated 事件。
+ */
+export function updateTaskSimple(db, taskId, input = {}) {
+  const task = getTask(db, taskId);
+  if (!task) throw codedError('TASK_NOT_FOUND', `任务不存在：${taskId}`, 404);
+  const actorId = pick(input, 'actor_id', 'actorId');
+  if (!actorId) throw codedError('ACTOR_REQUIRED', '缺少必填字段：actor_id', 400);
+  if (!getActor(db, actorId)) throw codedError('ACTOR_NOT_FOUND', `主体不存在：${actorId}`, 404);
+  const isAssignee = task.assignee_id === actorId;
+  const isCreator = task.created_by === actorId;
+  if (!isCreator && !(task.is_simple && isAssignee)) {
+    throw codedError('TASK_EDIT_FORBIDDEN', '只有创建人或简单任务的负责人可以自行修改', 403);
+  }
+
+  const sets = [];
+  const params = [];
+  const changes = [];
+  const set = (column, value, label) => {
+    sets.push(`${column} = ?`);
+    params.push(value);
+    changes.push(`${label}=${value === null || value === undefined ? 'null' : value}`);
+  };
+
+  if (Object.prototype.hasOwnProperty.call(input, 'purpose')) {
+    const purpose = String(input.purpose ?? '').trim();
+    if (!purpose) throw codedError('TASK_PURPOSE_REQUIRED', 'purpose 不能为空', 400);
+    set('purpose', purpose, 'purpose');
+  }
+  for (const [column, label] of [['scope', 'scope'], ['non_scope', 'non_scope'], ['simple_change', 'simple_change']]) {
+    if (Object.prototype.hasOwnProperty.call(input, column)) set(column, input[column] ?? null, label);
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'done_when')) {
+    set('done_when', encodeJson(normalizeDoneWhen(input.done_when)), 'done_when');
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'allowed_paths')) {
+    set('allowed_paths', encodeJson(normalizeAllowedPaths(input.allowed_paths)), 'allowed_paths');
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'concern')) {
+    set('concern', normalizeConcern(input.concern), 'concern');
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'is_simple')) {
+    set('is_simple', input.is_simple ? 1 : 0, 'is_simple');
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'assignee_id')) {
+    const assigneeId = input.assignee_id ?? null;
+    if (assigneeId) assertAssignee(db, assigneeId);
+    set('assignee_id', assigneeId, 'assignee_id');
+    set('assigned_by', actorId, 'assigned_by');
+    set('assigned_at', assigneeId ? nowIso() : null, 'assigned_at');
+    set('assignment_source', assigneeId ? 'manual' : null, 'assignment_source');
+  }
+
+  if (sets.length === 0) return task;
+  const at = nowIso();
+  sets.push('updated_at = ?');
+  params.push(at);
+  db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE task_id = ?`).run(...params, taskId);
+  appendEvent(db, {
+    project_id: task.project_id,
+    object_type: 'task',
+    object_id: taskId,
+    event_type: 'task.updated',
+    actor: actorId,
+    occurred_at: at,
+    reason: `自行修改：${changes.join('；')}`,
+    refs: [],
+  });
+  return getTask(db, taskId);
+}
+
+function addCandidate(map, actorId, score, reason, at) {
+  if (!actorId) return;
+  const current = map.get(actorId) ?? { actor_id: actorId, score: 0, reasons: [], last_at: null };
+  current.score += score;
+  if (!current.reasons.includes(reason)) current.reasons.push(reason);
+  if (at && (!current.last_at || at > current.last_at)) current.last_at = at;
+  map.set(actorId, current);
+}
+
+function submissionsForTasks(db, taskIds) {
+  if (taskIds.length === 0) return [];
+  const placeholders = taskIds.map(() => '?').join(', ');
+  return db.prepare(`SELECT task_id, submitted_by, submitted_at FROM submissions
+    WHERE task_id IN (${placeholders})`).all(...taskIds);
+}
+
+function claimsForTasks(db, taskIds) {
+  if (taskIds.length === 0) return [];
+  const placeholders = taskIds.map(() => '?').join(', ');
+  return db.prepare(`SELECT task_id, worker_id, actor_id, claimed_at FROM claims
+    WHERE task_id IN (${placeholders}) AND status IN ('active', 'completed')`).all(...taskIds);
+}
+
+/**
+ * 归因建议：优先看本任务直接提交/认领，再看同需求、同主干、同关注点、同路径的历史贡献。
+ * 只读；不写事件。
+ */
+export function getTaskAttribution(db, taskId) {
+  const task = getTask(db, taskId);
+  if (!task) throw codedError('TASK_NOT_FOUND', `任务不存在：${taskId}`, 404);
+  const map = new Map();
+
+  const directSubs = submissionsForTasks(db, [taskId]);
+  for (const row of directSubs) addCandidate(map, row.submitted_by, 5, '本任务提交', row.submitted_at);
+  const directClaims = claimsForTasks(db, [taskId]);
+  for (const row of directClaims) addCandidate(map, row.actor_id || row.worker_id, 3, '本任务认领', row.claimed_at);
+
+  const projectTasks = db.prepare('SELECT * FROM tasks WHERE project_id = ?').all(task.project_id).map(parseTask);
+  const byId = new Map(projectTasks.map((row) => [row.task_id, row]));
+
+  if (task.requirement_id) {
+    const sameReq = projectTasks.filter((row) => row.task_id !== taskId && row.requirement_id === task.requirement_id);
+    const subs = submissionsForTasks(db, sameReq.map((row) => row.task_id));
+    for (const row of subs) addCandidate(map, row.submitted_by, 3, '同需求提交', row.submitted_at);
+    const claims = claimsForTasks(db, sameReq.map((row) => row.task_id));
+    for (const row of claims) addCandidate(map, row.actor_id || row.worker_id, 2, '同需求认领', row.claimed_at);
+  }
+
+  const serves = new Set(task.serves_item_ids || []);
+  if (serves.size > 0) {
+    const sameServes = projectTasks.filter((row) => row.task_id !== taskId
+      && (row.serves_item_ids || []).some((id) => serves.has(id)));
+    const subs = submissionsForTasks(db, sameServes.map((row) => row.task_id));
+    for (const row of subs) addCandidate(map, row.submitted_by, 2, '同主干提交', row.submitted_at);
+  }
+
+  const sameConcern = projectTasks.filter((row) => row.task_id !== taskId && row.concern === task.concern);
+  const concernSubs = submissionsForTasks(db, sameConcern.map((row) => row.task_id));
+  for (const row of concernSubs) addCandidate(map, row.submitted_by, 1, '同关注点提交', row.submitted_at);
+
+  const paths = (task.allowed_paths || []).map((path) => String(path).replace(/\\/g, '/').replace(/\/$/, ''));
+  if (paths.length > 0) {
+    const subs = db.prepare('SELECT submitted_by, submitted_at, changed_files FROM submissions WHERE task_id IN (SELECT task_id FROM tasks WHERE project_id = ?)').all(task.project_id);
+    for (const row of subs) {
+      const files = decodeJson(row.changed_files, []);
+      const hit = files.some((file) => paths.some((path) => String(file).replace(/\\/g, '/').startsWith(path)));
+      if (hit) addCandidate(map, row.submitted_by, 2, '同路径提交', row.submitted_at);
+    }
+  }
+
+  const candidates = [...map.values()]
+    .map((candidate) => {
+      const actor = getActor(db, candidate.actor_id);
+      return {
+        ...candidate,
+        display_name: actor?.display_name ?? candidate.actor_id,
+        type: actor?.type ?? null,
+        status: actor?.status ?? null,
+        task_id: byId.get(taskId)?.task_id ?? taskId,
+      };
+    })
+    .filter((candidate) => candidate.status !== 'disabled')
+    .sort((a, b) => (b.score - a.score) || String(b.last_at ?? '').localeCompare(String(a.last_at ?? '')))
+    .slice(0, 8);
+
+  return {
+    task_id: taskId,
+    project_id: task.project_id,
+    current_assignee_id: task.assignee_id ?? null,
+    candidates,
+    suggested: candidates[0] ?? null,
+  };
+}
+
+/** 批量归因；返回与 task_ids 同序的结果。 */
+export function getTaskAttributions(db, taskIds) {
+  if (!Array.isArray(taskIds)) throw codedError('TASK_IDS_REQUIRED', 'task_ids 必须是数组', 400);
+  return taskIds.slice(0, 100).map((taskId) => {
+    try {
+      return getTaskAttribution(db, taskId);
+    } catch (err) {
+      return { task_id: taskId, error: err.code ?? 'TASK_ATTRIBUTION_FAILED', message: err.message, candidates: [], suggested: null };
+    }
+  });
 }
 
 /**
@@ -313,4 +621,3 @@ export function taskConcernCoverage(db, requirementId) {
     missing,
   };
 }
-

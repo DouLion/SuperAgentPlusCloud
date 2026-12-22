@@ -50,6 +50,14 @@
 | **运行保障** | 通知与偏好、备份与校验、健康检查、卡住任务识别、outbox 订阅与签名投递 |
 | **外部工具** | Git/CI 只读事实摄入，作为提交证据与任务关联，不改任务状态 |
 | **数据可迁移** | 数据库方言层（当前 SQLite）、整库导出/导入、DDL 草案 |
+| **P0 产品表面** | Today 今日聚合、Inbox 统一待办、全局搜索、Quick Change 低影响快速通道、Actor picker、`sap.project.json` 工作区清单 |
+| **P1 评审与记忆** | Review Workspace（三栏、commit patch、逐条检查、评论）、Memory Panel（分层 registry、项目记忆健康、缺口跳转）、Center MCP（16 个 Agent 工具） |
+| **P2 评审列表与跨项目** | Review List（提交维度、5 状态、SLA）、跨项目 Today/Inbox、Memory 缺口深链高亮 |
+| **P3 运营化** | 项目评审 SLA 设置、全局评审列表、Agent 控制台（Center 主体/在线/卡住/统计 + 可选 MPAC 摘要） |
+| **P4 团队与部署** | 项目团队页（成员/角色/权限诊断）、运营洞察（评审/任务/Agent/记忆）、Docker Compose 部署、评审列表收尾 |
+| **P5 反馈闭环** | 右下角反馈浮标、反馈与迭代页、分诊/转需求、14 天趋势、CLI/MCP 提交、洞察反馈指标 |
+| **P6 任务指派** | 任务负责人、批量指派、按历史贡献推荐负责人、简单任务自行修改 |
+| **P7 工作负载** | 工作负载视图、项目指派 SLA、批量改派、指派超时标记 |
 
 ## 面板
 
@@ -61,12 +69,32 @@ npm --prefix web run build
 npm run center
 ```
 
-打开 <http://127.0.0.1:8787/sap-cloud/>。页面包括：项目驾驶舱、主干地图、需求工作台、任务工作台、变更影响台、契约与制品、材料与提取、主体与在线状态、事件时间线、设置。
+打开 <http://127.0.0.1:8787/sap-cloud/>。页面包括：Today、Inbox、全局搜索、全局评审、反馈与迭代、项目驾驶舱、主干地图、需求工作台、任务工作台、评审列表、评审工作台、记忆健康、团队、运营洞察、变更影响台、契约与制品、材料与提取、Agent 控制台、事件时间线、设置。
+
+## Agent 接入
+
+`mcp-center` 是零依赖 stdio MCP server，把 Today/Search/项目上下文/需求/任务/提交/评审/记忆层暴露给 Agent。DSH 配置示例：
+
+```yaml
+- id: mcp-server-sap
+  name: '@deepseek-ai/dsh-mcp-manager/server'
+  config:
+    serverName: sap
+    transport: stdio
+    command: node
+    args: ['D:\dev\SuperAgentPlusCloud\mcp-center\server.mjs']
+    env:
+      CENTER_URL: 'http://127.0.0.1:8787'
+      SAP_TOKEN: '${credential:SAP_TOKEN}'
+      SAP_ACTOR_ID: 'act_xxx'
+```
+
+只读工具不写 events；写工具必须带 Bearer，复用 Center 的 `assertCan` / `assertProjectRole`，`sap_review` 对 Agent 返回 403。详见 [mcp-center/README.md](mcp-center/README.md)。
 
 ## 快速开始
 
 ```powershell
-npm test          # 单元测试（Center + Client）
+npm test          # 单元测试（Center + Client + MCP）
 npm run e2e       # 端到端：需求→任务→提交→评审→变更→影响
 npm run center    # 启动 Center（默认 8787）
 npm run client -- --help
@@ -85,6 +113,7 @@ Center 的项目记录与本地 `AGENTS.md` 分离：Center 只保存项目元�
 docs/      设计文档（00 背景 … 12 工具适配草案）
 docs/templates/  新项目基线模板（含 AGENTS.md 公共记忆维护原则）
 scripts/   项目初始化与记忆入口工具
+mcp-center/ 零依赖 stdio MCP server（Agent 接入 Center）
 center/    中心服务（HTTP + SQLite，零第三方依赖）
 client/    命令行客户端（只与 Center 交互）
 web/       面板（Vue 3 + Element Plus，构建产物由 Center 托管）

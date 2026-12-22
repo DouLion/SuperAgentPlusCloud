@@ -1,13 +1,15 @@
 // 客户端帮助文本与命令清单。
 // 已实现：submit / decide / show / tasks / claim / release（T2/T3）；
 // deliver / review（T4）；change / impact（T5）；trunk（T6）；
-// advise / plan / impacts（T8，需 Center 配置模型）。
+// advise / plan / impacts（T8，需 Center 配置模型）；
+// observe（P5 观测）、feedback（P5 反馈闭环）。
 
 export const DEFAULT_CENTER_URL = 'http://127.0.0.1:8787';
 
 /** 已实现并可执行的命令。 */
 export const IMPLEMENTED_COMMANDS = [
   'submit',
+  'quick',
   'decide',
   'show',
   'tasks',
@@ -35,6 +37,7 @@ export const IMPLEMENTED_COMMANDS = [
   'caps',
   'candidates',
   'observe',
+  'feedback',
   'material',
   'question',
   'judgment',
@@ -51,6 +54,15 @@ export const PLANNED_COMMANDS = [
     name: 'submit',
     usage: 'sap submit --project <id> --text <原文> [--kind bug|optimization|feature|direction|constraint] [--level L0..L4] [--reason ...] [--source ...] [--author <名字>]',
     desc: '提交需求或问题（保留原文与来源引用，可标类型）',
+    implemented: true,
+  },
+  {
+    name: 'quick',
+    usage:
+      'sap quick --project <id> --title <标题> --kind bug|optimization|feature --actor <actor_id> '
+      + '--item <item_id> [--item ...] --done-when <完成条件> [--done-when ...] '
+      + '[--description ...] [--scope ...] [--non-scope ...]',
+    desc: '低影响快速改动：一条命令走完需求→评估→决定→任务（只允许 bug/optimization/feature，固定 L4）',
     implemented: true,
   },
   {
@@ -222,6 +234,19 @@ export const PLANNED_COMMANDS = [
     implemented: true,
   },
   {
+    name: 'feedback',
+    usage:
+      'sap feedback --kind <bug|feature|improvement|question|praise> --title <标题> [--body <描述>] '
+      + '[--expected ...] [--actual ...] [--steps ...] [--project-id <id>] [--page-url <页面>] '
+      + '[--severity low|normal|high|critical] [--tag <标签>] [--actor-id <id>] ｜ '
+      + 'sap feedback list [--project-id <id>|all] [--status new|triaged|accepted|rejected|duplicate|implemented|closed] '
+      + '[--kind <类型>] [--severity <级别>] [--q <关键词>] [--limit 20] [--offset 0] ｜ '
+      + 'sap feedback show <fb_id> ｜ '
+      + 'sap feedback convert <fb_id> [--project-id <id>] [--kind <类型>] [--raw-text <文本>]',
+    desc: 'P5 使用反馈：提交、列表、详情与转需求（反馈是业务记录，不写入公共记忆）',
+    implemented: true,
+  },
+  {
     name: 'material',
     usage: 'sap material add|list|show|extract|accept|reject ...',
     desc: '材料导入与 AI 提取：只产生草稿，采纳后才生成需求或约定',
@@ -301,6 +326,6 @@ export function buildHelp(centerUrl = DEFAULT_CENTER_URL) {
     '可用命令：',
     ...lines,
     '',
-    '当前进度：G 枝外部工具只读适配 —— Git/CI 事实摄入口、任务事实关联、outbox 订阅投递。',
+    '当前进度：P5 反馈闭环（sap feedback 提交 / 列表 / 详情 / 转需求）与 G 枝外部工具只读适配。',
   ].join('\n');
 }

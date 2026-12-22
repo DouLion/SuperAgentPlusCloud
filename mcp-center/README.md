@@ -1,0 +1,178 @@
+# mcp-center｜Center MCP server
+
+P1-brief §5 + P1-spec §5/§6.6 + P5-brief §6：一个**零依赖** stdio MCP server，把 Center 的 Today / Search / 项目上下文 / 记忆 / 评审依据 / 需求 / 任务 / 提交 / 评审 / 评论 / 快速通道 / 使用反馈暴露给 Agent。
+
+- 协议：stdio 上的 JSON-RPC 2.0，换行分隔 JSON（同时兼容 `Content-Length` 帧）。
+- 依赖：只用 Node 内置模块，零第三方包；要求 Node ≥ 26。
+- 职责：**只做协议转换**。MCP 工具调用 → Center HTTP API（统一 `/sap-cloud/api` 前缀，有 `SAP_TOKEN` 时带 Bearer）。
+- 边界：**不写 secrets、不执行本地命令、不直连数据库**；不写 `events`、不写 `command_ledger`——所有留痕都落在 Center，避免第二份事实。
+
+## 运行
+
+```powershell
+node mcp-center/server.mjs
+```
+
+进程从 stdin 读 JSON-RPC 消息，向 stdout 写响应；诊断只写 stderr，不污染协议流。
+
+## 环境变量
+
+| 变量 | 必填 | 默认 | 说明 |
+|---|---|---|---|
+| `CENTER_URL` | 否 | `http://127.0.0.1:8787` | Center origin（不含 `/sap-cloud/api`） |
+| `SAP_TOKEN` | 写工具必填 | 空 | 有值时所有请求带 `Authorization: Bearer <token>`；为空则不发该头 |
+| `SAP_ACTOR_ID` | 写工具必填 | 空 | 工具未显式给 `actor_id` / `author` / `created_by` / `submitted_by` 时的默认主体 |
+| `CENTER_TIMEOUT_MS` | 否 | `30000` | 单次 Center 请求超时；超时映射为 `CENTER_TIMEOUT` / `http_status: 504` |
+
+所有请求统一加 `/sap-cloud/api` 前缀，并带 `x-sap-protocol-version: 1`（与 `client/src/api.mjs` 对齐）。写请求额外带 `x-sap-command-id`（幂等键，复用 Center 的 `command_ledger`）。
+
+## 协议
+
+| 消息 | 行为 |
+|---|---|
+| `initialize` | 返回 `{ protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "sap-center", version: "0.1.0" } }` |
+| `notifications/initialized` | 无响应 |
+| `tools/list` | 返回工具清单（每项含 `inputSchema` 与 `outputSchema`） |
+| `tools/call` | 调用 Center HTTP API；单连接**串行**处理 |
+| `ping` | 返回 `{}`（连通性探针） |
+| 其他 `notifications/*` | 无响应 |
+| 未知方法 | JSON-RPC 错误 `-32601` |
+| 非法 JSON | JSON-RPC 错误 `-32700` |
+
+成功：`{ content: [{ type: "text", text }], structuredContent?: {...} }`（对象负载同时给机器可读的 `structuredContent`）。
+
+失败：`isError: true`，`text` 是统一错误对象（P1-spec §6.6 M5）：
+
+```json
+{ "code": "PROJECT_NOT_FOUND", "error": "Center 返回错误（404 PROJECT_NOT_FOUND）：项目不存在：prj_missing", "http_status": 404 }
+```
+
+常见 `code`：`INVALID_ARGUMENT`(400)、`AUTH_REQUIRED`(401)、`HUMAN_ACTION_REQUIRED`(403)、`TRUNK_ITEM_NOT_FOUND`(404)、`TOOL_NOT_FOUND`(404)、`CENTER_UNREACHABLE`、`CENTER_TIMEOUT`(504)，以及 Center 原样透出的业务码（如 `PROJECT_NOT_FOUND`、`REPOSITORY_PATH_MISSING`、`TASK_NOT_LINKED`、`DONE_WHEN_UNCOVERED`）。
+
+## 工具清单（18 个：11 只读 + 7 写）
+
+### 只读（不写 events / command_ledger，单次 ≤ 20 条，不返回 token 与 local_path）
+
+| 工具 | 入参 | Center 调用 |
+|---|---|---|
+| `sap_today` | `{ project_id, actor_id?, limit? }` | `GET /today` |
+| `sap_search` | `{ q, project_id?, limit?, offset? }` | `GET /search`（>20 条时 `truncated:true` + `next_offset`） |
+| `sap_project_context` | `{ project_id }` | `GET /trunk-items` + `/requirements` + `/tasks` + `/convention-packs`（并行，摘要 + 状态计数） |
+| `sap_memory_layers` | `{}` | `GET /memory/layers` |
+| `sap_memory_health` | `{ project_id }` | `GET /memory/health` |
+| `sap_review_context` | `{ submission_id }` | `GET /submissions/:id/review-context` |
+| `sap_submission_patch` | `{ submission_id, sha }` | `GET /submissions/:id/patch?hash=<sha>`（`sha` 校验 7–64 位十六进制） |
+| `sap_list_comments` | `{ submission_id }` | `GET /submissions/:id/comments` |
+| `sap_task_context` | `{ task_id }` | `GET /tasks/:id/context` |
+| `sap_health` | `{}` | `GET /healthz` |
+| `sap_list_feedback` | `{ project_id?, kind?, status?, severity?, actor_id?, q?, limit?, offset? }` | `GET /feedback`（最多 20 条，保留 `counts` 状态计数） |
+
+只读工具统一做两件事：数组字段截到 ≤ 20 并给出 `truncated` / `next_offset`；递归剔除 `token` / `secret` / `password` / `api_key` / `credential` / `authorization` / `local_path` 字段（仓库只给名字与是否配置）。
+
+### 写（必须 `SAP_TOKEN` + 可解析主体；带 `command_id`；失败返回 `{code,error,http_status}`）
+
+| 工具 | 入参 | Center 调用 |
+|---|---|---|
+| `sap_create_requirement` | `{ project_id, raw_text, kind?, author?, status?='submitted', command_id? }` | `POST /requirements`（`status` 只允许 `submitted`） |
+| `sap_create_task` | `{ project_id, purpose, done_when[], requirement_id?, serves_item_ids?, related_question_id?, scope?, non_scope?, role_hint?, created_by?, command_id? }` | `POST /tasks`（`serves_item_ids` 逐个校验存在） |
+| `sap_submit` | `{ task_id, claim_id?, commit_refs[], summary, submitted_by?, fencing_token?, external_fact_ids?, submitted_at?, command_id? }` | `POST /tasks/:task_id/submissions` |
+| `sap_review` | `{ submission_id, reviewer_id, conclusion, criterion_results[], reason?, command_id? }` | `POST /submissions/:id/review`（**仅人类**） |
+| `sap_add_comment` | `{ submission_id, body, author_id?, command_id? }` | `POST /submissions/:id/comments`（正文 1–4000） |
+| `sap_quick_change` | `{ project_id, title, kind, done_when[], description?, actor_id?, serves_item_ids?, scope?, non_scope?, command_id? }` | `POST /quick-changes`（`kind` ∈ bug/optimization/feature/other） |
+| `sap_create_feedback` | `{ kind, title, project_id?, actor_id?, body?, expected?, actual?, steps?, page_url?, browser?, app_version?, severity?, source?, tags?, attachments?, command_id? }` | `POST /feedback`（`kind` ∈ bug/feature/improvement/question/praise；`source` 默认 `mcp`；标题 ≤200、正文 ≤8000、步骤 ≤4000） |
+
+写工具成功返回：
+
+```json
+{ "tool": "sap_create_requirement", "command_id": "…", "http_status": 201, "result": { …Center 返回… } }
+```
+
+`sap_create_feedback` 是例外：`actor_id` 可空（Center 允许匿名反馈），但仍必须有 `SAP_TOKEN`；有 `SAP_ACTOR_ID` 时自动带入。
+
+### `sap_review` 的人类专属保护
+
+Agent 不能写评审结论。MCP 先 `GET /actors/:id` 判断主体类型：
+
+- `type = 'agent'` → 直接返回 `isError` + `{ code: "HUMAN_ACTION_REQUIRED", http_status: 403 }`，**不发出写请求**，绝不把 agent 写成评审人/确认人；
+- 查不到主体时不猜，交给 Center 的 `assertCan` 判定并原样透出 403。
+
+## DSH MCP 配置
+
+DSH 通过 `@deepseek-ai/dsh-mcp-client` 连接 MCP server；stdio 用 `transport: stdio` + `command` / `args` / `env` / `cwd`。
+
+**方式一：配置型 bundle 的 `cordis.patch.yml`（推荐，可复用、可版本化）**
+
+```yaml
+- insert:
+    - id: sap-center-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: sap-center
+        transport: stdio
+        command: node
+        args:
+          - D:/dev/SuperAgentPlusCloud/mcp-center/server.mjs
+        env:
+          CENTER_URL: http://127.0.0.1:8787
+          SAP_ACTOR_ID: act_your_id
+          # SAP_TOKEN 不要写进仓库；用 Loader 的 !!js 引用已有凭据
+        failOnStartupError: true
+```
+
+bundle 的 `package.json` 只需 manifest + patch：
+
+```json
+{
+  "name": "@local/sap-center-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": ["cordis.patch.yml"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}
+```
+
+**方式二：通用 MCP 客户端 JSON（其他支持 stdio MCP 的宿主）**
+
+```json
+{
+  "mcpServers": {
+    "sap-center": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["D:/dev/SuperAgentPlusCloud/mcp-center/server.mjs"],
+      "env": {
+        "CENTER_URL": "http://127.0.0.1:8787",
+        "SAP_ACTOR_ID": "act_your_id"
+      }
+    }
+  }
+}
+```
+
+连接后工具名形如 `mcp__sap-center__sap_today`；先用 `tools/list` 验证，再调用。
+
+## 测试
+
+```powershell
+node --test mcp-center/test/mcp.test.mjs
+```
+
+测试 spawn 真实 server 进程，用本地 mock Center HTTP server 验证：
+
+- `initialize` → `tools/list` → `tools/call` 全链路，18 个工具齐全且都有 `inputSchema` / `outputSchema`；
+- 请求确实打到 `/sap-cloud/api/...`，带 `x-sap-protocol-version: 1` 与 `Authorization: Bearer <SAP_TOKEN>`；
+- 只读工具**不带** `x-sap-command-id`（不写 `command_ledger`）；写工具带调用方给的 `command_id`；
+- `actor_id` / `author` / `created_by` / `submitted_by` 缺省取 `SAP_ACTOR_ID`；
+- 只读工具 ≤ 20 条并给 `truncated` / `next_offset`；`local_path` 不出现在返回里；
+- `sap_list_feedback` 透出 `project_id` / `kind` / `status` / `severity` / `q` / `offset`，保留 `counts`，25 条时截到 20 并给 `next_offset`；
+- 写工具缺 `SAP_TOKEN` → 401 `AUTH_REQUIRED` 且不发请求；`sap_review` 对 agent → 403 `HUMAN_ACTION_REQUIRED` 且不发请求；
+- `sap_create_feedback` 带 `Bearer` + `command_id` 打到 `POST /feedback`，`source` 默认 `mcp`、`actor_id` 缺省取 `SAP_ACTOR_ID`，并校验 `kind` / `severity` / 长度；
+- 未知工具、Center 4xx、缺参、非法 JSON、未知方法都按约定返回；
+- 运行期 stderr 无异常输出（诊断不污染协议流）。
+
+## 安全边界
+
+- 只从环境变量读 `CENTER_URL` / `SAP_TOKEN` / `SAP_ACTOR_ID` / `CENTER_TIMEOUT_MS`；不写日志、不回显 token、不落盘。
+- 不执行任何本地命令，不读写本地文件（除自身代码），不直连 Center DB。
+- 错误文案只包含地址、HTTP 状态、服务端 `error`/`code`，不包含请求头。

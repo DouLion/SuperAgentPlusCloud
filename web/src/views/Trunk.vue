@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../api.js';
@@ -9,7 +9,7 @@ import EmptyState from '../components/EmptyState.vue';
 import TrunkQuality from '../components/TrunkQuality.vue';
 import IdText from '../components/IdText.vue';
 import { shortId } from '../ids.js';
-import { go } from '../nav.js';
+import { go, memoryTarget } from '../nav.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -23,6 +23,7 @@ const changes = ref([]);
 const statusFilter = ref('');
 const kindFilter = ref('');
 const selectedItem = ref(null);
+const stageScroll = ref(null);
 
 const proposeVisible = ref(false);
 const proposeSubmitting = ref(false);
@@ -353,14 +354,175 @@ function onTreeClick(node) {
   selectedItem.value = node;
 }
 
-onMounted(() => {
-  if (!projectId) return;
-  load();
+// ── 记忆深链（docs/p2/P2-spec.md §3 US-MD-G1/G4/G5、§6.7 F40、F44–F48）─────────
+// 只滚动 + 高亮：不改 URL、不写 history；?item= 保留在地址栏，刷新后深链可复现。
+// 高亮统一 3000ms，之后由 transition 淡出 300ms，类名统一 is-deep-link-target。
+const HIGHLIGHT_MS = 3000;
+const MEMORY_RETURN_KEY = 'sap.memoryReturn';
+const deepLink = reactive({ item: '', quality: '' });
+const deepLinkNotice = ref('');
+const deepLinkActive = ref(false);
+const flashItemId = ref('');
+let flashTimer = null;
+
+/** 与 center/src/db/memory.mjs 的缺口口径一致：缺理由 / 缺来源 / 仍为建议态。 */
+const gapItemIds = computed(() => {
+  const ids = new Set();
+  for (const item of items.value) {
+    if (item.status === 'proposed') {
+      ids.add(item.item_id);
+      continue;
+    }
+    if (item.status !== 'active') continue;
+    if (String(item.rationale || '').trim() === '') ids.add(item.item_id);
+    else if (!(item.source_refs || []).length) ids.add(item.item_id);
+  }
+  return ids;
 });
+
+function showGapMark(node) {
+  return deepLink.quality === 'gap' && !node.synthetic && gapItemIds.value.has(node.item.item_id);
+}
+
+/** 目标条目在折叠分支里时先展开父链，否则 DOM 里没有该节点可滚动（AC-MD-G1-2）。 */
+function expandAncestors(itemId) {
+  const parentOf = new Map();
+  for (const item of items.value) {
+    for (const relation of item.relations || []) {
+      const targetId = typeof relation === 'string' ? null : (relation.item_id ?? relation.itemId);
+      if (targetId && !parentOf.has(item.item_id)) parentOf.set(item.item_id, targetId);
+    }
+  }
+  const next = new Set(collapsed.value);
+  let cursor = itemId;
+  let guard = 0;
+  while (parentOf.has(cursor) && guard < 64) {
+    cursor = parentOf.get(cursor);
+    next.delete(cursor);
+    guard += 1;
+  }
+  collapsed.value = next;
+}
+
+function clearFlash() {
+  if (flashTimer) {
+    clearTimeout(flashTimer);
+    flashTimer = null;
+  }
+  flashItemId.value = '';
+}
+
+function applyDeepLink() {
+  clearFlash();
+  deepLinkActive.value = false;
+  deepLinkNotice.value = '';
+  deepLink.item = String(route.query.item ?? '').trim();
+  deepLink.quality = String(route.query.quality ?? '').trim().toLowerCase();
+  if (!deepLink.item && deepLink.quality !== 'gap') return;
+  deepLinkActive.value = true;
+  // F44：先按 item 定位，再按 quality 过滤缺口标记
+  if (!deepLink.item) {
+    const total = gapItemIds.value.size;
+    deepLinkNotice.value = total
+      ? `缺口模式：共 ${total} 条主干条目有缺口，已在图中标记。`
+      : '缺口模式：当前没有缺口条目。';
+    return;
+  }
+  const target = items.value.find((row) => row.item_id === deepLink.item);
+  if (!target) {
+    // 目标不存在：只给页内提示条，不弹 toast（F47）
+    deepLinkNotice.value = `未找到该主干条目 ${deepLink.item}`;
+    return;
+  }
+  selectedItem.value = target;
+  expandAncestors(target.item_id);
+  flashItemId.value = target.item_id; // 已在视口内也执行高亮（AC-MD-G4-5）
+  const inGap = gapItemIds.value.has(target.item_id);
+  deepLinkNotice.value = !inGap && deepLink.quality === 'gap'
+    ? '该条目当前不在缺口列表'
+    : inGap
+      ? `已定位到缺口条目 ${target.item_id}`
+      : `已定位到主干条目 ${target.item_id}`;
+  nextTick(() => {
+    stageScroll.value
+      ?.querySelector(`[data-item-id="${target.item_id}"]`)
+      ?.scrollIntoView({ block: 'center' });
+  });
+  // 3000ms 后移除类名，由 transition 完成 300ms 淡出；不改 URL（AC-MD-G1-4）。
+  flashTimer = setTimeout(() => {
+    flashItemId.value = '';
+    flashTimer = null;
+  }, HIGHLIGHT_MS);
+}
+
+/** [清除定位]：只清高亮与提示，不动 URL（AC-MD-G4-2）。 */
+function clearDeepLinkState() {
+  clearFlash();
+  deepLinkActive.value = false;
+  deepLinkNotice.value = '';
+}
+
+/** [再次定位]：query 完全相同、路由 watch 不触发时的可见兜底（F45）。 */
+function relocalize() {
+  applyDeepLink();
+}
+
+// ── 返回记忆健康（AC-MD-G5-2 / G5-4）───────────────────────────────────────
+function readMemoryReturn() {
+  try {
+    return sessionStorage.getItem(MEMORY_RETURN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+/** 来源是记忆页时才显示：sessionStorage 标记 / ?from=memory / 浏览器历史。 */
+const showMemoryReturn = computed(() => (
+  String(route.query.from ?? '') === 'memory'
+  || Boolean(readMemoryReturn())
+  || String(window.history.state?.back ?? '').includes('/memory')
+));
+
+function backToMemory() {
+  const from = readMemoryReturn();
+  try {
+    sessionStorage.removeItem(MEMORY_RETURN_KEY); // 返回后清除（AC-MD-G5-4）
+  } catch {
+    /* 隐私模式下 sessionStorage 不可用，忽略 */
+  }
+  const target = memoryTarget(from || projectId);
+  go(router, target.name, target.params);
+}
+
+onMounted(async () => {
+  if (!projectId) return;
+  await load();
+  applyDeepLink();
+});
+
+// 浏览器前进/后退切换 query 时重新定位；query 被清空时移除高亮（AC-MD-G4-4）。
+watch(
+  () => `${String(route.query.item ?? '')}|${String(route.query.quality ?? '')}`,
+  () => {
+    if (loading.value) return; // 首次加载未完成，onMounted 里会应用
+    applyDeepLink();
+  },
+);
+
+// KeepAlive 复用路由时 query 可能完全相同，watch 不触发：nextTick 后重放定位（F45）。
+onActivated(() => {
+  nextTick(applyDeepLink);
+});
+
+onBeforeUnmount(clearFlash);
 </script>
 
 <template>
   <div class="page" v-loading="loading">
+    <div v-if="showMemoryReturn" class="deep-link-return">
+      <el-button size="small" text type="primary" @click="backToMemory">← 返回记忆健康</el-button>
+    </div>
+
     <div class="page-header">
       <div>
         <h2 class="page-title">主干地图</h2>
@@ -389,6 +551,14 @@ onMounted(() => {
       </el-button>
     </div>
 
+    <div v-if="deepLinkActive" class="deep-link-bar" role="status">
+      <span class="deep-link-bar__text">{{ deepLinkNotice }}</span>
+      <span class="deep-link-bar__ops">
+        <el-button v-if="deepLink.item" size="small" @click="relocalize">再次定位</el-button>
+        <el-button size="small" text @click="clearDeepLinkState">清除定位</el-button>
+      </span>
+    </div>
+
     <TrunkQuality :items="qualityItems" />
 
     <div class="trunk-layout">
@@ -398,7 +568,7 @@ onMounted(() => {
           <span class="panel__count">{{ items.length }}</span>
         </div>
         <EmptyState v-if="items.length === 0" description="无" :height="'200px'" />
-        <div v-else class="trunk-stage__scroll">
+        <div v-else ref="stageScroll" class="trunk-stage__scroll">
           <div class="trunk-stage__inner" :style="{ width: `${tree.width}px`, height: `${tree.height}px` }">
             <svg class="trunk-edges" :width="tree.width" :height="tree.height" aria-hidden="true">
               <path v-for="(edge, index) in tree.edges" :key="index" :d="edgePath(edge)" />
@@ -409,7 +579,10 @@ onMounted(() => {
               :class="[
                 nodeClass(node),
                 selectedItem && !node.synthetic && node.item.item_id === selectedItem.item_id ? 'is-selected' : '',
+                flashItemId && !node.synthetic && node.item.item_id === flashItemId ? 'is-deep-link-target' : '',
+                showGapMark(node) ? 'is-gap' : '',
               ]"
+              :data-item-id="node.synthetic ? undefined : node.item.item_id"
               :style="{ left: `${node.x - NODE_W / 2}px`, top: `${node.y}px` }"
               @click="!node.synthetic && onTreeClick(node.item)"
             >
@@ -422,6 +595,12 @@ onMounted(() => {
                 >
                   {{ node.item.status === 'active' ? '生效' : node.item.status === 'retired' ? '退役' : '待确认' }}
                 </el-tag>
+                <span
+                  v-if="showGapMark(node)"
+                  class="trunk-node__gap"
+                  title="记忆缺口：缺理由、缺来源或仍为建议态"
+                >缺口</span
+                >
                 <span
                   v-if="node.children && node.children.length && !node.synthetic"
                   class="trunk-node__toggle"
@@ -697,7 +876,7 @@ onMounted(() => {
   border-radius: 8px;
   background: var(--el-bg-color);
   cursor: pointer;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.3s, box-shadow 0.3s, background-color 0.3s;
 }
 
 .trunk-node:hover {
@@ -707,6 +886,59 @@ onMounted(() => {
 .trunk-node.is-selected {
   border-color: var(--el-color-primary);
   box-shadow: 0 0 0 2px var(--el-color-primary-light-7);
+}
+
+/* 记忆缺口（?quality=gap）：虚线红框 + 淡红底，与深链高亮区分。 */
+.trunk-node.is-gap {
+  border-style: dashed;
+  border-color: var(--el-color-danger-light-5);
+  background-color: var(--el-color-danger-light-9);
+}
+
+/* 深链定位（?item=）：类名保留 3000ms，移除后由 transition 淡出 300ms。 */
+.trunk-node.is-deep-link-target {
+  border-style: solid;
+  border-color: var(--el-color-warning);
+  background-color: var(--el-color-warning-light-8);
+  box-shadow: 0 0 0 4px var(--el-color-warning-light-6);
+}
+
+.trunk-node__gap {
+  font-size: 11px;
+  line-height: 1.2;
+  padding: 0 3px;
+  border-radius: 4px;
+  color: #fff;
+  background: var(--el-color-danger);
+}
+
+.deep-link-return {
+  margin-bottom: 8px;
+}
+
+.deep-link-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--el-color-warning-light-5);
+  border-radius: 6px;
+  background: var(--el-color-warning-light-9);
+  font-size: 13px;
+  color: var(--el-text-color-primary);
+}
+
+.deep-link-bar__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.deep-link-bar__ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 
 .trunk-node--root {

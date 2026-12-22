@@ -1,7 +1,7 @@
 // 标识符展示规则：页面上只显示短标识，完整值通过复制取得。
 // 前缀（item_ / task_ …）保留，哈希部分取前 7 位，与 git 短 SHA 的习惯一致。
 
-const SHORT_HASH_LENGTH = 7;
+const SHORT_HASH_LENGTH = 8;
 
 /** 把 `item_ddc7474297c24e...` 缩成 `item_ddc7474`；无前缀的按短哈希处理。 */
 export function shortId(value) {

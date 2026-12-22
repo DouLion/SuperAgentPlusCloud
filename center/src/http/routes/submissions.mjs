@@ -34,7 +34,7 @@ export const ROUTES = [
       assertProjectRole(db, auth, 'review.record', { project_id: task?.project_id });
       const payload = { ...body, submission_id: params.id };
       if (!payload.reviewer_id && !payload.reviewerId && auth.actor) {
-        payload.reviewer_id = auth.actor.display_name;
+        payload.reviewer_id = auth.actor.actor_id || auth.actor.display_name;
       }
       const review = createReview(db, payload);
       stampActorType(db, 'reviews', 'review_id', review.review_id, auth.actor_type);

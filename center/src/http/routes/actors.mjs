@@ -11,12 +11,15 @@ import {
   listCredentials,
   listDelegations,
   listMembers,
+  removeMember,
   revokeCredential,
   revokeDelegation,
   setActorAdmin,
   setActorStatus,
 } from '../../db/actors.mjs';
+import { PROJECT_ROLE_ACTIONS, projectRoles, resolveRequestActor, rolesAllow } from '../../auth/policy.mjs';
 import { assertCan } from '../../auth/policy.mjs';
+import { roleEnforcement } from '../../config.mjs';
 
 function requireActor(db, id) {
   const actor = getActor(db, id);
@@ -47,7 +50,15 @@ function isBootstrapOpen(db) {
  * @returns {{error: object}|{auth: object}}
  */
 function requireAdmin(db, req, action = 'actor.manage') {
-  if (isBootstrapOpen(db)) return { auth: { actor: null, actor_type: 'legacy' } };
+  if (isBootstrapOpen(db)) {
+    return {
+      auth: {
+        actor: { actor_id: null, type: 'human', display_name: '引导期', is_admin: true },
+        actor_type: 'human',
+        legacy: true,
+      },
+    };
+  }
   const auth = assertCan(db, req, action, {});
   if (auth.actor_type !== 'human') {
     return {
@@ -66,6 +77,39 @@ function requireAdmin(db, req, action = 'actor.manage') {
     };
   }
   return { auth };
+}
+
+const ROLE_TEMPLATES = [
+  { key: 'owner', label: '负责人', roles: ['owner', 'direction'], description: '项目最终负责人，可管理成员与 SLA' },
+  { key: 'reviewer', label: '评审者', roles: ['reviewer'], description: '记录评审结论，不能管理成员' },
+  { key: 'contributor', label: '执行者', roles: ['contributor'], description: '认领任务、提交成果' },
+  { key: 'observer', label: '观察者', roles: ['observer'], description: '只读查看项目' },
+];
+
+function effectiveActions(roles) {
+  const actions = new Set();
+  for (const role of roles || []) {
+    for (const action of PROJECT_ROLE_ACTIONS[role] || []) actions.add(action);
+  }
+  return [...actions].sort();
+}
+
+/** 项目成员管理：系统管理员或项目 owner/direction；Agent/服务账号拒绝。 */
+function memberManageGuard(db, req, projectId) {
+  const resolved = resolveRequestActor(db, req);
+  if (!resolved) {
+    return { status: 403, body: { ok: false, code: 'AUTH_REQUIRED', error: '需要登录后才能管理项目成员' } };
+  }
+  const viewer = resolved.actor;
+  if (viewer.type !== 'human') {
+    return { status: 403, body: { ok: false, code: 'HUMAN_ACTION_REQUIRED', error: '项目成员管理只能由人类执行' } };
+  }
+  if (viewer.is_admin) return { auth: resolved };
+  const roles = projectRoles(db, viewer.actor_id, projectId);
+  if (!rolesAllow(roles, 'project.member.manage')) {
+    return { status: 403, body: { ok: false, code: 'PROJECT_ROLE_REQUIRED', error: '需要项目 owner/direction 角色' } };
+  }
+  return { auth: resolved };
 }
 
 export const ROUTES = [
@@ -186,15 +230,47 @@ export const ROUTES = [
   {
     method: 'GET',
     pattern: '/projects/:id/members',
-    handler: ({ db, params }) => listMembers(db, params.id),
+    handler: ({ db, params, req }) => {
+      const members = listMembers(db, params.id);
+      const viewer = resolveRequestActor(db, req)?.actor ?? null;
+      const viewerRoles = viewer ? projectRoles(db, viewer.actor_id, params.id) : [];
+      const canManage = viewer?.type === 'human' && (viewer.is_admin || rolesAllow(viewerRoles, 'project.member.manage'));
+      return {
+        project_id: params.id,
+        members: members.map((member) => ({
+          ...member,
+          is_self: viewer?.actor_id === member.actor_id,
+          can_manage: canManage,
+          permissions: { effective_actions: effectiveActions(member.roles) },
+        })),
+        total: members.length,
+        can_manage: canManage,
+        role_enforcement: roleEnforcement(),
+        role_templates: ROLE_TEMPLATES,
+        permissions: { effective_actions: effectiveActions(viewerRoles) },
+      };
+    },
   },
   {
     method: 'POST',
     pattern: '/projects/:id/members',
     handler: ({ db, params, body, req }) => {
-      const guard = requireAdmin(db, req);
-      if (guard.error) return guard.error;
-      return { status: 201, body: addMember(db, params.id, body) };
+      const guard = memberManageGuard(db, req, params.id);
+      if (guard?.error) return guard.error;
+      if (guard?.status) return guard;
+      const actor = guard?.auth?.actor;
+      return { status: 201, body: addMember(db, params.id, { ...body, created_by: actor?.actor_id ?? body.created_by }) };
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: '/projects/:id/members/:actorId',
+    handler: ({ db, params, body, req }) => {
+      const guard = memberManageGuard(db, req, params.id);
+      if (guard?.error) return guard.error;
+      if (guard?.status) return guard;
+      const actor = guard?.auth?.actor;
+      return { status: 200, body: removeMember(db, params.id, params.actorId, { ...body, actor: actor?.actor_id ?? body.actor }) };
     },
   },
 ];

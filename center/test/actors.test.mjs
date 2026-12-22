@@ -10,13 +10,16 @@ import {
   createActor,
   createDelegation,
   findActorByToken,
+  getActor,
+  getMember,
   issueCredential,
+  listEvents,
   listMembers,
   revokeCredential,
   revokeDelegation,
   setActorStatus,
 } from '../src/store.mjs';
-import { createProject, openStore } from '../src/store.mjs';
+import { createProject, createTask, openStore } from '../src/store.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
 import { createServer } from '../src/server.mjs';
 import { assertCan } from '../src/auth/policy.mjs';
@@ -36,6 +39,13 @@ async function post(urlPath, body, token) {
     method: 'POST',
     headers: authHeaders(token),
     body: JSON.stringify(body ?? {}),
+  });
+}
+
+async function del(urlPath, token) {
+  return fetch(`${base}/sap-cloud/api${urlPath}`, {
+    method: 'DELETE',
+    headers: authHeaders(token),
   });
 }
 
@@ -228,4 +238,111 @@ test('HTTP：引导期可创建首位主体，之后仅管理员可管理身份'
   const created = await post('/actors', { type: 'service', display_name: 'CI 回调' }, token);
   assert.equal(created.status, 201);
   assert.equal((await created.json()).type, 'service');
+});
+
+test('项目成员移除：仅删成员关系，保留 actor、任务并写事件', async () => {
+  const admin = createActor(db, { type: 'human', display_name: `团队管理员-${Date.now()}`, is_admin: true });
+  const token = issueCredential(db, admin.actor_id, {}).token;
+  const member = createActor(db, {
+    type: 'agent', display_name: `成员Agent-${Date.now()}`,
+    on_behalf_of: admin.actor_id, project_id: project.project_id,
+  });
+  const task = createTask(db, {
+    project_id: project.project_id,
+    purpose: `移除用例任务-${Date.now()}`,
+    done_when: ['移除成员后任务仍存在'],
+  });
+  addMember(db, project.project_id, { actor_id: member.actor_id, roles: ['contributor'] });
+
+  const res = await del(`/projects/${project.project_id}/members/${member.actor_id}`, token);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    removed: true, project_id: project.project_id, actor_id: member.actor_id,
+  });
+
+  assert.equal(getMember(db, project.project_id, member.actor_id), null, '成员关系应删除');
+  assert.ok(getActor(db, member.actor_id), '不应删除 actor 本身');
+  assert.ok(
+    db.prepare('SELECT 1 FROM tasks WHERE task_id = ?').get(task.task_id),
+    '不应删除任务',
+  );
+
+  const events = listEvents(db, { project_id: project.project_id, event_type: 'project_member.removed' });
+  assert.ok(
+    events.some((event) => event.object_id === member.actor_id),
+    '应写入 project_member.removed 事件',
+  );
+});
+
+test('项目成员移除：项目不存在 404，成员不存在 404 MEMBER_NOT_FOUND', async () => {
+  const admin = createActor(db, { type: 'human', display_name: `团队管理员2-${Date.now()}`, is_admin: true });
+  const token = issueCredential(db, admin.actor_id, {}).token;
+
+  const missingProject = await del('/projects/prj_missing/members/act_x', token);
+  assert.equal(missingProject.status, 404);
+  assert.equal((await missingProject.json()).code, 'PROJECT_NOT_FOUND');
+
+  const actor = createActor(db, { type: 'human', display_name: `非成员-${Date.now()}` });
+  const missingMember = await del(`/projects/${project.project_id}/members/${actor.actor_id}`, token);
+  assert.equal(missingMember.status, 404);
+  assert.equal((await missingMember.json()).code, 'MEMBER_NOT_FOUND');
+});
+
+test('项目成员移除：非管理员 403', async () => {
+  const plain = createActor(db, { type: 'human', display_name: `非管理员-${Date.now()}`, is_admin: false });
+  const plainToken = issueCredential(db, plain.actor_id, {}).token;
+  const member = createActor(db, { type: 'human', display_name: `待移除-${Date.now()}` });
+  addMember(db, project.project_id, { actor_id: member.actor_id, roles: ['observer'] });
+
+  const res = await del(`/projects/${project.project_id}/members/${member.actor_id}`, plainToken);
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, 'PROJECT_ROLE_REQUIRED');
+  assert.ok(getMember(db, project.project_id, member.actor_id), '非管理员不应删除成员');
+});
+
+test('项目成员移除：项目 owner 可管理成员', async () => {
+  const owner = createActor(db, { type: 'human', display_name: `项目负责人-${Date.now()}` });
+  const ownerToken = issueCredential(db, owner.actor_id, {}).token;
+  addMember(db, project.project_id, { actor_id: owner.actor_id, roles: ['owner'] });
+  const member = createActor(db, { type: 'human', display_name: `待移除2-${Date.now()}` });
+  addMember(db, project.project_id, { actor_id: member.actor_id, roles: ['observer'] });
+
+  const res = await del(`/projects/${project.project_id}/members/${member.actor_id}`, ownerToken);
+  assert.equal(res.status, 200);
+  assert.equal(getMember(db, project.project_id, member.actor_id), null);
+});
+
+test('项目成员移除：最后一位负责人不能被移除', async () => {
+  const soloProject = createProject(db, { name: `唯一负责人项目-${Date.now()}` });
+  const owner = createActor(db, { type: 'human', display_name: `唯一负责人-${Date.now()}` });
+  const ownerToken = issueCredential(db, owner.actor_id, {}).token;
+  addMember(db, soloProject.project_id, { actor_id: owner.actor_id, roles: ['owner'] });
+
+  const res = await del(`/projects/${soloProject.project_id}/members/${owner.actor_id}`, ownerToken);
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).code, 'LAST_OWNER_REQUIRED');
+  assert.ok(getMember(db, soloProject.project_id, owner.actor_id), '最后一位负责人应保留');
+});
+
+test('项目成员列表：返回主体信息、角色标签、模板与权限', async () => {
+  const owner = createActor(db, { type: 'human', display_name: `列表负责人-${Date.now()}` });
+  const ownerToken = issueCredential(db, owner.actor_id, {}).token;
+  addMember(db, project.project_id, { actor_id: owner.actor_id, roles: ['owner'] });
+
+  const res = await fetch(`${base}/sap-cloud/api/projects/${project.project_id}/members`, {
+    headers: authHeaders(ownerToken),
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.project_id, project.project_id);
+  assert.ok(body.total >= 1);
+  assert.ok(Array.isArray(body.role_templates));
+  assert.ok(body.role_templates.length >= 4);
+  assert.ok(body.permissions.effective_actions.includes('project.member.manage'));
+  const self = body.members.find((member) => member.actor_id === owner.actor_id);
+  assert.ok(self);
+  assert.equal(self.display_name, owner.display_name);
+  assert.equal(self.is_self, true);
+  assert.ok(self.role_labels.includes('负责人'));
+  assert.ok(self.permissions.effective_actions.includes('project.member.manage'));
 });

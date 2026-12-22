@@ -1,0 +1,26 @@
+# 构建上下文瘦身：只保留运行镜像真正需要的文件。
+# 依赖与产物
+node_modules
+**/node_modules
+web/dist
+*.log
+
+# 版本控制与本地协作态
+.git
+.gitignore
+.github
+.entirecontext
+.tmp
+.tmp/**
+
+# 运行期数据与本地配置（含 SQLite 库、备份、可能的 LLM API Key）
+center/data
+center/config.json
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# 文档与脚本不进入镜像
+docs
+scripts

@@ -16,6 +16,8 @@ export const HUMAN_ONLY = new Set([
   'trunk_change.confirm',
   'trunk_change.activate',
   'impact_item.resolve',
+  'project.update',
+  'project.member.manage',
 ]);
 
 /** 从请求头取 Bearer token。 */
@@ -43,10 +45,14 @@ export const PROJECT_ROLE_ACTIONS = {
     'trunk_item.confirm', 'trunk_item.retire',
     'trunk_change.confirm', 'trunk_change.activate',
     'artifact.publish', 'impact_item.resolve',
+    'project.update',
+    'project.member.manage',
   ],
   direction: [
     'decision.confirm', 'trunk_item.confirm', 'trunk_item.retire',
     'trunk_change.confirm', 'trunk_change.activate',
+    'project.update',
+    'project.member.manage',
   ],
   reviewer: ['review.record'],
   publisher: ['artifact.publish'],

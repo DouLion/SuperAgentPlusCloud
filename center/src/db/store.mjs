@@ -15,6 +15,7 @@ export const DEFAULT_DB_PATH = path.join(PACKAGE_ROOT, 'data', 'center.db');
 
 // reset() 按依赖倒序删表；表名硬编码以避免解析 SQL 文本。
 const TABLES = [
+  'feedback_items',
   'judgment_points',
   'question_comments',
   'questions',
@@ -42,6 +43,7 @@ const TABLES = [
   'impact_items',
   'trunk_changes',
   'reviews',
+  'submission_comments',
   'submissions',
   'claims',
   'tasks',
@@ -296,6 +298,8 @@ export function migrate(db = openStore()) {
   ensureColumn(db, 'questions', 'raised_in', 'TEXT');
   ensureColumn(db, 'questions', 'participants', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'trunk_changes', 'policy_ref', 'TEXT');
+  ensureColumn(db, 'projects', 'review_sla_hours', 'INTEGER');
+  ensureColumn(db, 'projects', 'assignment_sla_hours', 'INTEGER');
   ensureColumn(db, 'tasks', 'revision', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn(db, 'tasks', 'role_hint', 'TEXT');
   for (const [table, column] of ACTOR_TYPE_COLUMNS) {
@@ -314,6 +318,13 @@ export function migrate(db = openStore()) {
   ensureColumn(db, 'submissions', 'check_results', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'tasks', 'allowed_paths', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'tasks', 'concern', "TEXT NOT NULL DEFAULT 'other'");
+  ensureColumn(db, 'tasks', 'assignee_id', 'TEXT');
+  ensureColumn(db, 'tasks', 'assigned_by', 'TEXT');
+  ensureColumn(db, 'tasks', 'assigned_at', 'TEXT');
+  ensureColumn(db, 'tasks', 'assignment_source', 'TEXT');
+  ensureColumn(db, 'tasks', 'is_simple', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'tasks', 'simple_change', 'TEXT');
+  ensureColumn(db, 'tasks', 'updated_at', 'TEXT');
   ensureColumn(db, 'submissions', 'changed_files', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'submissions', 'changed_files_source', "TEXT NOT NULL DEFAULT 'none'");
   ensureColumn(db, 'external_facts', 'repository_id', 'TEXT');

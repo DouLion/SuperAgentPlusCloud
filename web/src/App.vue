@@ -4,19 +4,26 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage } from './api.js';
 import { appState, refreshAiHealth } from './appState.js';
-import { projectNavGroups, globalNavGroups, go } from './nav.js';
+import { useActor } from './actor.js';
+import { projectNavGroups, globalNavGroups, go, shortId8 } from './nav.js';
+import ActorPicker from './components/ActorPicker.vue';
+import FeedbackDialog from './components/FeedbackDialog.vue';
 
 const route = useRoute();
 const router = useRouter();
 
 const projects = ref([]);
-const selectedProjectId = ref(localStorage.getItem('sap.projectId') || '');
+function normalizeProjectId(value) {
+  const text = String(value || '').trim();
+  return text === 'all' ? '' : text;
+}
+const selectedProjectId = ref(normalizeProjectId(localStorage.getItem('sap.projectId')));
 const ai = appState.ai;
 const aiLoading = ref(false);
 const collapsed = ref(false);
 
-// 通知（E 枝）：当前主体从 localStorage 读取，面板不强制登录。
-const actorId = ref(localStorage.getItem('sap.actorId') || '');
+// 当前主体统一由 actor.js 读写；顶部选择器与通知共用同一份状态。
+const { actorId, loadActors, autoSelectIfSingle } = useActor();
 const notifications = ref([]);
 const unreadCount = ref(0);
 const notifyLoading = ref(false);
@@ -41,9 +48,16 @@ const runGroups = computed(() => globalNavGroups());
 const activeMenu = computed(() => {
   const { path } = route;
   if (path === '/projects') return 'projects';
+  if (path === '/today') return 'today';
+  if (path === '/inbox') return 'inbox';
+  if (path === '/search') return 'search';
+  if (path === '/reviews') return 'global-reviews';
   if (path === '/agents') return 'agents';
+  if (path === '/feedback') return 'feedback';
   if (path === '/settings') return 'settings';
   if (path === '/setup') return 'setup';
+  if (path.includes('/review/')) return `tasks:${route.params.id}`;
+  if (path.includes('/memory')) return `memory:${route.params.id}`;
   if (path.startsWith('/project/')) {
     // /project/:id/<section>；overview 对应命名路由 dashboard。
     const section = path.split('/')[3] || 'overview';
@@ -54,7 +68,9 @@ const activeMenu = computed(() => {
 });
 
 function onMenuSelect(index) {
-  if (index === 'projects' || index === 'settings' || index === 'agents') {
+  if (index === 'projects' || index === 'settings' || index === 'agents'
+    || index === 'today' || index === 'inbox' || index === 'search' || index === 'global-reviews'
+    || index === 'feedback') {
     router.push({ name: index });
     return;
   }
@@ -94,7 +110,11 @@ onMounted(() => {
   loadProjects();
   reloadAiHealth();
   loadSetupStatus();
-  loadNotifications();
+  // 主体列表就绪后再拉通知；没有主体时 loadNotifications 自行跳过。
+  loadActors().then(() => {
+    autoSelectIfSingle();
+    loadNotifications();
+  });
   notifyTimer = setInterval(loadNotifications, 60000);
 });
 
@@ -111,14 +131,19 @@ watch(
   () => route.params.id,
   (id) => {
     if (!id) return;
-    selectedProjectId.value = String(id);
-    localStorage.setItem('sap.projectId', String(id));
+    selectedProjectId.value = normalizeProjectId(id);
+    localStorage.setItem('sap.projectId', selectedProjectId.value);
   },
   { immediate: true },
 );
 
+// 切换主体后立刻按新主体重载通知，避免顶部显示旧主体的未读数。
+watch(actorId, () => {
+  loadNotifications();
+});
+
 function onProjectChange(id) {
-  selectedProjectId.value = id || '';
+  selectedProjectId.value = normalizeProjectId(id);
   if (id) localStorage.setItem('sap.projectId', id);
   else localStorage.removeItem('sap.projectId');
 }
@@ -127,7 +152,7 @@ function enterProject(id) {
   go(router, 'dashboard', { id });
 }
 
-/** 加载未读通知；没有配置主体时静默跳过，不打断面板。 */
+/** 加载未读通知；没有选择主体时静默跳过，不打断面板。 */
 async function loadNotifications() {
   if (!actorId.value) {
     notifications.value = [];
@@ -176,6 +201,88 @@ async function markAllNotificationsRead() {
   } catch (err) {
     ElMessage.error(errorMessage(err, '标记已读失败'));
   }
+}
+
+// ── P5 §4.1 全局反馈入口 ──────────────────────────────────────────────────
+// 浮标常驻右下角，任何页面可点；对话框自动带入项目 / 主体 / 页面 URL / 浏览器 / 版本。
+// 提交动作由 FeedbackDialog.vue 负责（api.createFeedback），这里只做上下文注入与成功提示。
+const feedbackOpen = ref(false);
+
+/** 敏感 query 参数不进 page_url（P5-spec AC-F-U2-3）。 */
+const SENSITIVE_QUERY_KEYS = [
+  'token',
+  'access_token',
+  'api_key',
+  'apikey',
+  'password',
+  'passwd',
+  'secret',
+  'authorization',
+];
+
+/** 页面 URL：route.fullPath 去掉 hash，去掉敏感 query，截断 500 字符。 */
+function buildPageUrl() {
+  const full = String(route.fullPath || (typeof window === 'undefined' ? '' : window.location.href) || '');
+  const withoutHash = full.split('#')[0];
+  const separator = withoutHash.indexOf('?');
+  const path = separator >= 0 ? withoutHash.slice(0, separator) : withoutHash;
+  const query = separator >= 0 ? withoutHash.slice(separator + 1) : '';
+  const kept = query
+    ? query
+      .split('&')
+      .filter((pair) => {
+        const key = String(pair).split('=')[0].toLowerCase();
+        return key && !SENSITIVE_QUERY_KEYS.includes(key);
+      })
+      .join('&')
+    : '';
+  return (kept ? `${path}?${kept}` : path).slice(0, 500);
+}
+
+/** 精简 UA 为 `Chrome 131 / Windows 11`；只保留浏览器与系统，不带设备细节。 */
+function buildBrowserLabel() {
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent || '';
+  if (!ua) return 'unknown';
+  const pick = (regex, label) => {
+    const hit = ua.match(regex);
+    return hit ? `${label} ${String(hit[1]).split('.')[0]}` : '';
+  };
+  const browser =
+    pick(/Edg\/([\d.]+)/, 'Edge')
+    || pick(/OPR\/([\d.]+)/, 'Opera')
+    || pick(/Chrome\/([\d.]+)/, 'Chrome')
+    || pick(/Firefox\/([\d.]+)/, 'Firefox')
+    || pick(/Version\/([\d.]+).*Safari/, 'Safari')
+    || '其他浏览器';
+  const os =
+    (/Windows NT 10\.0/.test(ua) ? 'Windows 10/11' : '')
+    || (/Windows NT 6\.3/.test(ua) ? 'Windows 8.1' : '')
+    || (/Windows NT 6\.1/.test(ua) ? 'Windows 7' : '')
+    || (ua.includes('Android') ? 'Android' : '')
+    || (ua.includes('iPhone') || ua.includes('iPad') ? 'iOS' : '')
+    || (ua.includes('Mac OS X') ? 'macOS' : '')
+    || (ua.includes('Linux') ? 'Linux' : '');
+  return os ? `${browser} / ${os}` : browser;
+}
+
+const appVersion = computed(
+  () => import.meta.env.VITE_APP_VERSION
+    || (typeof window !== 'undefined' && window.__SAP_VERSION__)
+    || 'unknown',
+);
+const feedbackProjectId = computed(() => selectedProjectId.value || '');
+const feedbackActorId = computed(() => actorId.value || '');
+const feedbackPageUrl = computed(() => buildPageUrl());
+const feedbackBrowser = computed(() => buildBrowserLabel());
+
+function openFeedback() {
+  feedbackOpen.value = true;
+}
+
+/** 提交成功：对话框自行关闭，这里只提示短 ID。 */
+function onFeedbackSuccess(payload) {
+  const id = payload && payload.feedback_id ? shortId8(payload.feedback_id) : '';
+  ElMessage.success(id ? `反馈已提交 ${id}` : '反馈已提交');
 }
 </script>
 
@@ -273,6 +380,8 @@ async function markAllNotificationsRead() {
 
           <el-button size="small" @click="enterProject(selectedProjectId)">进入项目</el-button>
 
+          <ActorPicker />
+
           <el-popover placement="bottom-end" :width="360" trigger="click">
             <template #reference>
               <span class="notify-bell">
@@ -297,7 +406,7 @@ async function markAllNotificationsRead() {
               </div>
               <el-empty
                 v-if="notifications.length === 0"
-                :description="actorId ? '无未读通知' : '未填写主体'"
+                :description="actorId ? '无未读通知' : '未选择主体（顶部可选择）'"
                 :image-size="60"
               />
               <div v-else class="notify-list">
@@ -332,6 +441,22 @@ async function markAllNotificationsRead() {
         <router-view />
       </el-main>
     </el-container>
+
+    <!-- P5 §4.1：全局反馈浮标（任何页面可点，z-index 高于内容、低于对话框） -->
+    <button type="button" class="feedback-fab" title="提交反馈" @click="openFeedback">
+      <el-icon><ChatDotRound /></el-icon>
+      <span class="feedback-fab__text">反馈</span>
+    </button>
+
+    <FeedbackDialog
+      v-model="feedbackOpen"
+      :project-id="feedbackProjectId"
+      :actor-id="feedbackActorId"
+      :page-url="feedbackPageUrl"
+      :browser="feedbackBrowser"
+      :app-version="appVersion"
+      @success="onFeedbackSuccess"
+    />
   </el-container>
 </template>
 
@@ -464,5 +589,45 @@ async function markAllNotificationsRead() {
   font-size: 12px;
   color: var(--sap-muted);
   margin-top: 2px;
+}
+
+/* P5 §4.1：右下角反馈浮标；z-index 2000 高于内容、低于全局对话框。 */
+.feedback-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2000;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 18px;
+  border: none;
+  border-radius: 999px;
+  background: var(--sap-primary, #409eff);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+.feedback-fab:hover {
+  filter: brightness(1.06);
+}
+
+/* 窄屏：收成 48px 圆形，避免遮挡移动端操作。 */
+@media (max-width: 768px) {
+  .feedback-fab {
+    right: 16px;
+    bottom: 16px;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .feedback-fab__text {
+    display: none;
+  }
 }
 </style>

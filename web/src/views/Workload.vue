@@ -1,0 +1,248 @@
+<script setup>
+import { computed, onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { ElMessage } from 'element-plus';
+import { api, errorMessage } from '../api.js';
+import { formatTime } from '../status.js';
+import EmptyState from '../components/EmptyState.vue';
+import IdText from '../components/IdText.vue';
+import { shortId } from '../ids.js';
+
+const route = useRoute();
+const router = useRouter();
+const projectId = route.params.id || route.params.projectId;
+
+const loading = ref(false);
+const data = ref(null);
+const error = ref('');
+
+const summary = computed(() => data.value?.summary ?? {});
+const actors = computed(() => data.value?.actors ?? []);
+
+const LOAD_TEXT = {
+  overloaded: '超载',
+  balanced: '饱和',
+  free: '空闲',
+};
+
+const LOAD_TYPE = {
+  overloaded: 'danger',
+  balanced: 'warning',
+  free: 'success',
+};
+
+async function load() {
+  if (!projectId) return;
+  loading.value = true;
+  error.value = '';
+  try {
+    data.value = await api.getWorkload({ project_id: projectId });
+  } catch (err) {
+    error.value = errorMessage(err, '加载工作负载失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+function openTasks(actorId) {
+  router.push({
+    name: 'tasks',
+    params: { id: projectId },
+    query: actorId ? { assignee_id: actorId } : {},
+  });
+}
+
+function loadWidth(actor) {
+  const ratio = Number(actor.load_ratio ?? 0);
+  return `${Math.min(100, Math.round(ratio * 100))}%`;
+}
+
+onMounted(load);
+</script>
+
+<template>
+  <div class="page" v-loading="loading">
+    <div class="page-header">
+      <div>
+        <h2 class="page-title">工作负载</h2>
+        <div class="page-subtitle">
+          谁在处理、谁空闲、哪些指派超时
+          <span v-if="data" class="muted">　指派 SLA：{{ data.assignment_sla_hours }} 小时</span>
+        </div>
+      </div>
+      <el-button size="small" @click="load">
+        <el-icon><Refresh /></el-icon>
+        刷新
+      </el-button>
+    </div>
+
+    <el-alert
+      v-if="error"
+      type="error"
+      show-icon
+      :closable="false"
+      :title="error"
+      class="error-alert"
+    >
+      <template #default>
+        <el-button size="small" @click="load">重试</el-button>
+      </template>
+    </el-alert>
+
+    <EmptyState v-if="!loading && !data" description="暂无工作负载数据" :height="'200px'" />
+
+    <template v-else-if="data">
+      <div class="metric-grid">
+        <div class="metric-card">
+          <div class="metric-card__label">成员</div>
+          <div class="metric-card__value">{{ summary.actors ?? 0 }}</div>
+        </div>
+        <div class="metric-card metric-card--danger">
+          <div class="metric-card__label">超载</div>
+          <div class="metric-card__value">{{ summary.overloaded ?? 0 }}</div>
+        </div>
+        <div class="metric-card metric-card--warning">
+          <div class="metric-card__label">指派超时</div>
+          <div class="metric-card__value">{{ summary.overdue ?? 0 }}</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-card__label">未指派</div>
+          <div class="metric-card__value">{{ summary.unassigned ?? 0 }}</div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel__head">
+          <span class="panel__title">成员负载</span>
+          <span class="muted">负载 = 已指派 + 处理中 + 待评审；容量按 {{ actors[0]?.capacity ?? 5 }} 计</span>
+        </div>
+
+        <EmptyState v-if="actors.length === 0" description="该项目还没有 active 成员" :height="'120px'" />
+        <el-table v-else :data="actors" size="small" border>
+          <el-table-column label="成员" min-width="180">
+            <template #default="{ row }">
+              <div>{{ row.display_name }}</div>
+              <IdText :id="row.actor_id" muted />
+            </template>
+          </el-table-column>
+          <el-table-column label="类型" width="90">
+            <template #default="{ row }">{{ row.type === 'agent' ? 'Agent' : '人类' }}</template>
+          </el-table-column>
+          <el-table-column label="已指派" width="90" prop="assigned_open" />
+          <el-table-column label="处理中" width="90" prop="claimed" />
+          <el-table-column label="待评审" width="90" prop="submitted" />
+          <el-table-column label="指派超时" width="100">
+            <template #default="{ row }">
+              <el-tag v-if="row.overdue_assigned > 0" size="small" type="danger" effect="plain">
+                {{ row.overdue_assigned }}
+              </el-tag>
+              <span v-else class="muted">0</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="负载" min-width="180">
+            <template #default="{ row }">
+              <div class="load-bar">
+                <div class="load-bar__fill" :class="`load-bar__fill--${row.load_status}`" :style="{ width: loadWidth(row) }" />
+              </div>
+              <div class="muted">{{ row.total_load }} / {{ row.capacity }}（{{ row.load_ratio }}）</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="100">
+            <template #default="{ row }">
+              <el-tag size="small" :type="LOAD_TYPE[row.load_status] || 'info'" effect="plain">
+                {{ LOAD_TEXT[row.load_status] || row.load_status }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="最近活跃" width="150">
+            <template #default="{ row }">{{ row.last_active ? formatTime(row.last_active) : '—' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="120">
+            <template #default="{ row }">
+              <el-button size="small" text type="primary" @click="openTasks(row.actor_id)">看任务</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <div class="panel">
+        <div class="panel__head">
+          <span class="panel__title">未指派任务</span>
+          <el-button size="small" text type="primary" @click="openTasks('')">去任务工作台</el-button>
+        </div>
+        <div class="muted">
+          当前有 {{ summary.unassigned ?? 0 }} 个 open/rework 任务没有负责人。
+          可在任务工作台多选后批量指派，系统会按历史贡献给出建议。
+        </div>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.error-alert {
+  margin-bottom: 12px;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.metric-card {
+  background: var(--sap-bg-soft);
+  border: 1px solid var(--sap-border);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.metric-card--danger {
+  border-color: var(--sap-danger, #d9534f);
+}
+
+.metric-card--warning {
+  border-color: var(--sap-warning, #d48806);
+}
+
+.metric-card__label {
+  font-size: 12px;
+  color: var(--sap-muted);
+  margin-bottom: 6px;
+}
+
+.metric-card__value {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.load-bar {
+  height: 8px;
+  background: var(--sap-bg-soft);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+
+.load-bar__fill {
+  height: 100%;
+  background: var(--sap-success, #52c41a);
+  transition: width 0.2s ease;
+}
+
+.load-bar__fill--balanced {
+  background: var(--sap-warning, #d48806);
+}
+
+.load-bar__fill--overloaded {
+  background: var(--sap-danger, #d9534f);
+}
+
+@media (max-width: 768px) {
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

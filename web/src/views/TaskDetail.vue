@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../api.js';
@@ -8,7 +8,8 @@ import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import IdText from '../components/IdText.vue';
 import { shortId } from '../ids.js';
-import { go } from '../nav.js';
+import { go, memoryTarget } from '../nav.js';
+import { useActor } from '../actor.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -20,8 +21,11 @@ const question = ref(null);
 const claims = ref([]);
 const submissions = ref([]);
 const reviewsMap = ref({});
+const attribution = ref(null);
+const attributionLoading = ref(false);
+const actors = ref([]);
 
-const workerId = ref(localStorage.getItem('sap.workerId') || '');
+const { actorId, loadActors, autoSelectIfSingle } = useActor();
 const claimSubmitting = ref(false);
 const releaseSubmitting = ref(false);
 
@@ -49,6 +53,22 @@ const reviewForm = reactive({
   conclusion: '',
   reason: '',
   criteria: [{ criterion: '', result: '', evidence: '' }],
+});
+
+const assignVisible = ref(false);
+const assignSubmitting = ref(false);
+const assignForm = reactive({ assignee_id: '', assigned_by: '' });
+
+const simpleVisible = ref(false);
+const simpleSubmitting = ref(false);
+const simpleForm = reactive({
+  purpose: '',
+  scope: '',
+  non_scope: '',
+  done_when: '',
+  simple_change: '',
+  is_simple: true,
+  assignee_id: '',
 });
 
 const activeClaim = computed(() => claims.value.find((claim) => claim.status === 'active') || null);
@@ -105,7 +125,7 @@ const canSubmit = computed(() => task.value?.status === 'claimed' && Boolean(act
 const canReview = computed(() => submissions.value.length > 0);
 
 const claimHint = computed(() => {
-  if (!workerId.value.trim()) return '请先填写工作者 ID';
+  if (!actorId.value) return '请先选择主体';
   if (!canClaim.value) return `当前状态 ${task.value?.status} 不可认领`;
   return '';
 });
@@ -152,7 +172,7 @@ async function resolveQuestion() {
     if (!value || !String(value).trim()) return;
     await api.answerQuestion(task.value.related_question_id, {
       answer: String(value).trim(),
-      answered_by: workerId.value || '面板',
+      answered_by: actorId.value || '面板',
     });
     ElMessage.success('待决问题已解决');
     await load();
@@ -171,6 +191,19 @@ async function load() {  loading.value = true;  try {
     task.value = taskRow;
     claims.value = claimRows;
     submissions.value = submissionRows;
+    attributionLoading.value = true;
+    try {
+      attribution.value = await api.getTaskAttribution(taskId);
+    } catch {
+      attribution.value = null;
+    } finally {
+      attributionLoading.value = false;
+    }
+    try {
+      actors.value = (await api.listActors({ status: 'active' })) || [];
+    } catch {
+      actors.value = [];
+    }
     // 关联的待决问题：探索任务的合法锚点。
     if (taskRow.related_question_id) {
       try {
@@ -190,7 +223,6 @@ async function load() {  loading.value = true;  try {
       map[submission.submission_id] = reviews[index];
     });
     reviewsMap.value = map;
-    if (activeClaim.value && !workerId.value) workerId.value = activeClaim.value.worker_id;
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载任务详情失败'));
   } finally {
@@ -212,19 +244,14 @@ async function verifyCommits(submission) {
   }
 }
 
-function saveWorker() {
-  if (workerId.value.trim()) localStorage.setItem('sap.workerId', workerId.value.trim());
-  else localStorage.removeItem('sap.workerId');
-}
-
 async function claim() {
-  if (!workerId.value.trim()) {
-    ElMessage.warning('请填写工作者 ID');
+  if (!actorId.value) {
+    ElMessage.warning('请先选择主体');
     return;
   }
   claimSubmitting.value = true;
   try {
-    const result = await api.claimTask(taskId, { worker_id: workerId.value.trim() });
+    const result = await api.claimTask(taskId, { actor_id: actorId.value });
     ElMessage.success(`已认领：${result.claim.claim_id}`);
     await load();
   } catch (err) {
@@ -235,13 +262,13 @@ async function claim() {
 }
 
 async function release() {
-  if (!workerId.value.trim()) {
-    ElMessage.warning('请填写工作者 ID');
+  if (!actorId.value) {
+    ElMessage.warning('请先选择主体');
     return;
   }
   releaseSubmitting.value = true;
   try {
-    const result = await api.releaseTask(taskId, { worker_id: workerId.value.trim() });
+    const result = await api.releaseTask(taskId, { actor_id: actorId.value });
     ElMessage.success(`已释放，任务回到可认领：${result.claim.claim_id}`);
     await load();
   } catch (err) {
@@ -251,13 +278,98 @@ async function release() {
   }
 }
 
+function assigneeName(id) {
+  if (!id) return '';
+  return actors.value.find((actor) => actor.actor_id === id)?.display_name || id;
+}
+
+function openAssign() {
+  if (!actorId.value.trim()) {
+    ElMessage.warning('请先选择当前主体');
+    return;
+  }
+  assignForm.assignee_id = task.value?.assignee_id || attribution.value?.suggested?.actor_id || '';
+  assignForm.assigned_by = actorId.value.trim();
+  assignVisible.value = true;
+}
+
+function applySuggestedAssignee() {
+  if (attribution.value?.suggested?.actor_id) {
+    assignForm.assignee_id = attribution.value.suggested.actor_id;
+  }
+}
+
+async function submitAssign() {
+  if (!assignForm.assignee_id) {
+    ElMessage.warning('请选择负责人');
+    return;
+  }
+  assignSubmitting.value = true;
+  try {
+    await api.assignTask(taskId, {
+      assignee_id: assignForm.assignee_id,
+      assigned_by: actorId.value.trim() || assignForm.assigned_by,
+      source: 'manual',
+    });
+    ElMessage.success('已指派负责人');
+    assignVisible.value = false;
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '指派失败'));
+  } finally {
+    assignSubmitting.value = false;
+  }
+}
+
+function openSimpleEdit() {
+  if (!actorId.value.trim()) {
+    ElMessage.warning('请先选择当前主体');
+    return;
+  }
+  simpleForm.purpose = task.value?.purpose || '';
+  simpleForm.scope = task.value?.scope || '';
+  simpleForm.non_scope = task.value?.non_scope || '';
+  simpleForm.done_when = (task.value?.done_when || []).map((item) => item.text).join('\n');
+  simpleForm.simple_change = task.value?.simple_change || '';
+  simpleForm.is_simple = Boolean(task.value?.is_simple);
+  simpleForm.assignee_id = task.value?.assignee_id || '';
+  simpleVisible.value = true;
+}
+
+async function submitSimpleEdit() {
+  if (!simpleForm.purpose.trim()) {
+    ElMessage.warning('请填写任务目标');
+    return;
+  }
+  simpleSubmitting.value = true;
+  try {
+    await api.updateTaskSimple(taskId, {
+      actor_id: actorId.value.trim(),
+      purpose: simpleForm.purpose.trim(),
+      scope: simpleForm.scope.trim() || null,
+      non_scope: simpleForm.non_scope.trim() || null,
+      done_when: simpleForm.done_when.split('\n').map((line) => line.trim()).filter(Boolean),
+      simple_change: simpleForm.simple_change.trim() || null,
+      is_simple: simpleForm.is_simple,
+      assignee_id: simpleForm.assignee_id || null,
+    });
+    ElMessage.success('已保存简单修改');
+    simpleVisible.value = false;
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '保存失败'));
+  } finally {
+    simpleSubmitting.value = false;
+  }
+}
+
 function openSubmit() {
   Object.assign(submitForm, {
     commit_refs: '',
     summary: '',
     self_test: '',
     known_gaps: '',
-    submitted_by: activeClaim.value?.worker_id || workerId.value,
+    submitted_by: activeClaim.value?.worker_id || actorId.value,
     fencing_token: activeClaim.value?.fencing_token ?? '',
   });
   submitVisible.value = true;
@@ -319,6 +431,9 @@ const latestSubmission = computed(() => {
 
 const latestBoundary = computed(() => latestSubmission.value?.boundary || null);
 
+/** 有提交才能进评审工作台；按钮跳最新一次提交的评审页。 */
+const canOpenReview = computed(() => Boolean(latestSubmission.value?.submission_id));
+
 /** 每条完成条件的最近一次评审结果，供列表徽标使用。 */
 const lastResultByCriterion = computed(() => {
   const map = new Map();
@@ -337,11 +452,24 @@ function resultText(raw) {
   return ['pass', 'ok', 'passed', '通过'].includes(String(raw).toLowerCase()) ? '通过' : '未通过';
 }
 
+/** 进入评审工作台：默认跳最新一次提交，也可指定某条提交。 */
+function openReviewWorkspace(submission) {
+  const target = submission || latestSubmission.value;
+  if (!target?.submission_id) {
+    ElMessage.warning('还没有可评审的提交');
+    return;
+  }
+  go(router, 'review', {
+    id: task.value?.project_id || route.params.id,
+    submissionId: target.submission_id,
+  });
+}
+
 function openReview() {
   const last = submissions.value[submissions.value.length - 1];
   Object.assign(reviewForm, {
     submission_id: last?.submission_id || '',
-    reviewer_id: workerId.value || '',
+      reviewer_id: actorId.value || '',
     conclusion: '',
     reason: '',
     criteria: doneWhenItems().map((item) => ({
@@ -399,17 +527,139 @@ async function submitReview() {
   }
 }
 
-onMounted(() => {
+// ── 记忆深链（docs/p2/P2-spec.md §3 US-MD-G3/G4/G5、§6.7 F41–F48）────────────
+// ?focus=purpose|claims|submissions|review|done_when：滚动到对应区块并高亮。
+// 只滚动 + 高亮：不改 URL、不写 history；非法值忽略并 console.warn（F42）。
+// 高亮统一 3000ms，之后由 transition 淡出 300ms，类名统一 is-deep-link-target。
+const HIGHLIGHT_MS = 3000;
+const MEMORY_RETURN_KEY = 'sap.memoryReturn';
+const FOCUS_LABELS = {
+  purpose: '任务说明区块',
+  claims: '认领历史区块',
+  submissions: '提交与评审区块',
+  review: '提交与评审区块',
+  done_when: '完成条件区块',
+};
+const flashFocus = ref('');
+const focusNotice = ref('');
+const focusActive = ref(false);
+const pageRoot = ref(null);
+let focusTimer = null;
+
+/** 区块锚点用 data-focus 标记（可空格分隔多个 key），避免为每个区块单独维护 ref。 */
+function focusEl(key) {
+  return pageRoot.value?.querySelector(`[data-focus~="${key}"]`) ?? null;
+}
+
+function clearFocus() {
+  if (focusTimer) {
+    clearTimeout(focusTimer);
+    focusTimer = null;
+  }
+  flashFocus.value = '';
+}
+
+function applyFocus() {
+  clearFocus();
+  focusActive.value = false;
+  focusNotice.value = '';
+  const raw = String(route.query.focus ?? '').trim();
+  if (!raw) return;
+  const focus = raw.toLowerCase(); // F43：大小写归一
+  if (!FOCUS_LABELS[focus]) {
+    // F42：非法值忽略 + 控制台 warn，不报错、不改页面
+    console.warn(`[memory-deep-link] 忽略非法 focus=${raw}，可用值：${Object.keys(FOCUS_LABELS).join('|')}`);
+    return;
+  }
+  focusActive.value = true;
+  flashFocus.value = focus;
+  focusNotice.value = `已定位到${FOCUS_LABELS[focus]}`;
+  nextTick(() => {
+    const el = focusEl(focus);
+    if (!el) {
+      focusNotice.value = `未找到${FOCUS_LABELS[focus]}，无法定位`;
+      return;
+    }
+    el.scrollIntoView({ block: 'center' }); // 已在视口内也执行高亮（AC-MD-G4-5）
+  });
+  // focus=review 且任务还没有提交：提示“还没有提交”（AC-MD-G3-3）
+  if (focus === 'review' && !submissions.value.length) {
+    focusNotice.value = '已定位到提交与评审区块：还没有提交';
+  }
+  // 3000ms 后移除类名，由 transition 完成 300ms 淡出；不改 URL（AC-MD-G4-2）。
+  focusTimer = setTimeout(() => {
+    flashFocus.value = '';
+    focusTimer = null;
+  }, HIGHLIGHT_MS);
+}
+
+/** [清除定位]：只清高亮与提示，不动 URL（AC-MD-G4-2）。 */
+function clearFocusState() {
+  clearFocus();
+  focusActive.value = false;
+  focusNotice.value = '';
+}
+
+/** [再次定位]：query 完全相同、路由 watch 不触发时的可见兜底（F45）。 */
+function relocalize() {
+  applyFocus();
+}
+
+// ── 返回记忆健康（AC-MD-G5-2 / G5-4）───────────────────────────────────────
+function readMemoryReturn() {
+  try {
+    return sessionStorage.getItem(MEMORY_RETURN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+/** 来源是记忆页时才显示：sessionStorage 标记 / ?from=memory / 浏览器历史。 */
+const showMemoryReturn = computed(() => (
+  String(route.query.from ?? '') === 'memory'
+  || Boolean(readMemoryReturn())
+  || String(window.history.state?.back ?? '').includes('/memory')
+));
+
+function backToMemory() {
+  const from = readMemoryReturn();
+  try {
+    sessionStorage.removeItem(MEMORY_RETURN_KEY); // 返回后清除（AC-MD-G5-4）
+  } catch {
+    /* 隐私模式下 sessionStorage 不可用，忽略 */
+  }
+  const target = memoryTarget(from || route.params.id);
+  go(router, target.name, target.params);
+}
+
+onMounted(async () => {
   if (!taskId) {
     go(router, 'projects');
     return;
   }
-  load();
+  await load();
+  applyFocus();
   loadContext();
+  loadActors().then(autoSelectIfSingle);
   ticker = setInterval(() => { nowMs.value = Date.now(); }, 1000);
 });
 
+// 浏览器前进/后退切换 query 时重新定位；query 被清空时移除高亮（AC-MD-G4-4）。
+watch(
+  () => String(route.query.focus ?? ''),
+  () => {
+    if (loading.value) return; // 首次加载未完成，onMounted 里会应用
+    applyFocus();
+  },
+);
+
+// KeepAlive 复用路由时 query 可能完全相同，watch 不触发：nextTick 后重放定位（F45）。
+onActivated(() => {
+  nextTick(applyFocus);
+});
+
 onBeforeUnmount(() => {
+  clearFocus();
   if (ticker) {
     clearInterval(ticker);
     ticker = null;
@@ -418,7 +668,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="page" v-loading="loading">
+  <div ref="pageRoot" class="page" v-loading="loading">
+    <div v-if="showMemoryReturn" class="deep-link-return">
+      <el-button size="small" text type="primary" @click="backToMemory">← 返回记忆健康</el-button>
+    </div>
+
     <div class="page-header">
       <div>
         <h2 class="page-title">任务详情</h2>
@@ -428,6 +682,14 @@ onBeforeUnmount(() => {
         <el-icon><Refresh /></el-icon>
         刷新
       </el-button>
+    </div>
+
+    <div v-if="focusActive" class="deep-link-bar" role="status">
+      <span class="deep-link-bar__text">{{ focusNotice }}</span>
+      <span class="deep-link-bar__ops">
+        <el-button v-if="flashFocus" size="small" @click="relocalize">再次定位</el-button>
+        <el-button size="small" text @click="clearFocusState">清除定位</el-button>
+      </span>
     </div>
 
     <EmptyState v-if="!loading && !task" description="任务不存在或加载失败" :height="'200px'">
@@ -446,7 +708,11 @@ onBeforeUnmount(() => {
 
       <el-row :gutter="16" style="margin-top: 8px">
         <el-col :xs="24" :lg="14">
-          <div class="panel">
+          <div
+            class="panel"
+            :class="{ 'is-deep-link-target': flashFocus === 'purpose' }"
+            data-focus="purpose"
+          >
             <div class="panel__head">
               <span class="panel__title">任务说明</span>
               <StatusTag group="task" :value="task.status" size="small" />
@@ -465,6 +731,25 @@ onBeforeUnmount(() => {
                 </el-tag>
               </span>
               <span v-else>探索任务（无主干关联）</span>
+              <span class="desc-label">负责人</span>
+              <span>
+                <span v-if="task.assignee_id">
+                  {{ task.assignee_name || assigneeName(task.assignee_id) }}
+                  <span class="mono muted">（{{ shortId(task.assignee_id) }}）</span>
+                </span>
+                <span v-else class="muted">未指派</span>
+                <el-tag v-if="task.is_simple" size="small" type="info" effect="plain" style="margin-left: 6px">简单任务</el-tag>
+                <el-button size="small" text type="primary" @click="openAssign">指派</el-button>
+                <el-button
+                  v-if="task.is_simple || task.created_by === actorId"
+                  size="small"
+                  text
+                  type="primary"
+                  @click="openSimpleEdit"
+                >
+                  快速修改
+                </el-button>
+              </span>
               <span class="desc-label">待决问题</span>
               <span v-if="task.related_question_id">
                 <span class="mono">{{ shortId(task.related_question_id) }}</span>
@@ -484,7 +769,11 @@ onBeforeUnmount(() => {
               </span>
               <span v-else>—</span>
             </div>
-            <div class="done-block">
+            <div
+              class="done-block done-when-block"
+              :class="{ 'is-deep-link-target': flashFocus === 'done_when' }"
+              data-focus="done_when"
+            >
               <div class="done-block__title">完成条件（评审逐条对照）</div>
               <ul class="done-list">
                 <li v-for="(done, i) in doneWhenItems()" :key="i">
@@ -553,13 +842,34 @@ onBeforeUnmount(() => {
           </div>
 
           <div
-            v-for="submission in submissions"
+            v-if="submissions.length === 0"
+            class="panel"
+            :class="{ 'is-deep-link-target': flashFocus === 'submissions' || flashFocus === 'review' }"
+            data-focus="submissions review"
+          >
+            <div class="panel__head">
+              <span class="panel__title">提交与评审</span>
+            </div>
+            <div class="muted">还没有提交</div>
+          </div>
+
+          <div
+            v-for="(submission, index) in submissions"
             :key="submission.submission_id"
             class="panel"
+            :class="{
+              'is-deep-link-target': index === 0 && (flashFocus === 'submissions' || flashFocus === 'review'),
+            }"
+            data-focus="submissions review"
           >
             <div class="panel__head">
               <span class="panel__title">提交版本</span>
-              <IdText :id="submission.submission_id" muted />
+              <span class="panel__head-actions">
+                <el-button size="small" text type="primary" @click="openReviewWorkspace(submission)">
+                  评审工作台
+                </el-button>
+                <IdText :id="submission.submission_id" muted />
+              </span>
             </div>
             <div class="desc-grid">
               <span class="desc-label">摘要</span>
@@ -634,6 +944,30 @@ onBeforeUnmount(() => {
         <el-col :xs="24" :lg="10">
           <div class="panel">
             <div class="panel__head">
+              <span class="panel__title">负责人建议</span>
+              <span v-if="attributionLoading" class="muted">读取中…</span>
+              <el-button v-else size="small" text @click="load">刷新</el-button>
+            </div>
+            <div v-if="attribution?.suggested" class="assign-suggest">
+              <div>
+                <strong>{{ attribution.suggested.display_name }}</strong>
+                <el-tag size="small" effect="plain" style="margin-left: 6px">{{ attribution.suggested.type || '—' }}</el-tag>
+              </div>
+              <div class="muted">{{ attribution.suggested.reasons.join(' / ') }}</div>
+              <div class="muted">历史贡献分：{{ attribution.suggested.score }}</div>
+              <el-button size="small" type="primary" plain @click="openAssign">按建议指派</el-button>
+            </div>
+            <div v-else-if="attribution && attribution.candidates.length > 0" class="assign-suggest">
+              <div v-for="candidate in attribution.candidates.slice(0, 3)" :key="candidate.actor_id" class="muted">
+                {{ candidate.display_name }} · {{ candidate.reasons.join(' / ') }} · {{ candidate.score }} 分
+              </div>
+              <el-button size="small" plain @click="openAssign">手动指派</el-button>
+            </div>
+            <div v-else class="muted">暂无历史贡献，可手动指派</div>
+          </div>
+
+          <div class="panel">
+            <div class="panel__head">
               <span class="panel__title">操作区</span>
               <span v-if="activeClaim" class="muted">
                 当前认领：{{ activeClaim.actor_id || activeClaim.worker_id }}
@@ -656,16 +990,10 @@ onBeforeUnmount(() => {
                 {{ activeClaimLease.text }}
               </el-tag>
             </div>
-            <el-input
-              v-model="workerId"
-              placeholder="工作者 ID"
-              style="margin-bottom: 10px"
-              @change="saveWorker"
-            />
             <div class="suggestion-actions">
               <el-tooltip :disabled="!claimHint" :content="claimHint" placement="top">
                 <span>
-                  <el-button type="primary" :disabled="!canClaim || !workerId.trim()" :loading="claimSubmitting" @click="claim">
+                  <el-button type="primary" :disabled="!canClaim || !actorId" :loading="claimSubmitting" @click="claim">
                     认领
                   </el-button>
                 </span>
@@ -691,6 +1019,22 @@ onBeforeUnmount(() => {
               <el-tooltip :disabled="canReview" content="还没有可评审的提交" placement="top">
                 <span>
                   <el-button :disabled="!canReview" @click="openReview">评审</el-button>
+                </span>
+              </el-tooltip>
+              <el-tooltip
+                :disabled="canOpenReview"
+                :content="canOpenReview ? '' : '还没有可评审的提交'"
+                placement="top"
+              >
+                <span>
+                  <el-button
+                    type="primary"
+                    plain
+                    :disabled="!canOpenReview"
+                    @click="openReviewWorkspace()"
+                  >
+                    进入评审工作台
+                  </el-button>
                 </span>
               </el-tooltip>
             </div>
@@ -727,7 +1071,11 @@ onBeforeUnmount(() => {
             </el-collapse>
           </div>
 
-          <div class="panel">
+          <div
+            class="panel"
+            :class="{ 'is-deep-link-target': flashFocus === 'claims' }"
+            data-focus="claims"
+          >
             <div class="panel__head">
               <span class="panel__title">认领历史</span>
             </div>
@@ -828,6 +1176,63 @@ onBeforeUnmount(() => {
         <el-button type="primary" :loading="reviewSubmitting" @click="submitReview">记录评审</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="assignVisible" title="指派负责人" width="520px">
+      <el-form label-width="96px">
+        <el-form-item label="负责人">
+          <el-select v-model="assignForm.assignee_id" filterable placeholder="选择负责人" style="width: 100%">
+            <el-option v-for="actor in actors" :key="actor.actor_id" :label="actor.display_name" :value="actor.actor_id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="attribution?.suggested" label="建议">
+          <div class="muted">
+            {{ attribution.suggested.display_name }} · {{ attribution.suggested.reasons.join(' / ') }} · {{ attribution.suggested.score }} 分
+          </div>
+          <el-button size="small" text type="primary" @click="applySuggestedAssignee">采用建议</el-button>
+        </el-form-item>
+        <el-form-item label="指派来源">
+          <el-tag size="small" effect="plain">manual</el-tag>
+          <span class="muted" style="margin-left: 8px">指派不等于认领，负责人仍需自己认领任务</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="assignVisible = false">取消</el-button>
+        <el-button type="primary" :loading="assignSubmitting" @click="submitAssign">确认指派</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="simpleVisible" title="快速修改" width="640px">
+      <el-form label-width="96px">
+        <el-form-item label="任务目标" required>
+          <el-input v-model="simpleForm.purpose" type="textarea" :rows="2" />
+        </el-form-item>
+        <el-form-item label="范围">
+          <el-input v-model="simpleForm.scope" />
+        </el-form-item>
+        <el-form-item label="非目标">
+          <el-input v-model="simpleForm.non_scope" />
+        </el-form-item>
+        <el-form-item label="完成条件">
+          <el-input v-model="simpleForm.done_when" type="textarea" :rows="3" placeholder="每行一条" />
+        </el-form-item>
+        <el-form-item label="简单改动">
+          <el-input v-model="simpleForm.simple_change" type="textarea" :rows="2" placeholder="例如：font-size 14px -> 16px；color #333 -> #111" />
+        </el-form-item>
+        <el-form-item label="负责人">
+          <el-select v-model="simpleForm.assignee_id" clearable filterable placeholder="未指派" style="width: 100%">
+            <el-option v-for="actor in actors" :key="actor.actor_id" :label="actor.display_name" :value="actor.actor_id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="简单任务">
+          <el-switch v-model="simpleForm.is_simple" />
+          <span class="muted" style="margin-left: 8px">开启后负责人可自行修改任务说明与完成条件</span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="simpleVisible = false">取消</el-button>
+        <el-button type="primary" :loading="simpleSubmitting" @click="submitSimpleEdit">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -838,6 +1243,13 @@ onBeforeUnmount(() => {
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 10px;
+}
+
+.assign-suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
 }
 
 .context-block {
@@ -902,5 +1314,64 @@ onBeforeUnmount(() => {
   margin-top: 10px;
   border-top: 1px dashed var(--sap-border-soft);
   padding-top: 10px;
+}
+
+.panel__head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 深链定位（P2-spec §3）：过渡用于高亮类名移除后的 300ms 淡出 */
+.panel,
+.done-when-block {
+  transition:
+    border-color 0.3s ease,
+    box-shadow 0.3s ease,
+    background-color 0.3s ease;
+}
+
+/* 目标区块高亮：类名 is-deep-link-target 保留 3000ms */
+.panel.is-deep-link-target {
+  border-color: var(--el-color-warning);
+  background-color: var(--el-color-warning-light-9);
+  box-shadow: 0 0 0 4px var(--el-color-warning-light-6);
+}
+
+/* 完成条件块本身没有边框，用 inset 阴影模拟，避免 1px 边框引起布局位移 */
+.done-when-block.is-deep-link-target {
+  background-color: var(--el-color-warning-light-8);
+  box-shadow:
+    inset 0 0 0 2px var(--el-color-warning),
+    0 0 0 4px var(--el-color-warning-light-6);
+}
+
+.deep-link-return {
+  margin-bottom: 8px;
+}
+
+.deep-link-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--el-color-warning-light-5);
+  border-radius: 6px;
+  background: var(--el-color-warning-light-9);
+  font-size: 13px;
+  color: var(--el-text-color-primary);
+}
+
+.deep-link-bar__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.deep-link-bar__ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 </style>

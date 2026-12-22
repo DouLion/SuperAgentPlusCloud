@@ -1,0 +1,1331 @@
+#!/usr/bin/env node
+// Center MCP server（P1-brief §5 + P1-spec §5/§6.6）：零依赖 stdio JSON-RPC 2.0。
+//
+// 职责只有一件事：协议转换。
+//   MCP 工具调用 → Center HTTP API（统一 /sap-cloud/api 前缀，有 SAP_TOKEN 时带 Bearer）
+// 不做业务逻辑、不写 events、不写 command_ledger、不直连数据库、不执行本地命令。
+// 所有留痕（events / command_ledger）都落在 Center，避免第二份事实。
+//
+// 环境变量：
+//   CENTER_URL          Center origin，默认 http://127.0.0.1:8787
+//   SAP_TOKEN           可选；有值时所有请求带 Authorization: Bearer <token>
+//   SAP_ACTOR_ID        可选；工具未显式给 actor_id / author / submitted_by 时的默认主体
+//   CENTER_TIMEOUT_MS   可选；单次 Center 请求超时，默认 30000
+//
+// 输入：换行分隔 JSON（同时兼容 Content-Length 帧）。诊断只写 stderr。
+
+import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+
+export const SERVER_NAME = 'sap-center';
+export const SERVER_VERSION = '0.1.0';
+/** MCP 协议版本（P1-brief §5 固定值）。 */
+export const MCP_PROTOCOL_VERSION = '2025-11-25';
+/** Center API 统一前缀（与 client/src/api.mjs 的 API_PREFIX 对齐）。 */
+export const API_PREFIX = '/sap-cloud/api';
+export const DEFAULT_CENTER_URL = 'http://127.0.0.1:8787';
+export const DEFAULT_TIMEOUT_MS = 30000;
+/** 只读工具单次返回条数上限（P1-spec §5.2，invariants.max_search_hits）。 */
+export const MAX_ITEMS = 20;
+export const PROTOCOL_VERSION_HEADER = 'x-sap-protocol-version';
+export const COMMAND_ID_HEADER = 'x-sap-command-id';
+export const CENTER_PROTOCOL_VERSION = '1';
+/** 快速通道类型白名单（P0-brief Q5）。 */
+export const QUICK_CHANGE_KINDS = ['bug', 'optimization', 'feature', 'other'];
+/** 评审结论白名单。 */
+export const REVIEW_CONCLUSIONS = ['confirm', 'reject', 'needs_info'];
+/** 反馈类型白名单（P5-brief §2 feedback_items.kind）。 */
+export const FEEDBACK_KINDS = ['bug', 'feature', 'improvement', 'question', 'praise'];
+/** 反馈严重度白名单（P5-brief §2 feedback_items.severity）。 */
+export const FEEDBACK_SEVERITIES = ['low', 'normal', 'high', 'critical'];
+/** 反馈来源白名单（P5-brief §2 feedback_items.source）。 */
+export const FEEDBACK_SOURCES = ['web', 'cli', 'mcp', 'api'];
+
+/** 只读工具绝不返回的敏感字段（P1-spec §5.2 第 4 条）。 */
+const SENSITIVE_KEY = /(token|secret|password|passwd|api_?key|credential|authorization|local_?path)/i;
+
+/** 参数缺失/非法 → MCP isError，code=INVALID_ARGUMENT。 */
+export class ToolArgumentError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ToolArgumentError';
+  }
+}
+
+/** 本地策略拒绝（如 agent 写评审）→ MCP isError，带 code 与 http_status。 */
+export class ToolFailure extends Error {
+  constructor({ code, error, httpStatus = null }) {
+    super(error);
+    this.name = 'ToolFailure';
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+/** Center 请求失败（网络、超时、非 2xx）。message 已是中文，可直接给模型看。 */
+export class CenterRequestError extends Error {
+  constructor(message, { status = null, code = null } = {}) {
+    super(message);
+    this.name = 'CenterRequestError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** 读取运行配置；只做去空白与去尾斜杠，不校验、不落盘。 */
+export function resolveConfig(env = process.env) {
+  const raw = String(env?.CENTER_URL || DEFAULT_CENTER_URL).trim() || DEFAULT_CENTER_URL;
+  const timeout = Number(env?.CENTER_TIMEOUT_MS);
+  return {
+    centerUrl: raw.replace(/\/+$/, ''),
+    token: String(env?.SAP_TOKEN || '').trim(),
+    actorId: String(env?.SAP_ACTOR_ID || '').trim(),
+    timeoutMs: Number.isInteger(timeout) && timeout > 0 ? timeout : DEFAULT_TIMEOUT_MS,
+  };
+}
+
+/** 把查询对象编码成查询串；空值忽略。 */
+function queryString(query) {
+  if (!query) return '';
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null || value === '') continue;
+    params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
+/**
+ * 发起一次 Center JSON 请求，返回状态码与解析后的 JSON。
+ * @param {object} options { method, path, query, body, commandId, config, fetchImpl }
+ * @returns {Promise<{status:number, data:any}>}
+ */
+export async function centerCall(options = {}) {
+  const { method = 'GET', path, query, body, commandId, fetchImpl = globalThis.fetch } = options;
+  const config = options.config ?? resolveConfig();
+  if (!path) throw new ToolArgumentError('内部错误：缺少请求路径');
+  if (typeof fetchImpl !== 'function') {
+    throw new CenterRequestError('当前 Node 运行时不提供 fetch，无法访问 Center', { code: 'CENTER_UNREACHABLE' });
+  }
+
+  const url = `${config.centerUrl}${API_PREFIX}${path}${queryString(query)}`;
+  const headers = {
+    accept: 'application/json',
+    [PROTOCOL_VERSION_HEADER]: CENTER_PROTOCOL_VERSION,
+  };
+  if (config.token) headers.authorization = `Bearer ${config.token}`;
+  // 幂等键只用于写方法；只读工具永远不发，避免写 command_ledger。
+  const write = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(String(method).toUpperCase());
+  if (write && commandId) headers[COMMAND_ID_HEADER] = commandId;
+
+  const init = { method: String(method).toUpperCase(), headers };
+  if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+    init.body = JSON.stringify(body);
+  }
+  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (timeoutMs > 0 && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    init.signal = AbortSignal.timeout(timeoutMs);
+  }
+
+  let response;
+  try {
+    response = await fetchImpl(url, init);
+  } catch (err) {
+    const aborted = err?.name === 'AbortError' || err?.name === 'TimeoutError';
+    // 只带地址与原因，绝不带请求头（避免泄漏 token）。
+    if (aborted) {
+      throw new CenterRequestError(`Center 请求超时（${timeoutMs}ms）：${config.centerUrl}`, {
+        code: 'CENTER_TIMEOUT',
+        status: 504,
+      });
+    }
+    throw new CenterRequestError(`无法连接 Center（${config.centerUrl}）：${err?.message ?? err}`, {
+      code: 'CENTER_UNREACHABLE',
+    });
+  }
+
+  const text = await response.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+
+  if (!response.ok) {
+    const serverMessage = data && typeof data.error === 'string' ? data.error : `HTTP ${response.status}`;
+    const code = data && typeof data.code === 'string' ? data.code : null;
+    throw new CenterRequestError(
+      `Center 返回错误（${response.status}${code ? ` ${code}` : ''}）：${serverMessage}`,
+      { status: response.status, code },
+    );
+  }
+  return { status: response.status, data };
+}
+
+/** 只取数据（只读工具用）。 */
+export async function centerData(options = {}) {
+  const { data } = await centerCall(options);
+  return data;
+}
+
+/* ── 参数校验 ─────────────────────────────────────────────────────── */
+
+function requireString(args, key, label = key) {
+  const value = args?.[key];
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new ToolArgumentError(`缺少必填参数：${label}`);
+  }
+  return value.trim();
+}
+
+function optionalString(args, key) {
+  const value = args?.[key];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') throw new ToolArgumentError(`参数 ${key} 必须是字符串`);
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
+function optionalInt(args, key) {
+  const value = args?.[key];
+  if (value === undefined || value === null || value === '') return undefined;
+  const num = Number(value);
+  if (!Number.isInteger(num) || num <= 0) throw new ToolArgumentError(`参数 ${key} 必须是正整数`);
+  return num;
+}
+
+function requireStringArray(args, key) {
+  const value = args?.[key];
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new ToolArgumentError(`缺少必填参数：${key}（非空字符串数组）`);
+  }
+  const items = value.filter((item) => typeof item === 'string' && item.trim() !== '');
+  if (items.length === 0) throw new ToolArgumentError(`参数 ${key} 不能为空`);
+  return items;
+}
+
+function optionalStringArray(args, key) {
+  const value = args?.[key];
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value)) throw new ToolArgumentError(`参数 ${key} 必须是字符串数组`);
+  return value.filter((item) => typeof item === 'string' && item.trim() !== '');
+}
+
+/** 主体：工具入参优先，其次 SAP_ACTOR_ID。 */
+function resolveActor(args, config, key = 'actor_id') {
+  return optionalString(args, key) ?? (config.actorId || undefined);
+}
+
+/**
+ * 写工具前置：必须有 Bearer/SAP_TOKEN，且能解析出主体（P1-spec §5.3）。
+ * requireActor=false 用于主体可空的写工具（如反馈）：仍必须有 Bearer，但允许不带主体。
+ * @returns {string} actor id
+ */
+function requireWriteAuth(config, args, key = 'actor_id', { requireActor = true } = {}) {
+  if (!config.token) {
+    throw new ToolFailure({
+      code: 'AUTH_REQUIRED',
+      error: '写工具需要 Bearer 凭据：请设置 SAP_TOKEN（Center 的 actor 凭据）',
+      httpStatus: 401,
+    });
+  }
+  const actor = resolveActor(args, config, key);
+  if (requireActor && !actor) {
+    throw new ToolFailure({
+      code: 'AUTH_REQUIRED',
+      error: '写工具需要解析出主体：请设置 SAP_ACTOR_ID 或传 actor_id',
+      httpStatus: 401,
+    });
+  }
+  return actor;
+}
+
+function resolveCommandId(args) {
+  return optionalString(args, 'command_id') ?? randomUUID();
+}
+
+/* ── 输出整形：≤20 条、截断标记、敏感字段过滤 ──────────────────────── */
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** 递归剔除 token / 凭据 / local_path 等敏感字段。 */
+export function sanitize(value, depth = 0) {
+  if (depth > 10) return value;
+  if (Array.isArray(value)) return value.map((item) => sanitize(item, depth + 1));
+  if (isPlainObject(value)) {
+    const out = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (SENSITIVE_KEY.test(key)) continue;
+      out[key] = sanitize(item, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** 单个分段截断：兼容数组与 Center 的分页对象（{ total, items, has_more }）。 */
+function capSection(value, max) {
+  if (Array.isArray(value)) {
+    return { value: value.slice(0, max), truncated: value.length > max, total: value.length };
+  }
+  if (isPlainObject(value) && Array.isArray(value.items)) {
+    const total = typeof value.total === 'number' ? value.total : value.items.length;
+    const items = value.items.slice(0, max);
+    const consumed = items.length;
+    const cut = consumed < total;
+    return {
+      value: {
+        ...value,
+        items,
+        truncated: cut,
+        has_more: cut,
+        next_offset: cut ? consumed : null,
+      },
+      truncated: cut,
+      total,
+    };
+  }
+  return { value, truncated: false, total: null };
+}
+
+/** 把对象里指定的分段截到 ≤ MAX_ITEMS，并记录截断标记。 */
+function capFields(payload, keys, max = MAX_ITEMS) {
+  if (!isPlainObject(payload)) return payload;
+  const out = { ...payload };
+  const truncated = {};
+  for (const key of keys) {
+    if (!(key in payload)) continue;
+    const section = capSection(payload[key], max);
+    out[key] = section.value;
+    if (section.truncated) truncated[key] = section.total;
+  }
+  out.truncated = truncated;
+  out.limit = max;
+  return out;
+}
+
+/** 统一 { total, items } 形态的截断：≤ MAX_ITEMS，超出给 next_offset。 */
+function capListPayload(payload, { limit = MAX_ITEMS, offset = 0 } = {}) {
+  const items = Array.isArray(payload?.items) ? payload.items : [];
+  const total = typeof payload?.total === 'number' ? payload.total : items.length;
+  const effectiveLimit = Math.min(Math.max(limit, 1), MAX_ITEMS);
+  const sliced = items.slice(0, effectiveLimit);
+  const consumed = offset + sliced.length;
+  return {
+    ...payload,
+    items: sliced,
+    total,
+    limit: effectiveLimit,
+    offset,
+    truncated: consumed < total,
+    next_offset: consumed < total ? consumed : null,
+  };
+}
+
+/** 截断长文本，避免摘要工具把整库原文带回。 */
+function clip(text, max = 160) {
+  const value = String(text ?? '');
+  return value.length <= max ? value : `${value.slice(0, max)}…`;
+}
+
+/** 按状态计数。 */
+function countBy(items, key) {
+  const result = {};
+  for (const item of items) {
+    const name = String(item?.[key] ?? 'unknown');
+    result[name] = (result[name] ?? 0) + 1;
+  }
+  return result;
+}
+
+/* ── 工具定义 ─────────────────────────────────────────────────────── */
+
+const TOOL_OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    content: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: ['text'] },
+          text: { type: 'string' },
+        },
+        required: ['type', 'text'],
+      },
+    },
+    structuredContent: { type: 'object' },
+    isError: { type: 'boolean' },
+  },
+  required: ['content'],
+};
+
+const COMMAND_ID_PROPERTY = {
+  command_id: { type: 'string', description: '幂等键；重复调用返回首次结果，不重复写事件' },
+};
+
+const READ_ONLY_NOTE = '只读：不写 events / command_ledger，单次 ≤ 20 条，不返回 token 与 local_path。';
+
+const TOOLS = [
+  /* ── 只读 ─────────────────────────────────────────────────────── */
+  {
+    name: 'sap_today',
+    description: `单项目 Today 聚合：需要我处理、受阻、待检查影响、Agent 活动、记忆健康。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        actor_id: { type: 'string', description: '主体 ID（act_…），必填；缺省用 SAP_ACTOR_ID' },
+        limit: { type: 'integer', description: '每段返回条数上限（≤20）' },
+      },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const projectId = requireString(args, 'project_id');
+      const actorId = resolveActor(args, ctx.config);
+      if (!actorId) {
+        throw new ToolArgumentError('缺少必填参数：actor_id（或设置 SAP_ACTOR_ID）');
+      }
+      const payload = await centerData({
+        method: 'GET',
+        path: '/today',
+        query: { project_id: projectId, actor_id: actorId, limit: optionalInt(args, 'limit') },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(payload, ['needs_you', 'blocked', 'impacts_to_check', 'agent_activity', 'recent_events']);
+    },
+  },
+  {
+    name: 'sap_search',
+    description: `全局搜索需求、任务、主干、制品、事件，返回带 score 的命中列表。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: { type: 'string', description: '搜索关键词，非空，必填' },
+        project_id: { type: 'string', description: '限定项目 ID' },
+        limit: { type: 'integer', description: '返回条数上限（≤20）' },
+        offset: { type: 'integer', description: '分页偏移' },
+      },
+      required: ['q'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const q = requireString(args, 'q');
+      const offset = optionalInt(args, 'offset') ?? 0;
+      const payload = await centerData({
+        method: 'GET',
+        path: '/search',
+        query: {
+          q,
+          project_id: optionalString(args, 'project_id'),
+          limit: optionalInt(args, 'limit'),
+          offset: offset || undefined,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capListPayload(payload, { limit: optionalInt(args, 'limit') ?? MAX_ITEMS, offset });
+    },
+  },
+  {
+    name: 'sap_project_context',
+    description: `项目上下文摘要：主干条目、需求、任务、约定包，含状态计数。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: { project_id: { type: 'string', description: '项目 ID（prj_…），必填' } },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const projectId = requireString(args, 'project_id');
+      const sections = [
+        ['trunk', '/trunk-items'],
+        ['requirements', '/requirements'],
+        ['tasks', '/tasks'],
+        ['conventions', '/convention-packs'],
+      ];
+      const settled = await Promise.all(
+        sections.map(async ([key, path]) => {
+          try {
+            const data = await centerData({
+              method: 'GET',
+              path,
+              query: { project_id: projectId },
+              config: ctx.config,
+              fetchImpl: ctx.fetchImpl,
+            });
+            return { key, data: Array.isArray(data) ? data : [], error: null };
+          } catch (err) {
+            return { key, data: [], error: err instanceof Error ? err.message : String(err) };
+          }
+        }),
+      );
+      const byKey = Object.fromEntries(settled.map((item) => [item.key, item]));
+      const degraded = settled.filter((item) => item.error).map((item) => ({ part: item.key, error: item.error }));
+      const section = (key) => {
+        const items = byKey[key].data;
+        return { total: items.length, truncated: items.length > MAX_ITEMS, items: items.slice(0, MAX_ITEMS) };
+      };
+      const trunk = byKey.trunk.data;
+      const requirements = byKey.requirements.data;
+      const tasks = byKey.tasks.data;
+      const conventions = byKey.conventions.data;
+      return sanitize({
+        project_id: projectId,
+        generated_at: new Date().toISOString(),
+        trunk: {
+          ...section('trunk'),
+          by_status: countBy(trunk, 'status'),
+          items: section('trunk').items.map((item) => ({
+            item_id: item.item_id,
+            kind: item.kind ?? null,
+            status: item.status ?? null,
+            statement: clip(item.statement),
+            has_rationale: Boolean(item.rationale),
+          })),
+        },
+        requirements: {
+          ...section('requirements'),
+          by_status: countBy(requirements, 'status'),
+          items: section('requirements').items.map((item) => ({
+            requirement_id: item.requirement_id,
+            status: item.status ?? null,
+            kind: item.kind ?? null,
+            raw_text: clip(item.raw_text, 120),
+          })),
+        },
+        tasks: {
+          ...section('tasks'),
+          by_status: countBy(tasks, 'status'),
+          items: section('tasks').items.map((item) => ({
+            task_id: item.task_id,
+            status: item.status ?? null,
+            purpose: clip(item.purpose, 120),
+            requirement_id: item.requirement_id ?? null,
+          })),
+        },
+        conventions: {
+          ...section('conventions'),
+          by_status: countBy(conventions, 'status'),
+          items: section('conventions').items.map((item) => ({
+            pack_id: item.pack_id,
+            name: item.name ?? null,
+            scope: item.scope ?? null,
+            status: item.status ?? null,
+          })),
+        },
+        degraded,
+        note: '摘要每段最多 20 条；完整明细用 sap_search 或 Center API。degraded 非空表示该段读取失败，不是“没有数据”。',
+      });
+    },
+  },
+  {
+    name: 'sap_memory_layers',
+    description: `读取 docs/memory-layers.json 的分层、读取场景与不变量（registry 驱动，层数可变）。${READ_ONLY_NOTE}`,
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (_args, ctx) =>
+      sanitize(await centerData({ method: 'GET', path: '/memory/layers', config: ctx.config, fetchImpl: ctx.fetchImpl })),
+  },
+  {
+    name: 'sap_memory_health',
+    description: `项目记忆健康：active trunk、缺理由/缺来源、proposed、开放/待评审任务与缺口列表。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: { project_id: { type: 'string', description: '项目 ID（prj_…），必填' } },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const projectId = requireString(args, 'project_id');
+      const payload = await centerData({
+        method: 'GET',
+        path: '/memory/health',
+        query: { project_id: projectId },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), ['gaps']);
+    },
+  },
+  {
+    name: 'sap_review_context',
+    description:
+      '评审前一次性拉齐：任务/需求/主干/约定/制品/认领/历史提交/评审/评论/事实/边界/完成条件检查项。'
+      + `独立只读工具。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: { submission_id: { type: 'string', description: '提交 ID（sub_…），必填' } },
+      required: ['submission_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const submissionId = requireString(args, 'submission_id');
+      const payload = await centerData({
+        method: 'GET',
+        path: `/submissions/${encodeURIComponent(submissionId)}/review-context`,
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), [
+        'trunk_items',
+        'conventions',
+        'artifacts',
+        'claims',
+        'submissions',
+        'reviews',
+        'comments',
+        'facts',
+        'checklist',
+      ]);
+    },
+  },
+  {
+    name: 'sap_submission_patch',
+    description:
+      '读某个 commit 的只读 diff（git show --stat --patch）。repository 缺 local_path 时 Center 返回 409 REPOSITORY_PATH_MISSING。'
+      + `只读，不返回 local_path 明文。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        submission_id: { type: 'string', description: '提交 ID（sub_…），必填' },
+        sha: { type: 'string', description: 'commit hash（7–64 位十六进制），必填' },
+      },
+      required: ['submission_id', 'sha'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const submissionId = requireString(args, 'submission_id');
+      const sha = requireString(args, 'sha');
+      if (!/^[0-9a-fA-F]{7,64}$/.test(sha)) {
+        throw new ToolArgumentError(`sha 格式非法：${sha}（需 7–64 位十六进制）`);
+      }
+      const payload = await centerData({
+        method: 'GET',
+        path: `/submissions/${encodeURIComponent(submissionId)}/patch`,
+        query: { hash: sha },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return sanitize(payload);
+    },
+  },
+  {
+    name: 'sap_list_comments',
+    description: `读提交下的讨论评论（按时间升序）。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: { submission_id: { type: 'string', description: '提交 ID（sub_…），必填' } },
+      required: ['submission_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const submissionId = requireString(args, 'submission_id');
+      const payload = await centerData({
+        method: 'GET',
+        path: `/submissions/${encodeURIComponent(submissionId)}/comments`,
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capListPayload(sanitize(payload), { limit: MAX_ITEMS, offset: 0 });
+    },
+  },
+  {
+    name: 'sap_task_context',
+    description: '读任务上下文快照（复用 /tasks/:id/context）：任务、需求、生效主干/约定/契约、历史提交与评审、租约与策略。'
+      + `只读。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: { task_id: { type: 'string', description: '任务 ID（task_…），必填' } },
+      required: ['task_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const taskId = requireString(args, 'task_id');
+      const payload = await centerData({
+        method: 'GET',
+        path: `/tasks/${encodeURIComponent(taskId)}/context`,
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), [
+        'active_trunk',
+        'active_conventions',
+        'relevant_contracts',
+        'prior_submissions',
+        'review_history',
+      ]);
+    },
+  },
+  {
+    name: 'sap_health',
+    description: `Center 健康检查（/healthz）：确认 MCP 到 Center 的链路与数据库可用。${READ_ONLY_NOTE}`,
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (_args, ctx) =>
+      sanitize(await centerData({ method: 'GET', path: '/healthz', config: ctx.config, fetchImpl: ctx.fetchImpl })),
+  },
+  {
+    name: 'sap_list_feedback',
+    description: `按项目/类型/状态/严重度/主体/关键词读使用反馈，返回分页与状态计数，单次 ≤ 20 条。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…）；省略或 all = 跨项目' },
+        kind: { type: 'string', enum: FEEDBACK_KINDS, description: '反馈类型' },
+        status: { type: 'string', description: '状态（new/triaged/accepted/rejected/duplicate/implemented/closed）' },
+        severity: { type: 'string', enum: FEEDBACK_SEVERITIES, description: '严重度' },
+        actor_id: { type: 'string', description: '提交主体 ID（act_…）' },
+        q: { type: 'string', description: '关键词，搜标题/正文/期望/实际/复现步骤' },
+        limit: { type: 'integer', description: '返回条数上限（≤20）' },
+        offset: { type: 'integer', description: '分页偏移' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const offset = optionalInt(args, 'offset') ?? 0;
+      const limit = optionalInt(args, 'limit') ?? MAX_ITEMS;
+      const payload = await centerData({
+        method: 'GET',
+        path: '/feedback',
+        query: {
+          project_id: optionalString(args, 'project_id'),
+          kind: optionalString(args, 'kind'),
+          status: optionalString(args, 'status'),
+          severity: optionalString(args, 'severity'),
+          actor_id: optionalString(args, 'actor_id'),
+          q: optionalString(args, 'q'),
+          limit,
+          offset: offset || undefined,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capListPayload(sanitize(payload), { limit, offset });
+    },
+  },
+
+  /* ── 写 ───────────────────────────────────────────────────────── */
+  {
+    name: 'sap_create_requirement',
+    description: '把用户原话登记为需求草稿（status 只能是 submitted）。需要 SAP_TOKEN 与主体。',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        raw_text: { type: 'string', description: '需求原文，必填' },
+        kind: { type: 'string', description: '需求类型（Center 白名单）' },
+        author: { type: 'string', description: '提出者；缺省用 SAP_ACTOR_ID' },
+        status: { type: 'string', enum: ['submitted'], description: '只能是 submitted' },
+        ...COMMAND_ID_PROPERTY,
+      },
+      required: ['project_id', 'raw_text'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const status = optionalString(args, 'status') ?? 'submitted';
+      if (status !== 'submitted') {
+        throw new ToolArgumentError('status 只能是 submitted：Agent 只能登记草稿，不能直接确认');
+      }
+      const body = {
+        project_id: requireString(args, 'project_id'),
+        raw_text: requireString(args, 'raw_text'),
+        kind: optionalString(args, 'kind'),
+        author: optionalString(args, 'author') ?? actor,
+        status,
+      };
+      return postWrite(ctx, '/requirements', body, args);
+    },
+  },
+  {
+    name: 'sap_create_task',
+    description: '拆解任务草稿并开放为可认领。done_when 非空；serves_item_ids 会逐个校验存在。需要 SAP_TOKEN 与主体。',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        purpose: { type: 'string', description: '任务目的，必填' },
+        done_when: { type: 'array', items: { type: 'string' }, description: '完成条件，非空，必填' },
+        requirement_id: { type: 'string', description: '所属需求 ID' },
+        serves_item_ids: { type: 'array', items: { type: 'string' }, description: '服务的主干条目 ID（会校验存在）' },
+        related_question_id: { type: 'string', description: '关联待决问题 ID（探索任务用）' },
+        scope: { type: 'string', description: '改动范围' },
+        non_scope: { type: 'string', description: '明确不做' },
+        role_hint: { type: 'string', description: '角色提示' },
+        created_by: { type: 'string', description: '创建者；缺省用 SAP_ACTOR_ID' },
+        ...COMMAND_ID_PROPERTY,
+      },
+      required: ['project_id', 'purpose', 'done_when'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const serves = optionalStringArray(args, 'serves_item_ids');
+      if (serves && serves.length > 0) await assertTrunkItemsExist(serves, ctx);
+      const body = {
+        project_id: requireString(args, 'project_id'),
+        purpose: requireString(args, 'purpose'),
+        done_when: requireStringArray(args, 'done_when'),
+        requirement_id: optionalString(args, 'requirement_id'),
+        serves_item_ids: serves,
+        related_question_id: optionalString(args, 'related_question_id'),
+        scope: optionalString(args, 'scope'),
+        non_scope: optionalString(args, 'non_scope'),
+        role_hint: optionalString(args, 'role_hint'),
+        created_by: optionalString(args, 'created_by') ?? actor,
+      };
+      return postWrite(ctx, '/tasks', body, args);
+    },
+  },
+  {
+    name: 'sap_submit',
+    description: '登记任务成果提交（commit_refs + 自测证据）。必须持有该任务的活跃认领。需要 SAP_TOKEN 与主体。',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string', description: '任务 ID（task_…），必填' },
+        claim_id: { type: 'string', description: '活跃认领 ID（clm_…）' },
+        commit_refs: { type: 'array', description: '提交引用，非空；元素为 hash 字符串或 {repository_id, hash} 对象' },
+        summary: { type: 'string', description: '提交摘要，必填' },
+        submitted_by: { type: 'string', description: '提交者；缺省用 SAP_ACTOR_ID' },
+        fencing_token: { type: 'integer', description: '认领 fencing token，防旧权利写入' },
+        external_fact_ids: { type: 'array', items: { type: 'string' }, description: '外部事实 ID' },
+        submitted_at: { type: 'string', description: '提交时间（ISO），缺省由 Center 生成' },
+        ...COMMAND_ID_PROPERTY,
+      },
+      required: ['task_id', 'commit_refs', 'summary'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const commitRefs = args?.commit_refs;
+      if (!Array.isArray(commitRefs) || commitRefs.length === 0) {
+        throw new ToolArgumentError('缺少必填参数：commit_refs（非空数组）');
+      }
+      const taskId = requireString(args, 'task_id');
+      const body = {
+        claim_id: optionalString(args, 'claim_id'),
+        commit_refs: commitRefs,
+        summary: requireString(args, 'summary'),
+        submitted_by: optionalString(args, 'submitted_by') ?? actor,
+        fencing_token: args?.fencing_token ?? undefined,
+        external_fact_ids: optionalStringArray(args, 'external_fact_ids'),
+        submitted_at: optionalString(args, 'submitted_at'),
+      };
+      return postWrite(ctx, `/tasks/${encodeURIComponent(taskId)}/submissions`, body, args);
+    },
+  },
+  {
+    name: 'sap_review',
+    description:
+      '写评审结论。confirm 必须逐条覆盖任务完成条件且全部 pass；reject 必须给 reason。'
+      + '仅人类可执行：agent 主体一律 403 HUMAN_ACTION_REQUIRED，绝不把 agent 写成评审人/确认人。需要 SAP_TOKEN 与人类主体。',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        submission_id: { type: 'string', description: '提交 ID（sub_…），必填' },
+        reviewer_id: { type: 'string', description: '评审者 ID（人类），必填' },
+        conclusion: { type: 'string', enum: REVIEW_CONCLUSIONS, description: '评审结论，必填' },
+        criterion_results: {
+          type: 'array',
+          description: '完成条件逐条结果，元素形如 {criterion, result: pass|fail|not_covered, evidence}',
+        },
+        reason: { type: 'string', description: '理由；reject 时必填' },
+        ...COMMAND_ID_PROPERTY,
+      },
+      required: ['submission_id', 'reviewer_id', 'conclusion', 'criterion_results'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const reviewerId = requireString(args, 'reviewer_id');
+      const conclusion = requireString(args, 'conclusion');
+      if (!REVIEW_CONCLUSIONS.includes(conclusion)) {
+        throw new ToolArgumentError(`非法的评审结论：${conclusion}（可用 ${REVIEW_CONCLUSIONS.join(' / ')}）`);
+      }
+      const criterionResults = args?.criterion_results;
+      if (!Array.isArray(criterionResults)) {
+        throw new ToolArgumentError('缺少必填参数：criterion_results（数组）');
+      }
+      // 人类专属：先查主体类型，agent 直接拒绝，不把请求发给 Center 写成确认。
+      await assertHumanActor(actor, ctx);
+      if (reviewerId !== actor) await assertHumanActor(reviewerId, ctx);
+      const submissionId = requireString(args, 'submission_id');
+      const body = {
+        reviewer_id: reviewerId,
+        conclusion,
+        criterion_results: criterionResults,
+        reason: optionalString(args, 'reason'),
+      };
+      return postWrite(ctx, `/submissions/${encodeURIComponent(submissionId)}/review`, body, args);
+    },
+  },
+  {
+    name: 'sap_add_comment',
+    description: '在提交下追加讨论评论（不编辑历史）。正文 1–4000 字符。需要 SAP_TOKEN 与主体。',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        submission_id: { type: 'string', description: '提交 ID（sub_…），必填' },
+        body: { type: 'string', description: '评论正文，1–4000 字符，必填' },
+        author_id: { type: 'string', description: '作者；缺省用 SAP_ACTOR_ID' },
+        ...COMMAND_ID_PROPERTY,
+      },
+      required: ['submission_id', 'body'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const text = requireString(args, 'body');
+      if (text.length > 4000) {
+        throw new ToolArgumentError(`评论正文超长：${text.length} 字符（上限 4000）`);
+      }
+      const submissionId = requireString(args, 'submission_id');
+      return postWrite(
+        ctx,
+        `/submissions/${encodeURIComponent(submissionId)}/comments`,
+        { author_id: optionalString(args, 'author_id') ?? actor, body: text },
+        args,
+      );
+    },
+  },
+  {
+    name: 'sap_quick_change',
+    description:
+      '低影响快速通道：一条调用完成“需求→评估→决定→任务”，全程留痕。kind 白名单；需要 SAP_TOKEN 与主体。',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        title: { type: 'string', description: '改动标题，必填' },
+        kind: { type: 'string', enum: QUICK_CHANGE_KINDS, description: '改动类型，必填' },
+        done_when: { type: 'array', items: { type: 'string' }, description: '完成条件，非空，必填' },
+        description: { type: 'string', description: '补充说明' },
+        actor_id: { type: 'string', description: '发起人；缺省用 SAP_ACTOR_ID' },
+        serves_item_ids: { type: 'array', items: { type: 'string' }, description: '服务的主干条目 ID' },
+        scope: { type: 'string', description: '改动范围' },
+        non_scope: { type: 'string', description: '明确不做' },
+        ...COMMAND_ID_PROPERTY,
+      },
+      required: ['project_id', 'title', 'kind', 'done_when'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const kind = requireString(args, 'kind');
+      if (!QUICK_CHANGE_KINDS.includes(kind)) {
+        throw new ToolArgumentError(`非法的 kind：${kind}（可用 ${QUICK_CHANGE_KINDS.join(' / ')}）`);
+      }
+      const body = {
+        project_id: requireString(args, 'project_id'),
+        title: requireString(args, 'title'),
+        kind,
+        done_when: requireStringArray(args, 'done_when'),
+        description: optionalString(args, 'description'),
+        actor_id: optionalString(args, 'actor_id') ?? actor,
+        serves_item_ids: optionalStringArray(args, 'serves_item_ids'),
+        scope: optionalString(args, 'scope'),
+        non_scope: optionalString(args, 'non_scope'),
+      };
+      return postWrite(ctx, '/quick-changes', body, args);
+    },
+  },
+  {
+    name: 'sap_create_feedback',
+    description:
+      '登记一条使用反馈（bug / 建议 / 改进 / 问题 / 表扬），带页面与版本上下文。'
+      + '需要 SAP_TOKEN 与 command_id；actor_id 可空，缺省用 SAP_ACTOR_ID。',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: FEEDBACK_KINDS, description: '反馈类型，必填' },
+        title: { type: 'string', description: '标题，1–200 字符，必填' },
+        project_id: { type: 'string', description: '项目 ID（prj_…）；可空' },
+        actor_id: { type: 'string', description: '提交主体；可空，缺省用 SAP_ACTOR_ID' },
+        body: { type: 'string', description: '详细描述，≤8000 字符' },
+        expected: { type: 'string', description: '期望结果' },
+        actual: { type: 'string', description: '实际结果' },
+        steps: { type: 'string', description: '复现步骤，≤4000 字符' },
+        page_url: { type: 'string', description: '页面路径或 URL' },
+        browser: { type: 'string', description: '浏览器与操作系统' },
+        app_version: { type: 'string', description: '应用版本' },
+        severity: { type: 'string', enum: FEEDBACK_SEVERITIES, description: '严重度，默认 normal' },
+        source: { type: 'string', enum: FEEDBACK_SOURCES, description: '来源，默认 mcp' },
+        tags: { type: 'array', items: { type: 'string' }, description: '标签' },
+        attachments: { type: 'array', items: { type: 'string' }, description: '附件引用' },
+        ...COMMAND_ID_PROPERTY,
+      },
+      required: ['kind', 'title'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args, 'actor_id', { requireActor: false });
+      const kind = requireString(args, 'kind');
+      if (!FEEDBACK_KINDS.includes(kind)) {
+        throw new ToolArgumentError(`非法的 kind：${kind}（可用 ${FEEDBACK_KINDS.join(' / ')}）`);
+      }
+      const title = requireString(args, 'title');
+      if (title.length > 200) {
+        throw new ToolArgumentError(`标题超长：${title.length} 字符（上限 200）`);
+      }
+      const severity = optionalString(args, 'severity') ?? 'normal';
+      if (!FEEDBACK_SEVERITIES.includes(severity)) {
+        throw new ToolArgumentError(`非法的 severity：${severity}（可用 ${FEEDBACK_SEVERITIES.join(' / ')}）`);
+      }
+      const source = optionalString(args, 'source') ?? 'mcp';
+      if (!FEEDBACK_SOURCES.includes(source)) {
+        throw new ToolArgumentError(`非法的 source：${source}（可用 ${FEEDBACK_SOURCES.join(' / ')}）`);
+      }
+      const text = optionalString(args, 'body');
+      if (text && text.length > 8000) {
+        throw new ToolArgumentError(`详细描述超长：${text.length} 字符（上限 8000）`);
+      }
+      const steps = optionalString(args, 'steps');
+      if (steps && steps.length > 4000) {
+        throw new ToolArgumentError(`复现步骤超长：${steps.length} 字符（上限 4000）`);
+      }
+      return postWrite(
+        ctx,
+        '/feedback',
+        {
+          kind,
+          title,
+          project_id: optionalString(args, 'project_id'),
+          actor_id: optionalString(args, 'actor_id') ?? (ctx.config.actorId || undefined),
+          body: text,
+          expected: optionalString(args, 'expected'),
+          actual: optionalString(args, 'actual'),
+          steps,
+          page_url: optionalString(args, 'page_url'),
+          browser: optionalString(args, 'browser'),
+          app_version: optionalString(args, 'app_version'),
+          severity,
+          source,
+          tags: optionalStringArray(args, 'tags'),
+          attachments: optionalStringArray(args, 'attachments'),
+        },
+        args,
+      );
+    },
+  },
+];
+
+/** 工具清单（MCP tools/list 用）。 */
+export function listTools() {
+  return TOOLS.map(({ name, description, inputSchema, outputSchema }) => ({
+    name,
+    description,
+    inputSchema,
+    outputSchema,
+  }));
+}
+
+/* ── 写工具辅助 ───────────────────────────────────────────────────── */
+
+async function postWrite(ctx, path, body, args) {
+  const commandId = resolveCommandId(args);
+  const { status, data } = await centerCall({
+    method: 'POST',
+    path,
+    body,
+    commandId,
+    config: ctx.config,
+    fetchImpl: ctx.fetchImpl,
+  });
+  return { commandId, status, data };
+}
+
+/** 校验主干条目存在（P1-spec §5.1：serves_item_ids 校验存在）。 */
+async function assertTrunkItemsExist(ids, ctx) {
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        await centerData({
+          method: 'GET',
+          path: `/trunk-items/${encodeURIComponent(id)}`,
+          config: ctx.config,
+          fetchImpl: ctx.fetchImpl,
+        });
+      } catch (err) {
+        if (err instanceof CenterRequestError && err.status === 404) {
+          throw new ToolFailure({ code: 'TRUNK_ITEM_NOT_FOUND', error: `主干条目不存在：${id}`, httpStatus: 404 });
+        }
+        throw err;
+      }
+    }),
+  );
+}
+
+/** 人类专属动作：agent 主体一律 403 HUMAN_ACTION_REQUIRED。 */
+async function assertHumanActor(actorId, ctx) {
+  let actor = null;
+  try {
+    actor = await centerData({
+      method: 'GET',
+      path: `/actors/${encodeURIComponent(actorId)}`,
+      config: ctx.config,
+      fetchImpl: ctx.fetchImpl,
+    });
+  } catch {
+    // 查不到就交给 Center 的 assertCan 判定，不在这里猜。
+    return;
+  }
+  if (actor && actor.type === 'agent') {
+    throw new ToolFailure({
+      code: 'HUMAN_ACTION_REQUIRED',
+      error: `评审记录只能由人类执行：主体 ${actorId} 是 agent，不能写成评审人/确认人`,
+      httpStatus: 403,
+    });
+  }
+}
+
+/* ── JSON-RPC ─────────────────────────────────────────────────────── */
+
+function resultResponse(id, result) {
+  return { jsonrpc: '2.0', id: id ?? null, result };
+}
+
+function errorResponse(id, code, message) {
+  return { jsonrpc: '2.0', id: id ?? null, error: { code, message } };
+}
+
+/** 工具失败：MCP isError + { code, error, http_status }。 */
+function failureResult({ code, error, httpStatus = null }) {
+  const payload = { code, error, http_status: httpStatus };
+  return {
+    content: [{ type: 'text', text: JSON.stringify(payload) }],
+    structuredContent: payload,
+    isError: true,
+  };
+}
+
+function successResult(payload) {
+  const text = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
+  const result = { content: [{ type: 'text', text }] };
+  if (isPlainObject(payload)) result.structuredContent = payload;
+  return result;
+}
+
+/** 执行一次 tools/call；任何失败都变成 MCP isError + 中文错误。 */
+export async function callTool(name, args, options = {}) {
+  const config = options.config ?? resolveConfig(options.env);
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const tool = TOOLS.find((item) => item.name === name);
+  if (!tool) {
+    return failureResult({
+      code: 'TOOL_NOT_FOUND',
+      error: `未知工具：${name}。可用工具：${TOOLS.map((item) => item.name).join('、')}`,
+      httpStatus: 404,
+    });
+  }
+  const ctx = { config, fetchImpl };
+  try {
+    const out = await tool.handler(args ?? {}, ctx);
+    if (tool.write) {
+      return successResult({
+        tool: tool.name,
+        command_id: out.commandId,
+        http_status: out.status,
+        result: out.data,
+      });
+    }
+    return successResult(out);
+  } catch (err) {
+    if (err instanceof ToolFailure) {
+      return failureResult({ code: err.code, error: err.message, httpStatus: err.httpStatus });
+    }
+    if (err instanceof ToolArgumentError) {
+      return failureResult({ code: 'INVALID_ARGUMENT', error: err.message, httpStatus: 400 });
+    }
+    if (err instanceof CenterRequestError) {
+      return failureResult({ code: err.code ?? 'CENTER_ERROR', error: err.message, httpStatus: err.status });
+    }
+    return failureResult({
+      code: 'TOOL_ERROR',
+      error: `工具执行失败：${err?.message ?? err}`,
+      httpStatus: null,
+    });
+  }
+}
+
+/**
+ * 处理一条已解析的 JSON-RPC 消息。
+ * @returns {Promise<object|null>} 通知（无 id）返回 null。
+ */
+export async function handleMessage(message, options = {}) {
+  if (!message || typeof message !== 'object' || Array.isArray(message)) {
+    return errorResponse(null, -32600, '非法请求：消息必须是 JSON 对象');
+  }
+  const { id, method, params } = message;
+  const isNotification = id === undefined || id === null;
+
+  if (typeof method !== 'string' || method === '') {
+    return isNotification ? null : errorResponse(id, -32600, '非法请求：缺少 method');
+  }
+
+  // 通知一律不响应（含 notifications/initialized、notifications/cancelled）。
+  if (method.startsWith('notifications/')) return null;
+
+  let response;
+  switch (method) {
+    case 'initialize':
+      response = resultResponse(id, {
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        capabilities: { tools: {} },
+        serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+      });
+      break;
+    case 'ping':
+      response = resultResponse(id, {});
+      break;
+    case 'tools/list':
+      response = resultResponse(id, { tools: listTools() });
+      break;
+    case 'tools/call': {
+      const name = params?.name;
+      if (typeof name !== 'string' || name === '') {
+        response = errorResponse(id, -32602, '非法参数：tools/call 需要 params.name');
+        break;
+      }
+      response = resultResponse(id, await callTool(name, params?.arguments, options));
+      break;
+    }
+    default:
+      response = errorResponse(id, -32601, `方法未实现：${method}`);
+      break;
+  }
+  return isNotification ? null : response;
+}
+
+/** 处理一行原始文本（含 JSON 解析错误映射）。 */
+export async function handleRawMessage(text, options = {}) {
+  let message;
+  try {
+    message = JSON.parse(text);
+  } catch {
+    return errorResponse(null, -32700, '解析失败：消息不是合法 JSON');
+  }
+  return handleMessage(message, options);
+}
+
+/**
+ * 增量解析 stdio 输入：优先换行分隔 JSON，兼容 Content-Length 帧。
+ * @param {(payload: string) => void} onMessage
+ */
+export function createMessageReader(onMessage) {
+  let buffer = '';
+  return {
+    push(chunk) {
+      buffer += String(chunk);
+      for (;;) {
+        const headerMatch = /^Content-Length:\s*(\d+)\s*\r?\n/i.exec(buffer);
+        if (headerMatch) {
+          const crlf = buffer.indexOf('\r\n\r\n');
+          const lf = buffer.indexOf('\n\n');
+          const sepIndex = crlf >= 0 ? crlf : lf;
+          if (sepIndex < 0) return;
+          const sepLength = crlf >= 0 ? 4 : 2;
+          const length = Number(headerMatch[1]);
+          const start = sepIndex + sepLength;
+          if (buffer.length - start < length) return;
+          const payload = buffer.slice(start, start + length);
+          buffer = buffer.slice(start + length);
+          onMessage(payload);
+          continue;
+        }
+        const newline = buffer.indexOf('\n');
+        if (newline < 0) return;
+        const line = buffer.slice(0, newline).replace(/\r$/, '');
+        buffer = buffer.slice(newline + 1);
+        if (line.trim() === '') continue;
+        onMessage(line);
+      }
+    },
+    /** 剩余未处理内容（测试/调试用）。 */
+    pending() {
+      return buffer;
+    },
+  };
+}
+
+/**
+ * 启动 stdio 服务。
+ * @param {object} [options] { input, output, stderr, env, config, fetchImpl }
+ * @returns {{ reader: object, write: (response: object) => void, config: object }}
+ */
+export function startServer(options = {}) {
+  const input = options.input ?? process.stdin;
+  const output = options.output ?? process.stdout;
+  const stderr = options.stderr ?? process.stderr;
+  const config = options.config ?? resolveConfig(options.env ?? process.env);
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+
+  const write = (response) => {
+    if (response === null || response === undefined) return;
+    output.write(`${JSON.stringify(response)}\n`);
+  };
+
+  // 单连接串行处理 tools/call（P1-spec §6.6 M4），保证响应顺序与请求顺序一致。
+  let chain = Promise.resolve();
+  const reader = createMessageReader((payload) => {
+    chain = chain
+      .then(async () => {
+        const response = await handleRawMessage(payload, { config, fetchImpl });
+        write(response);
+      })
+      .catch((err) => {
+        stderr.write(`[sap-center-mcp] 处理消息失败：${err?.message ?? err}\n`);
+        write(errorResponse(null, -32603, `服务内部错误：${err?.message ?? err}`));
+      });
+  });
+
+  if (typeof input.setEncoding === 'function') input.setEncoding('utf8');
+  input.on('data', (chunk) => reader.push(chunk));
+  input.on('error', (err) => stderr.write(`[sap-center-mcp] 输入流错误：${err?.message ?? err}\n`));
+
+  return { reader, write, config };
+}
+
+const entry = process.argv[1];
+const isMain = Boolean(entry) && import.meta.url === pathToFileURL(entry).href;
+if (isMain) {
+  try {
+    startServer();
+  } catch (err) {
+    process.stderr.write(`[sap-center-mcp] 启动失败：${err?.message ?? err}\n`);
+    process.exitCode = 1;
+  }
+}

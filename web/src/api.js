@@ -74,6 +74,9 @@ async function request(method, path, body) {
   return data;
 }
 
+/** P5 反馈统计：GET /feedback/stats（getFeedbackStats 与 feedbackStats 同一实现）。 */
+const feedbackStatsRequest = (query) => request('GET', `/feedback/stats${queryString(query)}`);
+
 /** Center 接口封装；与 client/src/api.mjs 保持同一语义。 */
 export const api = {
   healthz: () => request('GET', '/healthz'),
@@ -86,6 +89,10 @@ export const api = {
   listProjects: (query) => request('GET', `/projects${queryString(query)}`),
   createProject: (input) => request('POST', '/projects', input),
   getProject: (id) => request('GET', `/projects/${encodeURIComponent(id)}`),
+  // P3 §3：只改 review_sla_hours（整数 1–720，null 恢复默认 24）；返回完整 project 行
+  // + sla_effective_hours / sla_source。错误码 PROJECT_NOT_FOUND / PROJECT_SLA_INVALID。
+  updateProject: (id, input) =>
+    request('PATCH', `/projects/${encodeURIComponent(id)}`, input),
 
   listTrunkItems: (query) => request('GET', `/trunk-items${queryString(query)}`),
   createTrunkItem: (input) => request('POST', '/trunk-items', input),
@@ -114,6 +121,11 @@ export const api = {
   listTasks: (query) => request('GET', `/tasks${queryString(query)}`),
   createTask: (input) => request('POST', '/tasks', input),
   getTask: (id) => request('GET', `/tasks/${encodeURIComponent(id)}`),
+  updateTaskSimple: (id, input) => request('PATCH', `/tasks/${encodeURIComponent(id)}`, input),
+  assignTask: (id, input) => request('POST', `/tasks/${encodeURIComponent(id)}/assign`, input),
+  batchAssignTasks: (input) => request('POST', '/tasks/batch-assign', input),
+  getTaskAttribution: (id) => request('GET', `/tasks/${encodeURIComponent(id)}/attribution`),
+  getTaskAttributions: (taskIds) => request('POST', '/tasks/attribution', { task_ids: taskIds }),
   claimTask: (id, input) => request('POST', `/tasks/${encodeURIComponent(id)}/claim`, input),
   releaseTask: (id, input) =>
     request('POST', `/tasks/${encodeURIComponent(id)}/release`, input),
@@ -149,11 +161,28 @@ export const api = {
   listMembers: (projectId) => request('GET', `/projects/${encodeURIComponent(projectId)}/members`),
   addMember: (projectId, input) =>
     request('POST', `/projects/${encodeURIComponent(projectId)}/members`, input),
+  // P4 §3：移除项目成员（只删成员关系，不删 actor/任务/评审历史）。
+  // 返回 { removed: true, project_id, actor_id }；成员不存在 404 MEMBER_NOT_FOUND。
+  removeMember: (projectId, actorId) =>
+    request(
+      'DELETE',
+      `/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(actorId)}`,
+    ),
+
+  // P4 §4 运营洞察（只读）：project_id 省略或 all 为跨项目；返回
+  // generated_at/scope/reviews/tasks/agents/memory。错误码 PROJECT_NOT_FOUND（404）。
+  getInsights: (query) => request('GET', `/insights${queryString(query)}`),
+  getWorkload: (query) => request('GET', `/workload${queryString(query)}`),
 
   // 观测（P5）
   observabilityActors: () => request('GET', '/observability/actors'),
   observabilityStuck: (query) => request('GET', `/observability/stuck${queryString(query)}`),
   observabilityStats: (query) => request('GET', `/observability/stats${queryString(query)}`),
+
+  // P3 §4 Agent 控制台概览（只读）：project_id 省略或 all 为跨项目；返回
+  // generated_at/scope/actors/stuck/stats/mpac。错误码 PROJECT_NOT_FOUND（404）。
+  getAgentOverview: (query) => request('GET', `/agents/overview${queryString(query)}`),
+
   listSubmissions: (taskId) => request('GET', `/tasks/${encodeURIComponent(taskId)}/submissions`),
   createSubmission: (taskId, input) =>
     request('POST', `/tasks/${encodeURIComponent(taskId)}/submissions`, input),
@@ -174,6 +203,31 @@ export const api = {
   listReviews: (id) => request('GET', `/submissions/${encodeURIComponent(id)}/reviews`),
   createReview: (id, input) =>
     request('POST', `/submissions/${encodeURIComponent(id)}/review`, input),
+
+  // P1 Review Workspace（契约见 docs/p1/P1-brief.md §3）
+  // 评审上下文：任务/需求/主干/约定/契约/相关提交/评审/评论/边界/完成条件，一次批量查询。
+  getReviewContext: (submissionId, query) =>
+    request('GET', `/submissions/${encodeURIComponent(submissionId)}/review-context${queryString(query)}`),
+  // 只读 commit patch：需要仓库 local_path，缺失时后端返回 409 REPOSITORY_PATH_MISSING。
+  getSubmissionPatch: (submissionId, hash) =>
+    request('GET', `/submissions/${encodeURIComponent(submissionId)}/patch${queryString({ hash })}`),
+  // 提交评论：只追加不编辑，允许软删除（正文替换 [已删除]）。
+  listSubmissionComments: (submissionId, query) =>
+    request('GET', `/submissions/${encodeURIComponent(submissionId)}/comments${queryString(query)}`),
+  createSubmissionComment: (submissionId, input) =>
+    request('POST', `/submissions/${encodeURIComponent(submissionId)}/comments`, input),
+  deleteSubmissionComment: (submissionId, commentId, input) =>
+    request(
+      'DELETE',
+      `/submissions/${encodeURIComponent(submissionId)}/comments/${encodeURIComponent(commentId)}`,
+      input,
+    ),
+
+  // P1 Memory Panel（契约见 docs/p1/P1-brief.md §4）
+  // 记忆分层 registry：profile / layers / read_profiles / invariants；缺失时后端 503 MEMORY_REGISTRY_MISSING。
+  getMemoryLayers: () => request('GET', '/memory/layers'),
+  // 项目记忆健康：quality 8 项 + quality_definitions + ratios（分母 0 为 null）+ gaps（≤ 50）。
+  getMemoryHealth: (query) => request('GET', `/memory/health${queryString(query)}`),
 
   listTrunkChanges: (query) => request('GET', `/trunk-changes${queryString(query)}`),
   createTrunkChange: (input) => request('POST', '/trunk-changes', input),
@@ -301,6 +355,37 @@ export const api = {
   listNotificationPrefs: (query) => request('GET', `/notification-prefs${queryString(query)}`),
   saveNotificationPrefs: (input) => request('PUT', '/notification-prefs', input),
 
+  // P0：今日聚合 / 收件箱 / 全局搜索（契约见 docs/p0/P0-brief.md §3.1–§3.3）
+  today: (query) => request('GET', `/today${queryString(query)}`),
+  inbox: (query) => request('GET', `/inbox${queryString(query)}`),
+  search: (query) => request('GET', `/search${queryString(query)}`),
+  quickChange: (input) => request('POST', '/quick-changes', input),
+
+  // P2：评审列表（项目内 / project_id=all 跨项目；契约见 docs/p2/P2-brief.md §3）。
+  // 命名避开 P1 的 listReviews(submissionId)（/submissions/:id/reviews），否则会覆盖同名键。
+  listReviewQueue: (query) => request('GET', `/reviews${queryString(query)}`),
+
+  // P5：真实使用反馈闭环（契约见 docs/p5/P5-brief.md §3）。
+  // POST 拒绝客户端 status/linked_*/triaged_*/resolution_note/created_at/feedback_id
+  // （400 FEEDBACK_FIELD_FORBIDDEN）；actor_id 有 token 时以服务端解析的认证主体为准。
+  createFeedback: (input) => request('POST', '/feedback', input),
+  // 列表：project_id 省略或 all = 跨项目；counts 不受 status 影响；
+  // total/has_more 按 status 过滤重算；limit 默认 20 最大 50，offset 上限 1000。
+  listFeedback: (query) => request('GET', `/feedback${queryString(query)}`),
+  // 详情：完整行 + events + project_name + actor_name + linked_requirement + linked_task。
+  getFeedback: (id) => request('GET', `/feedback/${encodeURIComponent(id)}`),
+  // 分诊：status/severity 必须是合法枚举；无 token 时 actor_id 必须由 body 提供。
+  updateFeedback: (id, patch) =>
+    request('PATCH', `/feedback/${encodeURIComponent(id)}`, patch),
+  // 转需求：幂等（已有 linked_requirement_id 直接返回原需求）；
+  // rejected/duplicate/closed 返回 409 FEEDBACK_CONVERT_FORBIDDEN。
+  convertFeedback: (id, input) =>
+    request('POST', `/feedback/${encodeURIComponent(id)}/convert`, input),
+  // 统计：days 默认 14 最大 90；counts/by_* 为全量口径，trend 为窗口口径；by_page 最多 20 条。
+  getFeedbackStats: feedbackStatsRequest,
+  // 别名：与 Insights.vue 的反馈指标组命名保持一致。
+  feedbackStats: feedbackStatsRequest,
+
   // 运行可靠性（E 枝）
   adminHealth: () => request('GET', '/admin/health'),
   createBackup: (input) => request('POST', '/admin/backup', input),
@@ -332,5 +417,6 @@ export function errorMessage(err, fallback = '操作失败') {
   if (!err) return fallback;
   if (err.code === 'NETWORK_ERROR') return err.message;
   if (err.code === 'AI_NOT_CONFIGURED') return 'Center 未配置模型：请设置 SAP_LLM_BASE_URL 与 SAP_LLM_API_KEY';
+  if (err.code === 'SEARCH_QUERY_REQUIRED') return '请输入搜索内容';
   return err.message || fallback;
 }

@@ -31,6 +31,7 @@ import { run as runAgent } from '../src/commands/agent.mjs';
 import { run as runCaps } from '../src/commands/caps.mjs';
 import { run as runCandidates } from '../src/commands/candidates.mjs';
 import { run as runObserve } from '../src/commands/observe.mjs';
+import { run as runFeedback } from '../src/commands/feedback.mjs';
 import { run as runMaterial } from '../src/commands/material.mjs';
 import { run as runQuestion } from '../src/commands/question.mjs';
 import { run as runJudgment } from '../src/commands/judgment.mjs';
@@ -41,6 +42,7 @@ import { run as runRepo } from '../src/commands/repo.mjs';
 import { run as runTask } from '../src/commands/task.mjs';
 import { run as runSubscribe } from '../src/commands/subscribe.mjs';
 import { run as runVerify } from '../src/commands/verify.mjs';
+import { run as runQuick } from '../src/commands/quick.mjs';
 
 /** 提取全局 --token：写入 SAP_TOKEN 后从参数里移除，避免各命令重复处理。 */
 function extractToken(argv) {
@@ -95,6 +97,7 @@ const handlers = new Map([
   ['caps', runCaps],
   ['candidates', runCandidates],
   ['observe', runObserve],
+  ['feedback', runFeedback],
   ['material', runMaterial],
   ['question', runQuestion],
   ['judgment', runJudgment],
@@ -105,6 +108,7 @@ const handlers = new Map([
   ['verify', runVerify],
   ['task', runTask],
   ['subscribe', runSubscribe],
+  ['quick', runQuick],
 ]);
 
 function main(argv) {

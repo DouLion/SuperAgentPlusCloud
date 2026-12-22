@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS projects (
   status        TEXT NOT NULL DEFAULT 'active'
                 CHECK (status IN ('active', 'paused', 'archived')),
   policy_ref    TEXT,
+  review_sla_hours INTEGER,
+  assignment_sla_hours INTEGER,
   created_at    TEXT NOT NULL,
   created_by    TEXT
 );
@@ -146,6 +148,13 @@ CREATE TABLE IF NOT EXISTS tasks (
                        CHECK (concern IN ('data_source', 'processing', 'presentation',
                                           'acceptance', 'integration', 'other')),
   allowed_paths        TEXT NOT NULL DEFAULT '[]',
+  assignee_id          TEXT,
+  assigned_by          TEXT,
+  assigned_at          TEXT,
+  assignment_source    TEXT,
+  is_simple            INTEGER NOT NULL DEFAULT 0,
+  simple_change        TEXT,
+  updated_at           TEXT,
   created_by           TEXT,
   created_at           TEXT NOT NULL
 );
@@ -153,6 +162,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks (project_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks (status);
 CREATE INDEX IF NOT EXISTS idx_tasks_requirement ON tasks (requirement_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks (assignee_id);
 
 -- 认领 --------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS claims (
@@ -214,6 +224,26 @@ CREATE TABLE IF NOT EXISTS reviews (
 );
 
 CREATE INDEX IF NOT EXISTS idx_reviews_submission ON reviews (submission_id);
+
+-- 提交评论（P1 §3.3）------------------------------------------------------
+-- 评审者、提交者与 Agent 的讨论上下文：正文不可编辑；删除是软删除，
+-- 正文替换为 [已删除]，作者 / 时间 / author_type 快照保留。
+CREATE TABLE IF NOT EXISTS submission_comments (
+  comment_id    TEXT PRIMARY KEY,
+  submission_id TEXT NOT NULL REFERENCES submissions (submission_id),
+  author_id     TEXT,
+  -- 写入时的主体类型快照：human | agent | service | legacy。
+  author_type   TEXT NOT NULL DEFAULT 'legacy'
+                CHECK (author_type IN ('human', 'agent', 'service', 'legacy')),
+  body          TEXT NOT NULL,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT,
+  deleted_at    TEXT,
+  deleted_by    TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_submission_comments_submission
+  ON submission_comments (submission_id, created_at);
 
 -- 主干变更 ----------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS trunk_changes (
@@ -721,3 +751,42 @@ CREATE TABLE IF NOT EXISTS judgment_points (
 
 CREATE INDEX IF NOT EXISTS idx_judgment_points_requirement
   ON judgment_points (requirement_id, order_index);
+
+-- 真实使用反馈（P5 §2）-------------------------------------------------------
+-- 反馈是 Center 业务记录，不是公共记忆；project_id 可空（跨项目收集）。
+CREATE TABLE IF NOT EXISTS feedback_items (
+  feedback_id   TEXT PRIMARY KEY,
+  project_id    TEXT,
+  actor_id      TEXT,
+  kind          TEXT NOT NULL
+                CHECK (kind IN ('bug', 'feature', 'improvement', 'question', 'praise')),
+  title         TEXT NOT NULL,
+  body          TEXT,
+  expected      TEXT,
+  actual        TEXT,
+  steps         TEXT,
+  page_url      TEXT,
+  browser       TEXT,
+  app_version   TEXT,
+  severity      TEXT NOT NULL DEFAULT 'normal'
+                CHECK (severity IN ('low', 'normal', 'high', 'critical')),
+  status        TEXT NOT NULL DEFAULT 'new'
+                CHECK (status IN ('new', 'triaged', 'accepted', 'rejected',
+                                  'duplicate', 'implemented', 'closed')),
+  source        TEXT NOT NULL DEFAULT 'web'
+                CHECK (source IN ('web', 'cli', 'mcp', 'api')),
+  tags          TEXT NOT NULL DEFAULT '[]',
+  attachments   TEXT NOT NULL DEFAULT '[]',
+  linked_requirement_id TEXT,
+  linked_task_id TEXT,
+  resolution_note TEXT,
+  triaged_by    TEXT,
+  triaged_at    TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_feedback_items_project ON feedback_items (project_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_items_status ON feedback_items (status);
+CREATE INDEX IF NOT EXISTS idx_feedback_items_kind ON feedback_items (kind);
+CREATE INDEX IF NOT EXISTS idx_feedback_items_created ON feedback_items (created_at);

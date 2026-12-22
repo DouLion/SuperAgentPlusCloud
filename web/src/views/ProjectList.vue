@@ -1,14 +1,24 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage } from '../api.js';
 import { formatTime } from '../status.js';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import IdText from '../components/IdText.vue';
+import { copyText } from '../ids.js';
+import {
+  PROJECT_INIT_COMMAND,
+  PROJECT_MANIFEST_FILE,
+  PROJECT_WORKSPACE_FIELDS,
+  useActor,
+  projectManifestTemplate,
+} from '../actor.js';
+import QuickChangeDialog from '../components/QuickChangeDialog.vue';
 import { go } from '../nav.js';
 
+const route = useRoute();
 const router = useRouter();
 
 const projects = ref([]);
@@ -17,6 +27,34 @@ const loading = ref(false);
 const dialogVisible = ref(false);
 const submitting = ref(false);
 const creatingDemo = ref(false);
+const quickVisible = ref(false);
+const quickProject = ref(null);
+const { actorId } = useActor();
+
+// 项目工作区（P0 §3.5）：展示 sap.project.json 模板与字段，供复制对照。
+const workspaceVisible = ref(false);
+const manifestFile = PROJECT_MANIFEST_FILE;
+const initCommand = PROJECT_INIT_COMMAND;
+const manifestFields = PROJECT_WORKSPACE_FIELDS;
+const manifestPreview = projectManifestTemplate();
+
+async function copyManifest() {
+  const ok = await copyText(manifestPreview);
+  if (ok) ElMessage.success(`已复制 ${PROJECT_MANIFEST_FILE} 模板`);
+  else ElMessage.error('复制失败，请手动选择文本');
+}
+
+function openQuick(project) {
+  quickProject.value = project;
+  quickVisible.value = true;
+}
+
+function onQuickCreated(created) {
+  const taskId = created?.task?.task_id;
+  if (taskId && quickProject.value?.project_id) {
+    go(router, 'task-detail', { id: quickProject.value.project_id, taskId });
+  }
+}
 
 const form = reactive({
   name: '',
@@ -716,7 +754,11 @@ async function createDemo() {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  // 深链：/projects?workspace=1 直接打开工作区模板对话框。
+  if (route.query.workspace === '1') workspaceVisible.value = true;
+  load();
+});
 </script>
 
 <template>
@@ -736,6 +778,41 @@ onMounted(load);
         </el-button>
       </div>
     </div>
+
+    <el-card class="card-gap workspace-card" shadow="never">
+      <template #header>
+        <div class="workspace-head">
+          <div>
+            <div class="workspace-title">项目工作区</div>
+            <div class="workspace-hint">
+              用 <span class="mono">{{ manifestFile }}</span>
+              把 Center 项目、代码仓库、记忆 registry/profile 与 Agent 绑定到本地仓库；由
+              <span class="mono">{{ initCommand.split(' ')[0] }} {{ initCommand.split(' ')[1] }}</span>
+              生成，已有文件不会被覆盖。
+            </div>
+          </div>
+          <div class="workspace-actions">
+            <el-button size="small" @click="copyManifest">
+              <el-icon><DocumentCopy /></el-icon>
+              复制模板
+            </el-button>
+            <el-button size="small" text @click="workspaceVisible = true">查看完整模板</el-button>
+          </div>
+        </div>
+      </template>
+
+      <el-descriptions :column="2" size="small" border>
+        <el-descriptions-item
+          v-for="field in manifestFields"
+          :key="field.key"
+          :label="field.key"
+        >
+          {{ field.label }}：{{ field.note }}
+        </el-descriptions-item>
+      </el-descriptions>
+
+      <pre class="workspace-code">{{ manifestPreview }}</pre>
+    </el-card>
 
     <EmptyState v-if="!loading && rows.length === 0" description="">
       <el-button type="primary" plain :loading="creatingDemo" @click="createDemo">创建演示项目</el-button>
@@ -796,6 +873,9 @@ onMounted(load);
             <el-button size="small" type="primary" plain @click="go(router, 'dashboard', { id: row.project.project_id })">
               进入项目
             </el-button>
+            <el-button size="small" :disabled="!actorId" @click="openQuick(row.project)">
+              快速改动
+            </el-button>
             <el-dropdown @command="(name) => go(router, name, { id: row.project.project_id })">
               <el-button size="small">
                 更多
@@ -839,10 +919,90 @@ onMounted(load);
         <el-button type="primary" :loading="submitting" @click="submitCreate">创建</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="workspaceVisible"
+      :title="`项目工作区模板（${manifestFile}）`"
+      width="640px"
+    >
+      <el-alert type="info" :closable="false" show-icon class="card-gap">
+        <template #title>
+          生成命令：<span class="mono">{{ initCommand }}</span>
+        </template>
+      </el-alert>
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="project_id 为 null 表示尚未关联 Center 项目；--id 为空时按契约保留 null，后续再关联。"
+        class="card-gap"
+      />
+      <pre class="workspace-code workspace-code--dialog">{{ manifestPreview }}</pre>
+      <template #footer>
+        <el-button @click="workspaceVisible = false">关闭</el-button>
+        <el-button type="primary" @click="copyManifest">复制模板</el-button>
+      </template>
+    </el-dialog>
+
+    <QuickChangeDialog
+      v-model="quickVisible"
+      :project-id="quickProject?.project_id || ''"
+      :actor-id="actorId"
+      @created="onQuickCreated"
+    />
   </div>
 </template>
 
 <style scoped>
+.workspace-card {
+  margin-bottom: 16px;
+}
+
+.workspace-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.workspace-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.workspace-hint {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--sap-muted);
+  line-height: 1.6;
+}
+
+.workspace-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.workspace-code {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  max-height: 240px;
+  overflow: auto;
+  background: var(--sap-bg-soft);
+  border: 1px solid var(--sap-border-soft);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--sap-text-secondary);
+}
+
+.workspace-code--dialog {
+  max-height: 320px;
+  margin-top: 0;
+}
+
 .card-head {
   display: flex;
   align-items: flex-start;
