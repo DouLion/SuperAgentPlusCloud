@@ -87,7 +87,7 @@ function baseInput(overrides = {}) {
     project_id: projectId,
     title: '修一下登录跳转',
     description: '登录后回到上一页',
-    kind: 'bug',
+    kind: 'issue',
     actor_id: actorId,
     serves_item_ids: [itemId],
     done_when: ['登录后回到上一页'],
@@ -110,7 +110,7 @@ test('快速改动：事务内一次创建需求/评估/决定/任务并写事�
   assert.equal(result.requirement.project_id, projectId);
   assert.match(result.requirement.raw_text, /修一下登录跳转/);
   assert.match(result.requirement.raw_text, /登录后回到上一页/);
-  assert.equal(result.requirement.kind, 'bug');
+  assert.equal(result.requirement.kind, 'issue');
   assert.equal(result.requirement.author, actorId);
   assert.equal(result.requirement.status, 'accepted');
 

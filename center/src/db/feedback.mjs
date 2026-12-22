@@ -35,15 +35,16 @@ export const FEEDBACK_SOURCES = ['web', 'cli', 'mcp', 'api'];
 
 /** 反馈类型 → 需求类型（转需求时的默认映射）。 */
 export const FEEDBACK_KIND_TO_REQUIREMENT = {
-  bug: 'bug',
-  feature: 'feature',
-  improvement: 'optimization',
-  question: 'other',
-  praise: 'other',
+  // P13：需求类型简化为 issue / improvement / change。
+  bug: 'issue',
+  feature: 'improvement',
+  improvement: 'improvement',
+  question: 'issue',
+  praise: 'improvement',
 };
 
-/** 需求类型（与 requirements.kind 的 CHECK 一致）。 */
-const REQUIREMENT_KINDS = ['bug', 'optimization', 'feature', 'direction', 'constraint', 'other'];
+/** 需求类型（P13 起为 3 种；旧值由 normalizeRequirementKind 映射）。 */
+const REQUIREMENT_KINDS = ['issue', 'improvement', 'change'];
 
 const INSERT_FEEDBACK = `INSERT INTO feedback_items (
   feedback_id, project_id, actor_id, kind, title, body, expected, actual, steps,
@@ -508,7 +509,7 @@ export function convertFeedback(db, feedbackId, input = {}) {
 
   const rawKind = pick(input, 'kind');
   const kind = rawKind === undefined
-    ? (FEEDBACK_KIND_TO_REQUIREMENT[feedback.kind] ?? 'other')
+    ? (FEEDBACK_KIND_TO_REQUIREMENT[feedback.kind] ?? 'issue')
     : assertEnum(rawKind, REQUIREMENT_KINDS, 'REQUIREMENT_KIND_INVALID', '类型');
 
   const rawText = pick(input, 'raw_text', 'rawText')

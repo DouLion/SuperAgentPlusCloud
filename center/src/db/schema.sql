@@ -57,9 +57,10 @@ CREATE TABLE IF NOT EXISTS requirements (
   author           TEXT,
   source_ref       TEXT,
   raw_text         TEXT NOT NULL,
-  -- 需求类型：缺陷 / 优化 / 新功能 / 方向性提案 / 约束变更；类型不同，评估与拆解问的问题不同。
+  -- 需求类型（P13 简化）：问题 / 改进 / 变更；旧值 bug/optimization/feature/direction/constraint/other 由迁移映射。
   kind             TEXT NOT NULL DEFAULT 'other'
-                   CHECK (kind IN ('bug', 'optimization', 'feature',
+                   CHECK (kind IN ('issue', 'improvement', 'change',
+                                   'bug', 'optimization', 'feature',
                                    'direction', 'constraint', 'other')),
   attachments      TEXT NOT NULL DEFAULT '[]',
   claimed_level    TEXT,

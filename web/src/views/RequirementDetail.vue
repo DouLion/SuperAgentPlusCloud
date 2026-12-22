@@ -64,6 +64,7 @@ const planGroups = computed(() => {
   return [...groups.entries()].map(([concern, items]) => ({ concern, items }));
 });
 
+// P13：方向性提案已并入 change；旧数据仍是 direction 时继续显示判断点面板。
 const isDirection = computed(() => requirement.value?.kind === 'direction');
 
 const adoptForm = reactive({

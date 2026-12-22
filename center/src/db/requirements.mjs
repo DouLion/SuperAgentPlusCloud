@@ -9,6 +9,7 @@ import {
   CONFIDENCE_LEVELS,
   DECISION_CONCLUSIONS,
   DECISION_STATUS_MAP,
+  LEGACY_REQUIREMENT_KIND_MAP,
   LEVELS,
   PROPOSED_ACTIONS,
   REQUIREMENT_KINDS,
@@ -33,9 +34,14 @@ const INSERT_REQUIREMENT = `INSERT INTO requirements (
   claimed_level, claimed_reason, related_item_ids, status, final_level, created_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
-/** 需求类型校验：类型决定后面怎么评估、怎么拆，不允许随便填。 */
-export function normalizeRequirementKind(value, fallback = 'other') {
+/**
+ * 需求类型校验（P13）：接受新枚举；旧枚举自动映射到新枚举，保证旧数据与旧客户端可读可写。
+ */
+export function normalizeRequirementKind(value, fallback = 'issue') {
   if (value === undefined || value === null || value === '') return fallback;
+  if (Object.prototype.hasOwnProperty.call(LEGACY_REQUIREMENT_KIND_MAP, value)) {
+    return LEGACY_REQUIREMENT_KIND_MAP[value];
+  }
   if (!REQUIREMENT_KINDS.includes(value)) {
     throw codedError('REQUIREMENT_KIND_INVALID', `非法的需求类型：${value}`, 400);
   }
@@ -236,31 +242,26 @@ function parseAssessment(row) {
 
 /** 方案列表：至少两项，每项有 name 与 tradeoff，且必须包含「不做」。 */
 function normalizeOptions(value) {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw codedError('ASSESSMENT_OPTIONS_INCOMPLETE', '评估必须给出可选方案，且至少包含「不做」', 400);
+  // P13：方案可选。为空表示「暂无备选」，不再强制包含「不做」。
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) {
+    throw codedError('ASSESSMENT_OPTIONS_INVALID', 'options 必须是数组', 400);
   }
-  const options = value.map((item, index) => {
+  return value.map((item, index) => {
     if (!item || typeof item !== 'object') {
-      throw codedError('ASSESSMENT_OPTIONS_INCOMPLETE', `第 ${index + 1} 个方案必须是对象`, 400);
+      throw codedError('ASSESSMENT_OPTIONS_INVALID', `第 ${index + 1} 个方案必须是对象`, 400);
     }
     const name = pick(item, 'name');
-    const tradeoff = pick(item, 'tradeoff');
     if (!name || String(name).trim() === '') {
-      throw codedError('ASSESSMENT_OPTIONS_INCOMPLETE', `第 ${index + 1} 个方案缺少 name`, 400);
+      throw codedError('ASSESSMENT_OPTIONS_INVALID', `第 ${index + 1} 个方案缺少 name`, 400);
     }
-    if (!tradeoff || String(tradeoff).trim() === '') {
-      throw codedError('ASSESSMENT_OPTIONS_INCOMPLETE', `方案「${name}」缺少 tradeoff`, 400);
-    }
+    const tradeoff = pick(item, 'tradeoff');
     return {
       name: String(name).trim(),
-      tradeoff: String(tradeoff).trim(),
+      tradeoff: tradeoff ? String(tradeoff).trim() : '',
       recommended: item.recommended === true,
     };
   });
-  if (!options.some((option) => option.name === '不做')) {
-    throw codedError('ASSESSMENT_OPTIONS_INCOMPLETE', '方案必须包含 name 为「不做」的选项', 400);
-  }
-  return options;
 }
 
 /** 风险列表：每项有 text，level 可选但必须是 low/medium/high。 */
@@ -365,18 +366,11 @@ export function createAssessment(db, input = {}) {
     throw codedError('ASSESSMENT_NEEDS_PEOPLE_INVALID', 'needs_people 必须是数组', 400);
   }
 
-  // 需求类型：评估时确认；未确认且需求仍是 other 时拒绝，避免「类型不明就评估」。
+  // 需求类型：评估时可确认；P13 起不再强制（类型不明也能评估）。
   const kindConfirmedRaw = pick(input, 'kind_confirmed', 'kindConfirmed');
   const kindConfirmed = kindConfirmedRaw === undefined
     ? undefined
     : normalizeRequirementKind(kindConfirmedRaw);
-  if (requirement.kind === 'other' && !kindConfirmed) {
-    throw codedError(
-      'REQUIREMENT_KIND_REQUIRED',
-      '需求类型未确认：请在评估中给出 kind_confirmed（bug/optimization/feature/direction/constraint）',
-      400,
-    );
-  }
 
   const assessorId = pick(input, 'assessor_id', 'assessorId');
   const now = pick(input, 'created_at', 'createdAt') ?? nowIso();
@@ -401,8 +395,8 @@ export function createAssessment(db, input = {}) {
     encodeJson(needsPeople === undefined ? [] : needsPeople),
   );
 
-  // 需求类型仍是 other 且评估确认了类型：同步到需求上。
-  if (requirement.kind === 'other' && kindConfirmed) {
+  // 需求仍是默认类型且评估确认了类型：同步到需求上。
+  if (requirement.kind === 'issue' && kindConfirmed) {
     updateRequirementStatus(db, requirementId, requirement.status, {
       kind: kindConfirmed,
       actor: assessorId ?? assessorType,
@@ -488,9 +482,17 @@ export function createDecision(db, input = {}) {
   const requirement = getRequirement(db, requirementId);
   if (!requirement) throw new Error(`需求不存在：${requirementId}`);
 
-  // 方向性需求不整条通过：必须先拆判断点，且全部裁决完毕。
+  // P13：新类型不再按 kind 强制门禁；只要建了判断点，仍要求全部裁决。
+  // 旧数据（kind=direction）继续沿用历史门禁，保证行为不变。
   if (conclusion === 'accepted' || conclusion === 'relevelled') {
-    assertDirectionJudged(db, requirement);
+    if (requirement.kind === 'direction') {
+      assertDirectionJudged(db, requirement);
+    } else {
+      const hasJudgments = db.prepare(
+        'SELECT COUNT(*) AS n FROM judgment_points WHERE requirement_id = ?',
+      ).get(requirementId);
+      if (Number(hasJudgments?.n ?? 0) > 0) assertDirectionJudged(db, requirement);
+    }
   }
 
   const now = pick(input, 'confirmed_at', 'confirmedAt') ?? nowIso();

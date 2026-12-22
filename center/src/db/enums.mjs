@@ -25,15 +25,28 @@ export const REQUIREMENT_STATUSES = [
   'cancelled',
 ];
 
-/** 需求类型：不同询问方式，不是优先级。 */
-export const REQUIREMENT_KINDS = [
-  'bug',          // 缺陷：有明确对错
-  'optimization', // 优化：能用但想更好
-  'feature',      // 新功能：增加能力
-  'direction',    // 方向性提案：大方向，细节未定
-  'constraint',   // 约束变更：换库/协议/部署
-  'other',        // 尚未归类
-];
+/**
+ * 需求类型（P13 简化）：3 种，不再细分。
+ * 旧枚举映射：bug/other → issue；optimization/feature → improvement；direction/constraint → change。
+ */
+export const REQUIREMENT_KINDS = ['issue', 'improvement', 'change'];
+
+/** 旧需求类型 → 新类型；旧数据迁移与兼容读取用。 */
+export const LEGACY_REQUIREMENT_KIND_MAP = Object.freeze({
+  bug: 'issue',
+  other: 'issue',
+  optimization: 'improvement',
+  feature: 'improvement',
+  direction: 'change',
+  constraint: 'change',
+});
+
+/** 需求类型中文标签。 */
+export const REQUIREMENT_KIND_LABELS = Object.freeze({
+  issue: '问题',
+  improvement: '改进',
+  change: '变更',
+});
 
 /** 评估置信度。 */
 export const CONFIDENCE_LEVELS = ['high', 'medium', 'low'];

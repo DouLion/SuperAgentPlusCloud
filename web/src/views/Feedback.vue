@@ -69,19 +69,16 @@ const SOURCE_TEXT = Object.fromEntries(SOURCE_OPTIONS.map((one) => [one.value, o
 
 /** 转需求时反馈类型 → 需求类型（与 center/src/db/feedback.mjs 映射一致）。 */
 const KIND_TO_REQUIREMENT = {
-  bug: 'bug',
-  feature: 'feature',
-  improvement: 'optimization',
-  question: 'other',
-  praise: 'other',
+  bug: 'issue',
+  feature: 'improvement',
+  improvement: 'improvement',
+  question: 'issue',
+  praise: 'improvement',
 };
 const REQUIREMENT_KIND_OPTIONS = [
-  { value: 'bug', label: '缺陷' },
-  { value: 'optimization', label: '优化' },
-  { value: 'feature', label: '新功能' },
-  { value: 'direction', label: '方向性提案' },
-  { value: 'constraint', label: '约束变更' },
-  { value: 'other', label: '未分类' },
+  { value: 'issue', label: '问题' },
+  { value: 'improvement', label: '改进' },
+  { value: 'change', label: '变更' },
 ];
 
 const EVENT_TEXT = {

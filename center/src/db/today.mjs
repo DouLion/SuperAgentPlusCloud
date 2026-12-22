@@ -37,6 +37,9 @@ const TASK_REWORK = "status = 'rework'";
 const CHANGE_OPEN = "status = 'proposed'";
 
 const REQUIREMENT_KIND_LABELS = {
+  issue: '问题',
+  improvement: '改进',
+  change: '变更',
   bug: '缺陷',
   optimization: '优化',
   feature: '新功能',

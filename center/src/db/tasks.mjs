@@ -28,17 +28,20 @@ const INSERT_TASK = `INSERT INTO tasks (
   assignment_source, is_simple, simple_change, created_by, created_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
-/** 关注点校验：非法值直接拒绝，缺省为 other。 */
+/**
+ * 关注点校验（P13）：可选，缺省 other。
+ * 旧枚举（data_source/processing/presentation/acceptance/integration）仍接受，用于兼容历史数据。
+ */
 export function normalizeConcern(value) {
   if (value === undefined || value === null || value === '') return 'other';
-  if (!TASK_CONCERNS.includes(value)) {
+  if (!TASK_CONCERNS.includes(value) && value !== 'none') {
     throw codedError(
       'TASK_CONCERN_INVALID',
-      `非法的关注点：${value}（可选 ${TASK_CONCERNS.join(' / ')}）`,
+      `非法的关注点：${value}（可选 ${[...TASK_CONCERNS, 'none'].join(' / ')}，留空表示未分类）`,
       400,
     );
   }
-  return value;
+  return value === 'none' ? 'other' : value;
 }
 
 /**

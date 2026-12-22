@@ -65,7 +65,7 @@ const dialogVisible = ref(false);
 const submitting = ref(false);
 const form = reactive({
   raw_text: '',
-  kind: 'other',
+  kind: 'issue',
   claimed_level: '',
   claimed_reason: '',
   source_ref: '',
@@ -187,7 +187,7 @@ async function dropQuestionRow(row) {
 
 function openCreate() {  Object.assign(form, {
     raw_text: '',
-    kind: 'other',
+    kind: 'issue',
     claimed_level: '',
     claimed_reason: '',
     source_ref: '',

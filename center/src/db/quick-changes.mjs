@@ -12,11 +12,11 @@ import { getTrunkItem } from './trunk.mjs';
 import { normalizeDoneWhen } from './checklist.mjs';
 import { codedError, pick } from './json.mjs';
 
-/** 快速改动允许的需求类型（Q5）。 */
-export const QUICK_CHANGE_KINDS = ['bug', 'optimization', 'feature', 'other'];
+/** 快速改动允许的需求类型（P13：只允许问题类）。 */
+export const QUICK_CHANGE_KINDS = ['issue'];
 
 /** 明确禁止走快速通道的高影响类型：返回 422 QUICK_CHANGE_LEVEL_FORBIDDEN。 */
-export const QUICK_CHANGE_FORBIDDEN_KINDS = ['direction', 'constraint'];
+export const QUICK_CHANGE_FORBIDDEN_KINDS = ['improvement', 'change'];
 
 /** 快速改动固定的影响等级：L4 = 局部影响最低。 */
 export const QUICK_CHANGE_LEVEL = 'L4';

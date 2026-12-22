@@ -411,14 +411,14 @@ test('POST /feedback/:id/convert：创建需求并回填 linked_requirement_id',
 
   const { status, body } = await post(`/feedback/${created.body.feedback_id}/convert`, {
     actor_id: actor.actor_id,
-    kind: 'bug',
+    kind: 'issue',
     raw_text: '评审列表加载更多后重复一行',
   });
 
   assert.equal(status, 201);
   assert.match(body.requirement.requirement_id, /^req_/);
   assert.equal(body.requirement.project_id, project.project_id);
-  assert.equal(body.requirement.kind, 'bug');
+  assert.equal(body.requirement.kind, 'issue');
   assert.equal(body.requirement.raw_text, '评审列表加载更多后重复一行');
   assert.equal(body.requirement.source_ref, `feedback:${created.body.feedback_id}`);
   assert.equal(body.requirement.status, 'submitted');
@@ -455,8 +455,8 @@ test('POST /feedback/:id/convert：project_id 默认取反馈项目；已 accept
 
   assert.equal(status, 201);
   assert.equal(body.requirement.project_id, project.project_id);
-  // improvement → optimization
-  assert.equal(body.requirement.kind, 'optimization');
+  // P13：improvement → improvement
+  assert.equal(body.requirement.kind, 'improvement');
   // 当前是 triaged，转需求后进入 accepted。
   assert.equal(body.feedback.status, 'accepted');
   assert.equal(body.feedback.linked_requirement_id, body.requirement.requirement_id);

@@ -64,7 +64,8 @@ function create(patch) {
 
 test('评估格式：完整字段往返一致', () => {
   const created = create({});
-  assert.equal(created.kind_confirmed, 'feature');
+  // P13：旧枚举 feature 自动映射为 improvement。
+  assert.equal(created.kind_confirmed, 'improvement');
   assert.equal(created.confidence, 'medium');
   assert.deepEqual(created.needs_people, ['后端', '数据']);
   assert.equal(created.options.length, 2);
@@ -74,31 +75,18 @@ test('评估格式：完整字段往返一致', () => {
   assert.equal(created.impact_modules[0].type, 'module');
 });
 
-test('评估格式：缺「不做」方案被拒', () => {
-  assert.throws(
-    () => create({ options: [{ name: '只做一次', tradeoff: '治标' }] }),
-    (error) => {
-      assert.equal(error.code, 'ASSESSMENT_OPTIONS_INCOMPLETE');
-      assert.equal(error.status, 400);
-      assert.match(error.message, /不做/);
-      return true;
-    },
-  );
+test('评估格式（P13）：方案可选，不强制「不做」', () => {
+  const created = create({ options: [{ name: '只做一次', tradeoff: '治标' }] });
+  assert.equal(created.options.length, 1);
 });
 
-test('评估格式：方案缺 name 或 tradeoff 被拒', () => {
+test('评估格式：方案缺 name 被拒；空数组允许（暂无备选）', () => {
   assert.throws(
-    () => create({ options: [{ name: '不做', tradeoff: '' }, { name: '做', tradeoff: 'x' }] }),
-    (error) => error.code === 'ASSESSMENT_OPTIONS_INCOMPLETE',
+    () => create({ options: [{ name: '', tradeoff: 'x' }] }),
+    (error) => error.code === 'ASSESSMENT_OPTIONS_INVALID',
   );
-  assert.throws(
-    () => create({ options: [{ name: '', tradeoff: 'x' }, { name: '不做', tradeoff: 'y' }] }),
-    (error) => error.code === 'ASSESSMENT_OPTIONS_INCOMPLETE',
-  );
-  assert.throws(
-    () => create({ options: [] }),
-    (error) => error.code === 'ASSESSMENT_OPTIONS_INCOMPLETE',
-  );
+  const empty = create({ options: [] });
+  assert.deepEqual(empty.options, []);
 });
 
 test('评估格式：风险缺 text 或等级非法被拒', () => {

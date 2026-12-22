@@ -171,7 +171,8 @@ export const OPTIONS = {
   conclusions: ['accepted', 'relevelled', 'needs_info', 'rejected', 'deferred'],
   assessorTypes: ['human', 'rule', 'AI'],
   requirementStatuses: ['submitted', 'needs_info', 'assessed', 'accepted', 'rejected', 'cancelled'],
-  requirementKinds: ['bug', 'optimization', 'feature', 'direction', 'constraint', 'other'],
+  // P13：需求类型简化为 3 种。
+  requirementKinds: ['issue', 'improvement', 'change'],
   confidenceLevels: ['high', 'medium', 'low'],
   questionScenes: ['meeting', 'im', 'issue', 'other'],
   taskStatuses: ['draft', 'open', 'claimed', 'submitted', 'rework', 'accepted', 'closed', 'cancelled'],
@@ -205,6 +206,9 @@ export const TRUNK_KIND_TEXT = {  goal: '目标',
 };
 
 export const REQUIREMENT_KIND_TEXT = {
+  issue: '问题',
+  improvement: '改进',
+  change: '变更',
   bug: '缺陷',
   optimization: '优化',
   feature: '新功能',
@@ -214,6 +218,9 @@ export const REQUIREMENT_KIND_TEXT = {
 };
 
 export const REQUIREMENT_KIND_TAG = {
+  issue: 'danger',
+  improvement: 'primary',
+  change: 'warning',
   bug: 'danger',
   optimization: 'warning',
   feature: 'primary',

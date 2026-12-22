@@ -27,7 +27,7 @@ import { createServer } from '../src/server.mjs';
 
 /** 评估固定格式必填字段：缺任一项 AI_BAD_RESPONSE。 */
 const ASSESS_FORMAT = {
-  kind_confirmed: 'optimization',
+  kind_confirmed: 'improvement',
   impact_modules: [{ type: 'module', ref: 'export', note: '导出逻辑' }],
   options: [
     { name: '不做', tradeoff: '继续超时' },

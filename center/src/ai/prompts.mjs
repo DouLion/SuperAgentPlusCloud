@@ -40,8 +40,7 @@ export function assessmentPrompt(requirement, activeItems) {
       '3. related_item_ids 只能填写【当前有效主干条目】中给出的 item_id；确实无关时返回空数组。',
       '4. 只输出一个 JSON 对象，不要输出解释文字；字段名必须与下面完全一致。',
       '输出字段：',
-      'kind_confirmed：需求类型，必须是 bug / optimization / feature / direction / constraint 之一；'
-      + '无法判断时填 other。',
+      'kind_confirmed：需求类型，可选 issue / improvement / change；无法判断时省略该字段。',
       'assessed_level：L0/L1/L2/L3/L4 或 undecided。',
       'related_item_ids：字符串数组，只能取给出的 item_id。',
       'impact_summary：字符串。',

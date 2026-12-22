@@ -73,16 +73,22 @@ function normalizeAssessment(data, activeItemIds) {
     throw badResponse(`评估建议的 proposed_action 非法：${proposedAction}`);
   }
 
-  // 固定格式字段：缺一即 AI_BAD_RESPONSE，并指出缺什么。
+  // P13：评估字段可选。类型不明不阻断，只提示。
   const kindConfirmed = data.kind_confirmed ?? data.kindConfirmed;
-  if (!REQUIREMENT_KINDS.includes(kindConfirmed)) missing.push('kind_confirmed');
+  if (kindConfirmed !== undefined && kindConfirmed !== null && kindConfirmed !== ''
+    && !REQUIREMENT_KINDS.includes(kindConfirmed)) {
+    missing.push('kind_confirmed');
+  }
 
   const optionsRaw = data.options;
-  if (!Array.isArray(optionsRaw) || optionsRaw.length === 0) missing.push('options');
+  if (optionsRaw !== undefined && !Array.isArray(optionsRaw)) missing.push('options');
   const risksRaw = data.risks;
   if (risksRaw !== undefined && !Array.isArray(risksRaw)) missing.push('risks');
   const confidence = data.confidence;
-  if (!CONFIDENCE_LEVELS.includes(confidence)) missing.push('confidence');
+  if (confidence !== undefined && confidence !== null && confidence !== ''
+    && !CONFIDENCE_LEVELS.includes(confidence)) {
+    missing.push('confidence');
+  }
 
   if (missing.length > 0) {
     throw badResponse(`评估建议缺少或非法字段：${missing.join('、')}`);

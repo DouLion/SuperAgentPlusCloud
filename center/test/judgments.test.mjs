@@ -28,7 +28,7 @@ test.after(() => {
   fs.rmSync(dbPath, { force: true });
 });
 
-function seedRequirement(kind = 'direction') {
+function seedRequirement(kind = 'change') {
   const project = createProject(db, { name: `判断点-${Date.now()}-${Math.random()}` });
   const requirement = createRequirement(db, {
     project_id: project.project_id,
@@ -91,29 +91,18 @@ test('裁决必须给理由与署名', () => {
 test('方向性需求未拆判断点时不能通过，也不能改级', () => {
   const { requirement } = seedRequirement();
 
-  assert.throws(
-    () => createDecision(db, {
-      requirement_id: requirement.requirement_id,
-      conclusion: 'accepted',
-      final_level: 'L1',
-      confirmed_by: '张',
-    }),
-    (err) => err.code === 'JUDGMENTS_REQUIRED',
-  );
-
-  assert.throws(
-    () => createDecision(db, {
-      requirement_id: requirement.requirement_id,
-      conclusion: 'relevelled',
-      final_level: 'L1',
-      reason: '影响面大',
-      confirmed_by: '张',
-    }),
-    (err) => err.code === 'JUDGMENTS_REQUIRED',
-  );
+  // P13：判断点不再强制门禁，未建判断点也能通过。
+  const decision = createDecision(db, {
+    requirement_id: requirement.requirement_id,
+    conclusion: 'accepted',
+    final_level: 'L1',
+    confirmed_by: '张',
+  });
+  assert.ok(decision);
 });
 
 test('方向性需求仍有未决判断点时不能通过，并列出未决项', () => {
+  // P13：方向性需求已并入 change；只要建了判断点，未决项仍必须裁决。
   const { requirement } = seedRequirement();
   const [first, second] = addJudgments(db, requirement.requirement_id, [
     { text: '统一推送' },

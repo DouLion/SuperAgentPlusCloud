@@ -164,19 +164,14 @@ export function deleteJudgment(db, judgmentId, input = {}) {
 }
 
 /**
- * 方向性需求的表决门禁：必须已有判断点，且全部裁决完毕。
- * 非 direction 需求直接通过。
+ * 判断点表决门禁（P13）：不按 kind 判断，按「是否建了判断点」判断。
+ * - 没建判断点：通过（P13 起判断点按需添加）。
+ * - 建了判断点：必须全部裁决，否则拒绝通过。
  */
 export function assertDirectionJudged(db, requirement) {
-  if (!requirement || requirement.kind !== 'direction') return;
+  if (!requirement) return;
   const summary = judgmentSummary(db, requirement.requirement_id);
-  if (summary.total === 0) {
-    throw codedError(
-      'JUDGMENTS_REQUIRED',
-      '方向性需求必须先拆成判断点，不能整条一句话通过',
-      400,
-    );
-  }
+  if (summary.total === 0) return;
   if (summary.undecided > 0) {
     const pending = listJudgments(db, requirement.requirement_id)
       .filter((row) => row.verdict === 'undecided')
