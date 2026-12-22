@@ -800,3 +800,79 @@ CREATE INDEX IF NOT EXISTS idx_feedback_items_project ON feedback_items (project
 CREATE INDEX IF NOT EXISTS idx_feedback_items_status ON feedback_items (status);
 CREATE INDEX IF NOT EXISTS idx_feedback_items_kind ON feedback_items (kind);
 CREATE INDEX IF NOT EXISTS idx_feedback_items_created ON feedback_items (created_at);
+
+-- P15 立项（不强制闭环）--------------------------------------------------------
+CREATE TABLE IF NOT EXISTS project_initiations (
+  initiation_id   TEXT PRIMARY KEY,
+  project_id      TEXT NOT NULL REFERENCES projects (project_id),
+  background      TEXT,
+  goals           TEXT NOT NULL DEFAULT '[]',
+  non_goals       TEXT NOT NULL DEFAULT '[]',
+  stakeholders    TEXT NOT NULL DEFAULT '[]',
+  scope_summary   TEXT,
+  constraints     TEXT NOT NULL DEFAULT '[]',
+  success_criteria TEXT NOT NULL DEFAULT '[]',
+  domain_notes    TEXT,
+  status          TEXT NOT NULL DEFAULT 'draft'
+                  CHECK (status IN ('draft', 'confirmed', 'superseded', 'dropped')),
+  source_refs     TEXT NOT NULL DEFAULT '[]',
+  created_at      TEXT NOT NULL,
+  created_by      TEXT,
+  updated_at      TEXT NOT NULL,
+  confirmed_at    TEXT,
+  confirmed_by    TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_initiations_project ON project_initiations (project_id);
+
+-- P15 发布 ----------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS releases (
+  release_id      TEXT PRIMARY KEY,
+  project_id      TEXT NOT NULL REFERENCES projects (project_id),
+  version         TEXT NOT NULL,
+  title           TEXT,
+  status          TEXT NOT NULL DEFAULT 'planned'
+                  CHECK (status IN ('planned', 'released', 'rolled_back', 'cancelled')),
+  release_notes   TEXT,
+  environments    TEXT NOT NULL DEFAULT '[]',
+  changed_files   TEXT NOT NULL DEFAULT '[]',
+  related_task_ids TEXT NOT NULL DEFAULT '[]',
+  artifact_refs   TEXT NOT NULL DEFAULT '[]',
+  released_at     TEXT,
+  released_by     TEXT,
+  rolled_back_at  TEXT,
+  rollback_reason TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_releases_project ON releases (project_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_releases_project_version
+  ON releases (project_id, version);
+
+-- P15 故障 / 运维问题 ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS incidents (
+  incident_id     TEXT PRIMARY KEY,
+  project_id      TEXT NOT NULL REFERENCES projects (project_id),
+  title           TEXT NOT NULL,
+  severity        TEXT NOT NULL DEFAULT 'minor'
+                  CHECK (severity IN ('critical', 'major', 'minor', 'trivial')),
+  status          TEXT NOT NULL DEFAULT 'open'
+                  CHECK (status IN ('open', 'investigating', 'mitigated', 'resolved', 'closed')),
+  impact          TEXT,
+  root_cause      TEXT,
+  mitigation      TEXT,
+  timeline        TEXT NOT NULL DEFAULT '[]',
+  related_task_ids TEXT NOT NULL DEFAULT '[]',
+  related_requirement_id TEXT,
+  reported_by     TEXT,
+  reported_at     TEXT,
+  resolved_at     TEXT,
+  resolved_by     TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_incidents_project ON incidents (project_id);
+CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents (status);
+CREATE INDEX IF NOT EXISTS idx_incidents_severity ON incidents (severity);

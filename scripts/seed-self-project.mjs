@@ -18,6 +18,14 @@ import { createTrunkItem } from '../center/src/db/trunk.mjs';
 import { createTask, openTask } from '../center/src/db/tasks.mjs';
 import { claimTask } from '../center/src/db/claims.mjs';
 import { createSubmission, createReview } from '../center/src/db/submissions.mjs';
+import {
+  buildOpsOverview,
+  createIncident,
+  createRelease,
+  saveInitiation,
+  updateIncident,
+  updateReleaseStatus,
+} from '../center/src/db/lifecycle.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DB_PATH = path.join(ROOT, 'center/data/center.db');
@@ -118,6 +126,25 @@ export function seedSelfProject(db, { reset = false } = {}) {
   const commits = readCommits();
   const created = { requirements: 0, tasks: 0, submissions: 0, reviews: 0, decisions: 0, trunk: 0 };
 
+  // 0) 立项：本项目自身（不强制闭环）。
+  saveInitiation(db, {
+    project_id: project.project_id,
+    background: '团队做行业信息化，代码交给 AI，人要把时间花在“软件做成什么样”上。',
+    goals: [
+      '把项目全过程和领域知识留下来，不随人走',
+      'AI 全程辅助但人决策、人担责',
+      '支持约 20 人团队、4 个项目并发、一个项目多个 Git 仓库',
+    ],
+    non_goals: ['实时协同编辑', '代码托管', 'IM/会议', 'CI/CD'],
+    stakeholders: ['项目负责人', '3–5 产品', '10 开发', '测试运维（开发兼任）'],
+    constraints: ['内网机器', '尽量不用第三方依赖', '行业数据不外传'],
+    success_criteria: ['4 个项目同时跑得动', '离职交接能在平台内完成', '跨省复制有可复用清单'],
+    domain_notes: '行业信息化通用；行业背景知识是一等资产，没有它只会退化成增删查改。',
+    source_refs: ['self-dev-history'],
+    status: 'confirmed',
+    created_by: owner.actor_id,
+  });
+
   // 1) 主干：只保留 6 条稳定的架构决定，作为“可选来源”，不是需求前置条件。
   for (const decision of DECISIONS) {
     const exists = db.prepare('SELECT 1 FROM trunk_items WHERE project_id = ? AND statement = ?')
@@ -204,6 +231,68 @@ export function seedSelfProject(db, { reset = false } = {}) {
       criterion_results: [{ criterion: '实现并验证', result: 'passed' }],
     });
     created.reviews += 1;
+  }
+
+  // 3) 发布：本项目真实阶段发布记录（P0–P14 合为 3 个里程碑版本）。
+  const RELEASE_PLAN = [
+    { version: '0.1.0', title: 'P0–P7：核心链路与面板成型', status: 'released' },
+    { version: '0.2.0', title: 'P8–P12：容量、趋势、跨项目负载', status: 'released' },
+    { version: '0.3.0', title: 'P13–P15：概念简化与全生命周期补齐', status: 'planned' },
+  ];
+  for (const plan of RELEASE_PLAN) {
+    const exists = db.prepare('SELECT 1 FROM releases WHERE project_id = ? AND version = ?')
+      .get(project.project_id, plan.version);
+    if (exists) continue;
+    const release = createRelease(db, {
+      project_id: project.project_id,
+      version: plan.version,
+      title: plan.title,
+      environments: ['内网'],
+      changed_files: ['center/', 'web/', 'docs/'],
+      released_by: dev.actor_id,
+    });
+    if (plan.status === 'released') {
+      updateReleaseStatus(db, release.release_id, { status: 'released', actor: dev.actor_id });
+    }
+    created.releases = (created.releases ?? 0) + 1;
+  }
+
+  // 4) 故障：两条来自真实开发过程的运维问题。
+  const INCIDENTS = [
+    {
+      title: '旧库启动报 no such column: assignee_id',
+      severity: 'major',
+      impact: 'P6 之前的旧库无法升级启动',
+      root_cause: 'schema.sql 的 idx_tasks_assignee 在补列之前执行',
+      mitigation: '索引创建移到补列之后',
+    },
+    {
+      title: 'PATCH /projects/:id 只改容量会重置两个 SLA',
+      severity: 'minor',
+      impact: '设置页保存容量后评审/指派 SLA 被重置',
+      root_cause: '路由对未传字段一律写 null',
+      mitigation: '只传本次显式给出的字段',
+    },
+  ];
+  for (const item of INCIDENTS) {
+    const exists = db.prepare('SELECT 1 FROM incidents WHERE project_id = ? AND title = ?')
+      .get(project.project_id, item.title);
+    if (exists) continue;
+    const incident = createIncident(db, {
+      project_id: project.project_id,
+      title: item.title,
+      severity: item.severity,
+      impact: item.impact,
+      reported_by: dev.actor_id,
+    });
+    updateIncident(db, incident.incident_id, {
+      status: 'resolved',
+      root_cause: item.root_cause,
+      mitigation: item.mitigation,
+      note: '已修复并补测试',
+      actor: dev.actor_id,
+    });
+    created.incidents = (created.incidents ?? 0) + 1;
   }
 
   return { project, created, commits: commits.length };

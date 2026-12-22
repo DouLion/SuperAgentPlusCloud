@@ -44,6 +44,7 @@ import { ROUTES as AGENTS_ROUTES } from './routes/agents.mjs';
 import { ROUTES as INSIGHTS_ROUTES } from './routes/insights.mjs';
 import { ROUTES as FEEDBACK_ROUTES } from './routes/feedback.mjs';
 import { ROUTES as WORKLOAD_ROUTES } from './routes/workload.mjs';
+import { ROUTES as LIFECYCLE_ROUTES } from './routes/lifecycle.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
@@ -158,6 +159,7 @@ export const ROUTES = [
   ...INSIGHTS_ROUTES,
   ...FEEDBACK_ROUTES,
   ...WORKLOAD_ROUTES,
+  ...LIFECYCLE_ROUTES,
 ];
 
 /** 面板与接口的统一前缀（见 docs/08 §1）。 */

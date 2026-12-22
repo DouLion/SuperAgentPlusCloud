@@ -176,6 +176,24 @@ export const api = {
   // P9 §3 跨项目负载总览（只读）：days 默认 14，最大 90；返回 totals/projects。
   getWorkloadOverview: (query) => request('GET', `/workload/overview${queryString(query)}`),
 
+  // P15 生命周期：立项 / 发布 / 故障（都不强制闭环）。
+  getInitiation: (projectId) =>
+    request('GET', `/projects/${encodeURIComponent(projectId)}/initiation`),
+  saveInitiation: (projectId, input) =>
+    request('PUT', `/projects/${encodeURIComponent(projectId)}/initiation`, input),
+  listReleases: (projectId) =>
+    request('GET', `/projects/${encodeURIComponent(projectId)}/releases`),
+  createRelease: (projectId, input) =>
+    request('POST', `/projects/${encodeURIComponent(projectId)}/releases`, input),
+  updateRelease: (releaseId, input) =>
+    request('PATCH', `/releases/${encodeURIComponent(releaseId)}`, input),
+  listIncidents: (query) => request('GET', `/incidents${queryString(query)}`),
+  createIncident: (input) => request('POST', '/incidents', input),
+  updateIncident: (incidentId, input) =>
+    request('PATCH', `/incidents/${encodeURIComponent(incidentId)}`, input),
+  getOpsOverview: (projectId) =>
+    request('GET', `/projects/${encodeURIComponent(projectId)}/ops`),
+
   // 观测（P5）
   observabilityActors: () => request('GET', '/observability/actors'),
   observabilityStuck: (query) => request('GET', `/observability/stuck${queryString(query)}`),

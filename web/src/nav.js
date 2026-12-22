@@ -105,6 +105,12 @@ export function workloadOverviewTarget(query = {}) {
   return { name: 'workload-overview', query };
 }
 
+/** 生命周期页位置（P15）：/project/:id/lifecycle。 */
+export function lifecycleTarget(projectId) {
+  if (!projectId) return { name: 'projects' };
+  return { name: 'lifecycle', params: { id: projectId } };
+}
+
 /**
  * 反馈与迭代页位置（P5 §4.2）：/feedback，全局页不带 id。
  * 可带 ?project_id=&kind=&status=&severity=&q=&days= 深链（Insights 反馈指标组下钻用）。
@@ -185,6 +191,7 @@ export function projectNavGroups(id) {
       items: [
         { name: 'tasks', title: '任务工作台', icon: 'List' },
         { name: 'reviews', title: '评审工作台', icon: 'DocumentChecked' },
+        { name: 'lifecycle', title: '立项与发布', icon: 'Flag' },
         { name: 'memory', title: '记忆健康', icon: 'DataAnalysis' },
         { name: 'insights', title: '运营洞察', icon: 'TrendCharts' },
         { name: 'workload', title: '工作负载', icon: 'Histogram' },

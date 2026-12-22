@@ -25,6 +25,7 @@ import Team from './views/Team.vue';
 import Insights from './views/Insights.vue';
 import Workload from './views/Workload.vue';
 import WorkloadOverview from './views/WorkloadOverview.vue';
+import Lifecycle from './views/Lifecycle.vue';
 import Contracts from './views/Contracts.vue';
 import Repositories from './views/Repositories.vue';
 import Diagrams from './views/Diagrams.vue';
@@ -42,6 +43,13 @@ const routes = [
   { path: '/agents', name: 'agents', component: Agents, meta: { title: '主体与在线状态' } },
   // P9 跨项目负载总览：全局页，深链 ?days=14（docs/p9/P9-brief.md §4）。
   { path: '/workload', name: 'workload-overview', component: WorkloadOverview, meta: { title: '跨项目负载' } },
+  // P15 立项/发布/运维：项目内生命周期页，不强制闭环（docs/p15/P15-brief.md）。
+  {
+    path: '/project/:id/lifecycle',
+    name: 'lifecycle',
+    component: Lifecycle,
+    meta: { title: '立项与发布' },
+  },
   // P3 §5 全局评审列表：跨项目入口，复用 Reviews.vue 的 global 模式；
   // 深链 ?project_id=all&status=&submitter=&sort=&include_history=（docs/p3/P3-brief.md §5）。
   {
