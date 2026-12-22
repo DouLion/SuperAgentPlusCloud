@@ -9,6 +9,10 @@
 </p>
 
 <p align="center">
+  支持多人协作、全程 AI 参与的全生命周期项目管理平台。
+</p>
+
+<p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License" /></a>
   <img src="https://img.shields.io/badge/node-%3E%3D26-brightgreen.svg" alt="Node" />
   <img src="https://img.shields.io/badge/dependencies-0-brightgreen.svg" alt="Dependencies" />
