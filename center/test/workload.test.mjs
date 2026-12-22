@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore, createProject, createActor, createTask } from '../src/store.mjs';
+import { openStore, createProject, createActor, createTask, addMember } from '../src/store.mjs';
 import { assignTask } from '../src/db/tasks.mjs';
 import { buildWorkload, buildWorkloadOverview } from '../src/db/workload.mjs';
+import { updateRoleCapacities } from '../src/db/projects.mjs';
 import { claimTask } from '../src/db/claims.mjs';
 import { createServer } from '../src/server.mjs';
 
@@ -161,4 +162,47 @@ test('HTTP：GET /workload/overview 返回 200 与汇总结构', async () => {
   assert.ok(Array.isArray(body.projects));
   assert.ok(body.totals.projects >= 1);
   assert.equal(typeof body.totals.capacity, 'number');
+});
+
+test('P9 趋势按本地时区分组（UTC 与 Asia/Shanghai）', () => {
+  const task = seedTask();
+  assignTask(db, task.task_id, { assignee_id: alice.actor_id, assigned_by: bob.actor_id });
+  db.prepare('UPDATE tasks SET assigned_at = ? WHERE task_id = ?')
+    .run('2026-12-15T16:30:00.000Z', task.task_id);
+
+  const utc = buildWorkload(db, { project_id: project.project_id, tz: 'UTC' });
+  const shanghai = buildWorkload(db, { project_id: project.project_id });
+  assert.equal(utc.timezone, 'UTC');
+  assert.equal(shanghai.timezone, 'Asia/Shanghai');
+  assert.ok(utc.trend.some((day) => day.date === '2026-12-15' && day.assigned >= 1));
+  assert.ok(shanghai.trend.some((day) => day.date === '2026-12-16' && day.assigned >= 1));
+});
+
+test('P10 角色容量覆盖项目容量，多角色取最大', () => {
+  addMember(db, project.project_id, { actor_id: alice.actor_id, roles: ['owner'] });
+  addMember(db, project.project_id, { actor_id: bob.actor_id, roles: ['reviewer', 'owner'] });
+  const capacities = updateRoleCapacities(db, project.project_id, { owner: 2, reviewer: 4 });
+  assert.deepEqual(capacities, { owner: 2, reviewer: 4 });
+
+  const view = buildWorkload(db, { project_id: project.project_id });
+  assert.deepEqual(view.role_capacities, { owner: 2, reviewer: 4 });
+  const aliceRow = view.actors.find((actor) => actor.actor_id === alice.actor_id);
+  const bobRow = view.actors.find((actor) => actor.actor_id === bob.actor_id);
+  assert.equal(aliceRow.capacity, 2);
+  assert.equal(bobRow.capacity, 4);
+});
+
+test('P10 角色容量校验：非法角色/越界值被拒', () => {
+  assert.throws(
+    () => updateRoleCapacities(db, project.project_id, { ghost: 3 }),
+    (err) => err.code === 'ROLE_CAPACITY_ROLE_INVALID' && err.status === 400,
+  );
+  assert.throws(
+    () => updateRoleCapacities(db, project.project_id, { owner: 0 }),
+    (err) => err.code === 'ROLE_CAPACITY_INVALID' && err.status === 400,
+  );
+  assert.throws(
+    () => updateRoleCapacities(db, project.project_id, { owner: 51 }),
+    (err) => err.code === 'ROLE_CAPACITY_INVALID' && err.status === 400,
+  );
 });

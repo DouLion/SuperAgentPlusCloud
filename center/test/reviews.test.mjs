@@ -385,11 +385,13 @@ test('Review List：SLA 只对 awaiting 生效，24 小时为边界', () => {
   assert.equal(overItem.sla_breached, true);
 
   // 已评审的不判 SLA，即使提交时间很久远；review_latency_seconds 仍返回。
+  // 用同一基准时间，避免两次 Date.now() 的毫秒差把 3600 秒算成 3601。
+  const reviewedBase = Date.now();
   const reviewed = seedAwaiting(db, project.project_id, itemId, actor, {
-    submitted_at: new Date(Date.now() - 48 * 3_600_000).toISOString(),
+    submitted_at: new Date(reviewedBase - 48 * 3_600_000).toISOString(),
   });
   seedReview(db, reviewed.submission.submission_id, actor.actor_id, 'confirm', {
-    reviewed_at: new Date(Date.now() - 47 * 3_600_000).toISOString(),
+    reviewed_at: new Date(reviewedBase - 47 * 3_600_000).toISOString(),
   });
   const confirmedPage = buildReviewList(db, { project_id: project.project_id, status: 'confirmed' });
   assert.equal(confirmedPage.total, 1);

@@ -9,7 +9,7 @@
 - overview 定向测试 3 项通过；全量 `npm test` 581 项通过；`npm run e2e`、`npm --prefix web run build`、`npm run memory:check` 通过。
 - 真实服务冒烟：`/workload/overview?days=7` 返回 200，totals/projects 正常。
 - 修复旧库迁移缺陷：`idx_tasks_assignee` 改为补列后创建，避免旧库启动报 `no such column: assignee_id`。
-- 未完成：容量按角色拆分、趋势时区本地化、浏览器端 e2e。
+- 未完成：浏览器端 e2e（P10 已补时区本地化与角色容量）。
 
 ## 0. 结论
 

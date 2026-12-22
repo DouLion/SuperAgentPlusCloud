@@ -2,12 +2,13 @@
 // 只读；不写事件。
 
 import { listActors } from './actors.mjs';
-import { getProject, listProjects } from './projects.mjs';
-import { codedError } from './json.mjs';
+import { getProject, getRoleCapacities, listProjects } from './projects.mjs';
+import { codedError, decodeJson } from './json.mjs';
 
 export const WORKLOAD_CAPACITY = 5;
 export const WORKLOAD_TREND_DEFAULT_DAYS = 14;
 export const WORKLOAD_TREND_MAX_DAYS = 90;
+export const WORKLOAD_DEFAULT_TIMEZONE = 'Asia/Shanghai';
 
 function parseMs(value) {
   if (!value) return null;
@@ -15,13 +16,43 @@ function parseMs(value) {
   return Number.isNaN(time) ? null : time;
 }
 
-function trendDates(days) {
+/** 解析趋势时区：query.tz > SAP_TZ 环境变量 > 默认 Asia/Shanghai。 */
+function resolveTimezone(query = {}) {
+  return query.tz || query.timeZone || process.env.SAP_TZ || WORKLOAD_DEFAULT_TIMEZONE;
+}
+
+/** 把 ISO 时间转成本地日期键（YYYY-MM-DD）；无效值返回 null。 */
+function dayKey(value, timeZone) {
+  if (!value) return null;
+  const time = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(time.getTime())) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(time);
+}
+
+/** 生成最近 days 天的本地日期键，从早到晚。 */
+function trendDates(days, timeZone) {
+  const now = Date.now();
   const dates = [];
-  const now = new Date();
   for (let i = days - 1; i >= 0; i -= 1) {
-    dates.push(new Date(now.getTime() - i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+    const key = dayKey(new Date(now - i * 24 * 60 * 60 * 1000), timeZone);
+    if (key && !dates.includes(key)) dates.push(key);
   }
   return dates;
+}
+
+/** 按本地日期键聚合计数。 */
+function countByDay(rows, field, timeZone) {
+  const counts = new Map();
+  for (const row of rows) {
+    const key = dayKey(row[field], timeZone);
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
 }
 
 /**
@@ -41,8 +72,23 @@ export function buildWorkload(db, query = {}) {
   }
 
   const now = Date.now();
+  const timeZone = resolveTimezone(query);
   const slaHours = Number(project.assignment_sla_hours ?? 24);
   const capacity = Number(project.workload_capacity ?? WORKLOAD_CAPACITY);
+  const roleCapacities = getRoleCapacities(db, projectId);
+  const memberRoles = new Map(
+    db.prepare('SELECT actor_id, roles FROM project_members WHERE project_id = ?')
+      .all(projectId)
+      .map((row) => [row.actor_id, decodeJson(row.roles, [])]),
+  );
+  // 成员容量 = 其角色容量的最大值；没有角色配置时回落到项目容量。
+  const capacityFor = (actorId) => {
+    const roles = memberRoles.get(actorId) ?? [];
+    const values = roles
+      .map((role) => roleCapacities[role])
+      .filter((value) => Number.isFinite(value));
+    return values.length > 0 ? Math.max(...values) : capacity;
+  };
   let days = Number(query.days);
   if (!Number.isFinite(days) || days <= 0) days = WORKLOAD_TREND_DEFAULT_DAYS;
   days = Math.min(Math.trunc(days), WORKLOAD_TREND_MAX_DAYS);
@@ -54,6 +100,7 @@ export function buildWorkload(db, query = {}) {
     : [];
 
   const actors = listActors(db, { status: 'active' }).map((actor) => {
+    const actorCapacity = capacityFor(actor.actor_id);
     const assigned = tasks.filter((task) => task.assignee_id === actor.actor_id
       && ['open', 'rework'].includes(task.status));
     const claimed = claims.filter((claim) => claim.actor_id === actor.actor_id || claim.worker_id === actor.actor_id);
@@ -63,7 +110,7 @@ export function buildWorkload(db, query = {}) {
       return assignedMs !== null && assignedMs + slaHours * 3600000 < now;
     });
     const totalLoad = assigned.length + claimed.length + submitted.length;
-    const ratio = totalLoad / capacity;
+    const ratio = totalLoad / actorCapacity;
     const credential = db.prepare('SELECT MAX(last_used_at) AS last_used_at FROM actor_credentials WHERE actor_id = ?')
       .get(actor.actor_id);
     return {
@@ -76,7 +123,7 @@ export function buildWorkload(db, query = {}) {
       submitted: submitted.length,
       overdue_assigned: overdue.length,
       total_load: totalLoad,
-      capacity,
+      capacity: actorCapacity,
       load_ratio: Number(ratio.toFixed(2)),
       load_status: ratio > 1 ? 'overloaded' : ratio >= 0.5 ? 'balanced' : 'free',
       last_active: credential?.last_used_at ?? null,
@@ -88,21 +135,19 @@ export function buildWorkload(db, query = {}) {
   const assignedTotal = tasks.filter((task) => task.assignee_id).length;
   const overdueTotal = actors.reduce((sum, actor) => sum + actor.overdue_assigned, 0);
 
-  const dates = trendDates(days);
-  const assignedByDay = new Map(db.prepare(`SELECT substr(assigned_at, 1, 10) AS day, COUNT(*) AS count
-    FROM tasks WHERE project_id = ? AND assigned_at IS NOT NULL GROUP BY day`).all(projectId)
-    .map((row) => [row.day, Number(row.count)]));
-  const claimedByDay = new Map(db.prepare(`SELECT substr(c.claimed_at, 1, 10) AS day, COUNT(*) AS count
-    FROM claims c JOIN tasks t ON t.task_id = c.task_id
-    WHERE t.project_id = ? GROUP BY day`).all(projectId)
-    .map((row) => [row.day, Number(row.count)]));
-  const submittedByDay = new Map(db.prepare(`SELECT substr(s.submitted_at, 1, 10) AS day, COUNT(*) AS count
-    FROM submissions s JOIN tasks t ON t.task_id = s.task_id
-    WHERE t.project_id = ? GROUP BY day`).all(projectId)
-    .map((row) => [row.day, Number(row.count)]));
-  const reassignedByDay = new Map(db.prepare(`SELECT substr(occurred_at, 1, 10) AS day, COUNT(*) AS count
-    FROM events WHERE project_id = ? AND event_type = 'task.reassigned' GROUP BY day`).all(projectId)
-    .map((row) => [row.day, Number(row.count)]));
+  const dates = trendDates(days, timeZone);
+  const assignedByDay = countByDay(tasks, 'assigned_at', timeZone);
+  const claimRows = taskIds.length > 0
+    ? db.prepare(`SELECT claimed_at FROM claims WHERE task_id IN (${taskIds.map(() => '?').join(', ')})`)
+      .all(...taskIds)
+    : [];
+  const claimedByDay = countByDay(claimRows, 'claimed_at', timeZone);
+  const submissionRows = db.prepare(`SELECT s.submitted_at FROM submissions s
+    JOIN tasks t ON t.task_id = s.task_id WHERE t.project_id = ?`).all(projectId);
+  const submittedByDay = countByDay(submissionRows, 'submitted_at', timeZone);
+  const reassignedRows = db.prepare(`SELECT occurred_at FROM events
+    WHERE project_id = ? AND event_type = 'task.reassigned'`).all(projectId);
+  const reassignedByDay = countByDay(reassignedRows, 'occurred_at', timeZone);
   const trend = dates.map((date) => ({
     date,
     assigned: assignedByDay.get(date) ?? 0,
@@ -142,9 +187,11 @@ export function buildWorkload(db, query = {}) {
     generated_at: new Date(now).toISOString(),
     project_id: projectId,
     project_name: project.name,
+    timezone: timeZone,
     assignment_sla_hours: slaHours,
     capacity,
     capacity_source: project.workload_capacity ? 'project' : 'default',
+    role_capacities: roleCapacities,
     actors,
     trend,
     analytics: {
@@ -176,10 +223,11 @@ export function buildWorkloadOverview(db, query = {}) {
   let days = Number(query.days);
   if (!Number.isFinite(days) || days <= 0) days = WORKLOAD_TREND_DEFAULT_DAYS;
   days = Math.min(Math.trunc(days), WORKLOAD_TREND_MAX_DAYS);
+  const timeZone = resolveTimezone(query);
 
   const projects = listProjects(db, { status: 'active' });
   const items = projects.map((project) => {
-    const view = buildWorkload(db, { project_id: project.project_id, days });
+    const view = buildWorkload(db, { project_id: project.project_id, days, tz: timeZone });
     const ratio = view.capacity > 0
       ? Number((view.summary.total_load / view.capacity).toFixed(2))
       : 0;
@@ -188,6 +236,7 @@ export function buildWorkloadOverview(db, query = {}) {
       project_name: view.project_name,
       capacity: view.capacity,
       capacity_source: view.capacity_source,
+      role_capacities: view.role_capacities,
       assignment_sla_hours: view.assignment_sla_hours,
       total_load: view.summary.total_load,
       load_ratio: ratio,
@@ -225,6 +274,7 @@ export function buildWorkloadOverview(db, query = {}) {
   return {
     generated_at: new Date().toISOString(),
     days,
+    timezone: timeZone,
     totals,
     projects: items,
   };

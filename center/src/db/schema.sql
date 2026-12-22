@@ -497,6 +497,15 @@ CREATE TABLE IF NOT EXISTS project_members (
 
 CREATE INDEX IF NOT EXISTS idx_members_project ON project_members (project_id);
 
+-- P10 角色容量：按角色覆盖项目默认工作负载容量（个人并行容量）。
+CREATE TABLE IF NOT EXISTS project_role_capacities (
+  project_id TEXT NOT NULL REFERENCES projects (project_id),
+  role       TEXT NOT NULL,
+  capacity   INTEGER NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, role)
+);
+
 -- 协议层（P3）----------------------------------------------------------------
 -- 命令账本：同 command_id + 同摘要返回首次结果，同键异摘要视为冲突。
 CREATE TABLE IF NOT EXISTS command_ledger (

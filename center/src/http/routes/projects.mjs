@@ -4,7 +4,9 @@
 // 错误码：PROJECT_NOT_FOUND（404）、PROJECT_SLA_INVALID（400）。
 // 路由注册由主 Agent 在 center/src/http/server.mjs 统一完成。
 
-import { createProject, getProject, listProjects, updateProject } from '../../db/projects.mjs';
+import {
+  createProject, getProject, getRoleCapacities, listProjects, updateProject, updateRoleCapacities,
+} from '../../db/projects.mjs';
 import { assertCan, assertProjectRole } from '../../auth/policy.mjs';
 
 export const ROUTES = [
@@ -41,6 +43,7 @@ export const ROUTES = [
         'review_sla_hours', 'reviewSlaHours',
         'assignment_sla_hours', 'assignmentSlaHours',
         'workload_capacity', 'workloadCapacity',
+        'role_capacities', 'roleCapacities',
       ]);
       const extra = Object.keys(payload).filter((key) => !allowed.has(key));
       if (extra.length > 0) {
@@ -49,18 +52,31 @@ export const ROUTES = [
           body: {
             ok: false,
             code: 'PROJECT_FIELD_READONLY',
-            error: `只允许修改 review_sla_hours / assignment_sla_hours / workload_capacity：${extra.join(', ')}`,
+            error: `只允许修改 review_sla_hours / assignment_sla_hours / workload_capacity / role_capacities：${extra.join(', ')}`,
           },
         };
       }
       const auth = assertCan(db, req, 'project.update', { project_id: params.id });
       assertProjectRole(db, auth, 'project.update', { project_id: params.id });
-      const project = updateProject(db, params.id, {
-        review_sla_hours: payload.review_sla_hours ?? payload.reviewSlaHours ?? null,
-        assignment_sla_hours: payload.assignment_sla_hours ?? payload.assignmentSlaHours ?? null,
-        workload_capacity: payload.workload_capacity ?? payload.workloadCapacity ?? null,
-        actor: auth.actor?.actor_id ?? auth.actor?.display_name ?? 'system',
-      });
+      // 只传本次请求显式给出的字段；否则只改容量会把两个 SLA 重置为默认。
+      const patch = { actor: auth.actor?.actor_id ?? auth.actor?.display_name ?? 'system' };
+      const copyField = (snake, camelName) => {
+        if (Object.hasOwn(payload, snake)) patch[snake] = payload[snake];
+        else if (Object.hasOwn(payload, camelName)) patch[snake] = payload[camelName];
+      };
+      copyField('review_sla_hours', 'reviewSlaHours');
+      copyField('assignment_sla_hours', 'assignmentSlaHours');
+      copyField('workload_capacity', 'workloadCapacity');
+      const project = updateProject(db, params.id, patch);
+      const roleCapacities = payload.role_capacities ?? payload.roleCapacities;
+      const capacities = roleCapacities === undefined
+        ? getRoleCapacities(db, params.id)
+        : updateRoleCapacities(
+          db,
+          params.id,
+          roleCapacities,
+          auth.actor?.actor_id ?? auth.actor?.display_name ?? 'system',
+        );
       return {
         ...project,
         sla_effective_hours: project.review_sla_hours ?? 24,
@@ -69,6 +85,7 @@ export const ROUTES = [
         assignment_sla_source: project.assignment_sla_hours ? 'project' : 'default',
         workload_capacity_effective: project.workload_capacity ?? 5,
         workload_capacity_source: project.workload_capacity ? 'project' : 'default',
+        role_capacities: capacities,
       };
     },
   },

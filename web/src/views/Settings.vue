@@ -59,6 +59,18 @@ const slaProject = ref(null);
 const slaInput = ref('');
 const assignmentSlaInput = ref('');
 const capacityInput = ref('');
+// P10 角色容量：按角色覆盖项目容量；留空表示沿用项目容量。
+const ROLE_CAPACITY_ROLES = [
+  { role: 'owner', label: '负责人' },
+  { role: 'contributor', label: '执行者' },
+  { role: 'reviewer', label: '评审者' },
+  { role: 'direction', label: '方向负责人' },
+  { role: 'publisher', label: '发布者' },
+  { role: 'observer', label: '观察者' },
+];
+const roleCapacityInputs = reactive(
+  Object.fromEntries(ROLE_CAPACITY_ROLES.map(({ role }) => [role, ''])),
+);
 const slaLoading = ref(false);
 const slaSaving = ref(false);
 const slaError = ref('');
@@ -171,6 +183,7 @@ async function loadSlaProjectDetail() {
     slaInput.value = '';
     assignmentSlaInput.value = '';
     capacityInput.value = '';
+    resetRoleCapacityInputs();
     return;
   }
   slaLoading.value = true;
@@ -197,6 +210,7 @@ async function loadSlaProjectDetail() {
     assignmentSlaInput.value = assignmentHours === null || assignmentHours === undefined ? '' : String(assignmentHours);
     const capacity = project?.workload_capacity;
     capacityInput.value = capacity === null || capacity === undefined ? '' : String(capacity);
+    fillRoleCapacityInputs(project?.role_capacities ?? {});
     await loadSlaReviewStats();
   } catch (err) {
     slaProject.value = null;
@@ -226,6 +240,7 @@ async function selectSlaProject(id) {
   slaInput.value = '';
   assignmentSlaInput.value = '';
   capacityInput.value = '';
+  resetRoleCapacityInputs();
   if (slaProjectId.value) await loadSlaProjectDetail();
   syncSlaQuery();
 }
@@ -259,6 +274,34 @@ function parseCapacityInput() {
     return { error: `请输入 1–50 的整数（收到：${raw}）` };
   }
   return { value: num };
+}
+
+function resetRoleCapacityInputs() {
+  for (const { role } of ROLE_CAPACITY_ROLES) roleCapacityInputs[role] = '';
+}
+
+function fillRoleCapacityInputs(capacities = {}) {
+  for (const { role } of ROLE_CAPACITY_ROLES) {
+    const value = capacities[role];
+    roleCapacityInputs[role] = value === null || value === undefined ? '' : String(value);
+  }
+}
+
+function parseRoleCapacities() {
+  const result = {};
+  for (const { role, label } of ROLE_CAPACITY_ROLES) {
+    const raw = String(roleCapacityInputs[role] ?? '').trim();
+    if (raw === '') {
+      result[role] = null;
+      continue;
+    }
+    const num = Number(raw);
+    if (!Number.isInteger(num) || num < 1 || num > 50) {
+      return { error: `${label}容量请输入 1–50 的整数（收到：${raw}）` };
+    }
+    result[role] = num;
+  }
+  return { value: result };
 }
 
 function describeSlaError(err) {
@@ -302,6 +345,12 @@ async function saveSla() {
     slaErrorCode.value = 'CAPACITY_INVALID_INPUT';
     return false;
   }
+  const parsedRoles = parseRoleCapacities();
+  if (parsedRoles.error) {
+    slaError.value = parsedRoles.error;
+    slaErrorCode.value = 'ROLE_CAPACITY_INVALID_INPUT';
+    return false;
+  }
   slaSaving.value = true;
   slaError.value = '';
   slaErrorCode.value = '';
@@ -310,6 +359,7 @@ async function saveSla() {
       review_sla_hours: parsed.value,
       assignment_sla_hours: parsedAssignment.value,
       workload_capacity: parsedCapacity.value,
+      role_capacities: parsedRoles.value,
     });
     slaProject.value = project && Object.hasOwn(project, 'review_sla_hours') ? project : null;
     if (!slaProject.value) {
@@ -321,6 +371,7 @@ async function saveSla() {
       assignmentSlaInput.value = assignmentHours === null || assignmentHours === undefined ? '' : String(assignmentHours);
       const capacity = slaProject.value.workload_capacity;
       capacityInput.value = capacity === null || capacity === undefined ? '' : String(capacity);
+      fillRoleCapacityInputs(slaProject.value.role_capacities ?? {});
       await loadSlaReviewStats();
     }
     ElMessage.success(`已保存：评审 ${parsed.value ?? SLA_DEFAULT_HOURS}h，指派 ${parsedAssignment.value ?? SLA_DEFAULT_HOURS}h，容量 ${parsedCapacity.value ?? 5}`);
@@ -354,6 +405,13 @@ async function resetCapacityDefault() {
   capacityInput.value = '';
   const ok = await saveSla();
   if (!ok) capacityInput.value = before;
+}
+
+async function resetRoleCapacities() {
+  const before = { ...roleCapacityInputs };
+  resetRoleCapacityInputs();
+  const ok = await saveSla();
+  if (!ok) Object.assign(roleCapacityInputs, before);
 }
 
 function focusSlaCard() {
@@ -770,6 +828,33 @@ const restartHint = () => {
               <span class="muted">工作负载页按该容量计算负载率；超过容量显示“超载”。</span>
             </div>
           </el-form-item>
+          <el-form-item label="角色容量">
+            <div class="role-capacity-grid">
+              <div v-for="item in ROLE_CAPACITY_ROLES" :key="item.role" class="role-capacity-row">
+                <span class="role-capacity-label">{{ item.label }}</span>
+                <el-input
+                  v-model="roleCapacityInputs[item.role]"
+                  type="number"
+                  :min="1"
+                  :max="50"
+                  :step="1"
+                  :placeholder="`默认 ${capacityEffectiveText}`"
+                  class="sla-input"
+                  :disabled="!slaCanEdit || slaSaving"
+                  @keyup.enter="saveSla"
+                />
+              </div>
+            </div>
+            <div class="sla-meta">
+              <span class="muted">按角色覆盖项目容量；留空表示沿用项目容量。成员同时有多个角色时取最大容量。</span>
+              <el-button
+                :disabled="!slaCanEdit || slaSaving"
+                @click="resetRoleCapacities"
+              >
+                清空角色容量
+              </el-button>
+            </div>
+          </el-form-item>
         </el-form>
       </template>
 
@@ -1049,6 +1134,24 @@ const restartHint = () => {
 
 .sla-input {
   width: 140px;
+}
+
+.role-capacity-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.role-capacity-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.role-capacity-label {
+  font-size: 12px;
+  color: var(--sap-muted);
+  white-space: nowrap;
 }
 
 .sla-meta {

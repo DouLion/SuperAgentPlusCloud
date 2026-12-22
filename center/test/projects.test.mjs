@@ -249,3 +249,48 @@ test('HTTP：PATCH /projects/:id 返回完整行；404 / 400 走统一错误信�
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('HTTP：PATCH /projects/:id 支持 role_capacities 且不重置其他字段', async () => {
+  const project = seedProject(db);
+  const server = createServer(db, { routes: PROJECT_ROUTES });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/sap-cloud/api`;
+  try {
+    const seeded = await fetch(`${base}/projects/${project.project_id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ review_sla_hours: 48, workload_capacity: 7 }),
+    });
+    assert.equal(seeded.status, 200);
+
+    const ok = await fetch(`${base}/projects/${project.project_id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role_capacities: { owner: 6, reviewer: 3 } }),
+    });
+    assert.equal(ok.status, 200);
+    const body = await ok.json();
+    assert.deepEqual(body.role_capacities, { owner: 6, reviewer: 3 });
+    // 只改角色容量不应把 SLA / 项目容量重置为默认。
+    assert.equal(body.review_sla_hours, 48);
+    assert.equal(body.workload_capacity, 7);
+
+    const invalid = await fetch(`${base}/projects/${project.project_id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role_capacities: { ghost: 3 } }),
+    });
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json()).code, 'ROLE_CAPACITY_ROLE_INVALID');
+
+    const outOfRange = await fetch(`${base}/projects/${project.project_id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role_capacities: { owner: 51 } }),
+    });
+    assert.equal(outOfRange.status, 400);
+    assert.equal((await outOfRange.json()).code, 'ROLE_CAPACITY_INVALID');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

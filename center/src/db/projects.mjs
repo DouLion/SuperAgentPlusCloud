@@ -10,6 +10,12 @@ export const PROJECT_DEFAULT_ASSIGNMENT_SLA_HOURS = 24;
 export const PROJECT_DEFAULT_WORKLOAD_CAPACITY = 5;
 export const PROJECT_WORKLOAD_CAPACITY_MIN = 1;
 export const PROJECT_WORKLOAD_CAPACITY_MAX = 50;
+export const PROJECT_ROLE_CAPACITY_MIN = 1;
+export const PROJECT_ROLE_CAPACITY_MAX = 50;
+/** 可配置容量的项目角色（与 actors.mjs 的 PROJECT_ROLES 保持一致）。 */
+const ROLE_CAPACITY_ROLES = new Set([
+  'owner', 'contributor', 'reviewer', 'direction', 'publisher', 'observer',
+]);
 /** 评审 SLA 允许区间（小时，含端点）。 */
 export const PROJECT_SLA_MIN_HOURS = 1;
 export const PROJECT_SLA_MAX_HOURS = 720;
@@ -235,4 +241,69 @@ export function updateProject(db, projectId, patch = {}) {
   });
 
   return getProject(db, projectId);
+}
+
+/** 读项目角色容量；只返回已配置的角色。 */
+export function getRoleCapacities(db, projectId) {
+  const rows = db.prepare(`SELECT role, capacity FROM project_role_capacities
+    WHERE project_id = ? ORDER BY role`).all(projectId);
+  return Object.fromEntries(rows.map((row) => [row.role, Number(row.capacity)]));
+}
+
+/**
+ * 写项目角色容量（P10）。null 删除该角色配置；未出现的角色保持不变。
+ * @returns {object} 更新后的角色容量映射
+ */
+export function updateRoleCapacities(db, projectId, capacities = {}, actor = 'system') {
+  if (!getProject(db, projectId)) {
+    throw codedError('PROJECT_NOT_FOUND', `项目不存在：${projectId}`, 404);
+  }
+  if (capacities === null || typeof capacities !== 'object' || Array.isArray(capacities)) {
+    throw codedError('ROLE_CAPACITY_INVALID', 'role_capacities 必须是对象', 400);
+  }
+
+  const now = nowIso();
+  const changes = [];
+  for (const [role, raw] of Object.entries(capacities)) {
+    if (!ROLE_CAPACITY_ROLES.has(role)) {
+      throw codedError('ROLE_CAPACITY_ROLE_INVALID', `非法的项目角色：${role}`, 400);
+    }
+    if (raw === null) {
+      db.prepare('DELETE FROM project_role_capacities WHERE project_id = ? AND role = ?')
+        .run(projectId, role);
+      changes.push(`${role}=null`);
+      continue;
+    }
+    const value = typeof raw === 'number' ? raw : Number(raw);
+    if (!Number.isInteger(value)
+      || value < PROJECT_ROLE_CAPACITY_MIN
+      || value > PROJECT_ROLE_CAPACITY_MAX) {
+      throw codedError(
+        'ROLE_CAPACITY_INVALID',
+        `非法的角色容量：${String(raw)}（需为 ${PROJECT_ROLE_CAPACITY_MIN}–${PROJECT_ROLE_CAPACITY_MAX} 的整数，或 null 删除）`,
+        400,
+      );
+    }
+    db.prepare(`INSERT INTO project_role_capacities (project_id, role, capacity, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT (project_id, role) DO UPDATE SET
+        capacity = excluded.capacity, updated_at = excluded.updated_at`)
+      .run(projectId, role, value, now);
+    changes.push(`${role}=${value}`);
+  }
+
+  if (changes.length > 0) {
+    appendEvent(db, {
+      project_id: projectId,
+      object_type: 'project',
+      object_id: projectId,
+      event_type: 'project.updated',
+      actor,
+      occurred_at: now,
+      reason: `更新角色容量：${changes.join('；')}`,
+      refs: [],
+    });
+  }
+
+  return getRoleCapacities(db, projectId);
 }
