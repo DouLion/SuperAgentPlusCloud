@@ -117,6 +117,8 @@ export const api = {
   listRequirements: (query) => request('GET', `/requirements${queryString(query)}`),
   createRequirement: (input) => request('POST', '/requirements', input),
   getRequirement: (id) => request('GET', `/requirements/${encodeURIComponent(id)}`),
+  updateRequirement: (id, input) =>
+    request('PATCH', `/requirements/${encodeURIComponent(id)}`, input),
   listAssessments: (id) =>
     request('GET', `/requirements/${encodeURIComponent(id)}/assessments`),
   createAssessment: (id, input) =>

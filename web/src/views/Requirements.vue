@@ -3,7 +3,14 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../api.js';
-import { formatTime, OPTIONS, REQUIREMENT_KIND_TEXT, REQUIREMENT_KIND_TAG, QUESTION_SCENE_TEXT } from '../status.js';
+import {
+  formatTime,
+  OPTIONS,
+  REQUIREMENT_KIND_TEXT,
+  REQUIREMENT_KIND_TAG,
+  QUESTION_SCENE_TEXT,
+  CONCLUSION_TEXT,
+} from '../status.js';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import IdText from '../components/IdText.vue';
@@ -110,6 +117,53 @@ const taskCountByRequirement = computed(() => {
   return map;
 });
 
+// 右侧详情面板：选中行 + 它的评估与决定（列表只放关键信息，细节在这里看）
+const selectedId = ref('');
+const detail = ref({ assessments: [], decisions: [] });
+const selected = computed(
+  () => rows.value.find((one) => one.requirement_id === selectedId.value) || null,
+);
+const latestAssessment = computed(() => detail.value.assessments.at(-1) || null);
+const latestDecision = computed(() => detail.value.decisions.at(-1) || null);
+
+async function selectRow(row) {
+  if (!row) return;
+  selectedId.value = row.requirement_id;
+  detail.value = { assessments: [], decisions: [] };
+  try {
+    const [assessments, decisions] = await Promise.all([
+      api.listAssessments(row.requirement_id).catch(() => []),
+      api.listDecisions(row.requirement_id).catch(() => []),
+    ]);
+    detail.value = { assessments: assessments || [], decisions: decisions || [] };
+  } catch {
+    // 评估/决定拿不到时，面板只显示列表里已有的字段
+  }
+}
+
+/** 补记提出人：老数据提交时没记，面板里直接改。 */
+async function editAuthor() {
+  if (!selected.value) return;
+  let author = '';
+  try {
+    const { value } = await ElMessageBox.prompt('提出人', '修改提出人', {
+      inputValue: selected.value.author || '',
+      inputPlaceholder: '谁提的这条需求',
+      inputValidator: (text) => (text && String(text).trim() ? true : '请填写提出人'),
+    });
+    author = String(value || '').trim();
+  } catch {
+    return;
+  }
+  try {
+    await api.updateRequirement(selected.value.requirement_id, { author });
+    ElMessage.success('已更新提出人');
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '修改提出人失败'));
+  }
+}
+
 const activeGroup = computed(() => GROUPS.find((one) => one.key === activeTab.value) || GROUPS[0]);
 
 /** 分组计数：该组各状态条数之和。 */
@@ -157,6 +211,12 @@ async function load() {
       page.value -= 1;
       return load();
     }
+    // 选中的行不在当前页了就清掉；一进来还没有选中时默认选第一条，面板不空着
+    if (selectedId.value && !rows.value.some((one) => one.requirement_id === selectedId.value)) {
+      selectedId.value = '';
+      detail.value = { assessments: [], decisions: [] };
+    }
+    if (!selectedId.value && rows.value.length) await selectRow(rows.value[0]);
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载需求失败'));
   } finally {
@@ -342,91 +402,159 @@ onMounted(load);
       />
     </el-tabs>
 
-    <!-- 一行一条需求，后端分页：状态过滤 + page/page_size 都在服务端 -->
-    <el-table
-      v-loading="loading"
-      :data="rows"
-      row-key="requirement_id"
-      class="requirement-table"
-      @row-click="(row) => openDetail(row)"
-    >
-      <el-table-column label="需求" min-width="360">
-        <template #default="{ row }">
-          <div class="req-cell">
-            <span class="req-cell__text" :title="row.raw_text">{{ row.raw_text }}</span>
-            <span v-if="levelText(row)" class="req-cell__level">{{ levelText(row) }}</span>
-            <el-tag v-if="levelAdjusted(row)" size="small" type="warning" effect="plain">
-              等级被调整
-            </el-tag>
-            <span
-              v-if="activeTab === 'accepted' && !taskCountByRequirement[row.requirement_id]"
-              class="req-cell__hint"
-            >
-              尚未安排处理
-            </span>
+    <!-- 左列表只放关键信息，右面板放细节：不靠列表一行塞全部字段 -->
+    <div class="workbench">
+      <section class="workbench__list">
+        <el-table
+          v-loading="loading"
+          :data="rows"
+          row-key="requirement_id"
+          class="requirement-table"
+          :row-class-name="({ row }) => (row.requirement_id === selectedId ? 'is-selected-row' : '')"
+          @row-click="selectRow"
+        >
+          <el-table-column label="需求" min-width="280">
+            <template #default="{ row }">
+              <span class="req-cell__text" :title="row.raw_text">{{ row.raw_text }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="类型" width="90">
+            <template #default="{ row }">
+              <el-tag size="small" effect="plain" :type="REQUIREMENT_KIND_TAG[row.kind] || 'info'">
+                {{ REQUIREMENT_KIND_TEXT[row.kind] || row.kind }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <!-- 只有「已结束」组有两种状态，这时才需要状态列 -->
+          <el-table-column v-if="activeGroup.statuses.length > 1" label="状态" width="100">
+            <template #default="{ row }">
+              <StatusTag group="requirement" :value="row.status" />
+            </template>
+          </el-table-column>
+          <el-table-column label="提出人" width="110">
+            <template #default="{ row }">{{ row.author || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="提交时间" width="150">
+            <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="140" fixed="right">
+            <template #default="{ row }">
+              <el-button
+                size="small"
+                text
+                type="primary"
+                @click.stop="openDetail(row, NEXT_STEP[activeTab].focus)"
+              >
+                {{ NEXT_STEP[activeTab].label }}
+              </el-button>
+              <el-button
+                v-if="activeTab !== 'closed'"
+                size="small"
+                text
+                @click.stop="closeRequirement(row)"
+              >
+                关闭
+              </el-button>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <EmptyState :description="`${activeGroup.label}：暂无需求`" :height="'96px'" />
+          </template>
+        </el-table>
+
+        <el-pagination
+          v-model:current-page="page"
+          v-model:page-size="pageSize"
+          :total="total"
+          :page-sizes="[10, 20, 50, 100]"
+          layout="total, sizes, prev, pager, next"
+          class="list-pager"
+          @current-change="load"
+          @size-change="onPageSizeChange"
+        />
+      </section>
+
+      <aside class="workbench__detail">
+        <EmptyState v-if="!selected" description="点左侧一条需求，这里显示它的细节" :height="'160px'" />
+        <template v-else>
+          <div class="detail-head">
+            <StatusTag group="requirement" :value="selected.status" />
+            <el-button size="small" text type="primary" @click="openDetail(selected)">
+              打开完整记录
+            </el-button>
+          </div>
+
+          <p class="detail-text">{{ selected.raw_text }}</p>
+
+          <dl class="detail-facts">
+            <dt>标识</dt>
+            <dd><IdText :id="selected.requirement_id" /></dd>
+            <dt>类型</dt>
+            <dd>{{ REQUIREMENT_KIND_TEXT[selected.kind] || selected.kind }}</dd>
+            <dt>提出人</dt>
+            <dd>
+              {{ selected.author || '—' }}
+              <el-button size="small" text type="primary" @click="editAuthor">修改</el-button>
+            </dd>
+            <dt>提交时间</dt>
+            <dd>{{ formatTime(selected.created_at) }}</dd>
+            <dt>来源</dt>
+            <dd>{{ selected.source_ref || '—' }}</dd>
+            <dt>自报等级</dt>
+            <dd>{{ selected.claimed_level || '—' }}</dd>
+            <dt>最终等级</dt>
+            <dd>{{ selected.final_level || '—' }}</dd>
+          </dl>
+
+          <div v-if="selected.claimed_reason" class="detail-block">
+            <div class="detail-block__title">自报理由</div>
+            <div>{{ selected.claimed_reason }}</div>
+          </div>
+
+          <div v-if="latestAssessment" class="detail-block">
+            <div class="detail-block__title">评估</div>
+            <div>{{ latestAssessment.assessed_level }} · {{ latestAssessment.assessor_type }}</div>
+            <div class="muted">{{ formatTime(latestAssessment.created_at) }}</div>
+          </div>
+
+          <div v-if="latestDecision" class="detail-block">
+            <div class="detail-block__title">决定</div>
+            <div>
+              {{ CONCLUSION_TEXT[latestDecision.conclusion] || latestDecision.conclusion }}
+              <span v-if="latestDecision.final_level" class="muted">
+                最终 {{ latestDecision.final_level }}
+              </span>
+            </div>
+            <div v-if="latestDecision.reason" class="muted">{{ latestDecision.reason }}</div>
+            <div class="muted">
+              {{ latestDecision.confirmed_by || '—' }} · {{ formatTime(latestDecision.confirmed_at) }}
+            </div>
+          </div>
+
+          <div class="detail-block">
+            <div class="detail-block__title">处理安排</div>
+            <div>
+              {{ taskCountByRequirement[selected.requirement_id] || 0 }} 条任务
+              <span
+                v-if="activeTab === 'accepted' && !taskCountByRequirement[selected.requirement_id]"
+                class="muted"
+              >
+                （尚未安排处理）
+              </span>
+            </div>
+          </div>
+
+          <div class="detail-actions">
+            <el-button type="primary" plain size="small" @click="openDetail(selected, NEXT_STEP[activeTab].focus)">
+              {{ NEXT_STEP[activeTab].label }}
+            </el-button>
+            <el-button v-if="activeTab !== 'closed'" size="small" @click="closeRequirement(selected)">
+              关闭
+            </el-button>
           </div>
         </template>
-      </el-table-column>
-      <el-table-column label="标识" width="150">
-        <template #default="{ row }">
-          <!-- 不传 muted：它用 Element 的浅灰（3.7:1），这里跟随表格的次级文字色 -->
-          <IdText :id="row.requirement_id" />
-        </template>
-      </el-table-column>
-      <el-table-column label="类型" width="90">
-        <template #default="{ row }">
-          <el-tag size="small" effect="plain" :type="REQUIREMENT_KIND_TAG[row.kind] || 'info'">
-            {{ REQUIREMENT_KIND_TEXT[row.kind] || row.kind }}
-          </el-tag>
-        </template>
-      </el-table-column>
-      <!-- 只有「已结束」组有两种状态，这时才需要状态列 -->
-      <el-table-column v-if="activeGroup.statuses.length > 1" label="状态" width="100">
-        <template #default="{ row }">
-          <StatusTag group="requirement" :value="row.status" />
-        </template>
-      </el-table-column>
-      <el-table-column label="提出人" width="110">
-        <template #default="{ row }">{{ row.author || '—' }}</template>
-      </el-table-column>
-      <el-table-column label="提交时间" width="160">
-        <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
-      </el-table-column>
-      <el-table-column label="操作" width="170" fixed="right">
-        <template #default="{ row }">
-          <el-button
-            size="small"
-            text
-            type="primary"
-            @click.stop="openDetail(row, NEXT_STEP[activeTab].focus)"
-          >
-            {{ NEXT_STEP[activeTab].label }}
-          </el-button>
-          <el-button
-            v-if="activeTab !== 'closed'"
-            size="small"
-            text
-            @click.stop="closeRequirement(row)"
-          >
-            关闭
-          </el-button>
-        </template>
-      </el-table-column>
-      <template #empty>
-        <EmptyState :description="`${activeGroup.label}：暂无需求`" :height="'96px'" />
-      </template>
-    </el-table>
-
-    <el-pagination
-      v-model:current-page="page"
-      v-model:page-size="pageSize"
-      :total="total"
-      :page-sizes="[10, 20, 50, 100]"
-      layout="total, sizes, prev, pager, next"
-      class="list-pager"
-      @current-change="load"
-      @size-change="onPageSizeChange"
-    />
+      </aside>
+    </div>
     </template>
 
     <div class="panel" style="margin-top: 16px">
@@ -580,29 +708,102 @@ onMounted(load);
   background: transparent;
 }
 
-/* 需求列：一行内把原文与等级/提示并排，超出省略，悬浮看全文 */
-.req-cell {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
 .req-cell__text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.req-cell__level,
-.req-cell__hint {
-  flex: none;
-  font-size: 12px;
-  color: var(--sap-text-secondary);
-}
-
 .list-pager {
   margin-top: 12px;
   justify-content: flex-end;
+}
+
+/* 左列表 + 右详情：列表只放关键信息，细节在右侧面板看 */
+.workbench {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.workbench__list {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.workbench__detail {
+  flex: 0 0 380px;
+  position: sticky;
+  top: 8px;
+  padding: 16px;
+  background: var(--sap-bg-card);
+  border: 1px solid var(--sap-border-soft);
+  border-radius: var(--sap-radius);
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.detail-text {
+  margin: 12px 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--sap-text);
+}
+
+.detail-facts {
+  display: grid;
+  grid-template-columns: 76px 1fr;
+  gap: 6px 8px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.detail-facts dt {
+  color: var(--sap-text-secondary);
+}
+
+.detail-facts dd {
+  margin: 0;
+  color: var(--sap-text);
+}
+
+.detail-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sap-border-soft);
+  font-size: 13px;
+}
+
+.detail-block__title {
+  margin-bottom: 4px;
+  font-weight: 600;
+  color: var(--sap-text);
+}
+
+.detail-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+:deep(.is-selected-row > td) {
+  background: var(--sap-primary-soft);
+}
+
+@media (max-width: 1199px) {
+  .workbench {
+    flex-direction: column;
+  }
+
+  .workbench__detail {
+    flex: none;
+    width: 100%;
+    position: static;
+  }
 }
 </style>

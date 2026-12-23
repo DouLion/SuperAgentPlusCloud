@@ -17,6 +17,7 @@ import {
   assertCan,
   assertProjectMember,
   assertProjectRole,
+  resolveRequestActor,
   stampActorType,
 } from '../../auth/policy.mjs';
 
@@ -39,6 +40,10 @@ export const ROUTES = [
     handler: ({ body, db, req }) => {
       // 非项目成员只能查看，不能提需求（管理员放行）。
       assertProjectMember(db, req, body?.project_id);
+      // 提出人没填就按当前登录主体补：列表要能看出是谁提的，
+      // 事件（requirement.submitted）也记同一个人。
+      const actor = body ? resolveRequestActor(db, req) : null;
+      if (body && !body.author && actor?.display_name) body.author = actor.display_name;
       return { status: 201, body: createRequirement(db, body) };
     },
   },
@@ -66,11 +71,14 @@ export const ROUTES = [
   {
     method: 'PATCH',
     pattern: '/requirements/:id',
-    handler: ({ params, body, db }) => {
+    handler: ({ params, body, db, req }) => {
       const requirement = getRequirement(db, params.id);
       if (!requirement) {
         return { status: 404, body: { ok: false, error: `需求不存在：${params.id}` } };
       }
+      // 改需求字段（提出人/来源等）与建需求同一道门禁：非项目成员只能看。
+      // 用 assertProjectMember 而不是角色校验：管理员不受项目角色限制。
+      assertProjectMember(db, req, requirement.project_id, 'project.write');
       return updateRequirementStatus(db, params.id, requirement.status, body);
     },
   },  {
