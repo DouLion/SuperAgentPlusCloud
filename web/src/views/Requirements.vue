@@ -79,9 +79,21 @@ const GROUPS = [
   { key: 'needs_info', label: '待补充信息', statuses: ['needs_info'] },
   { key: 'pending_assess', label: '待评估', statuses: ['submitted'] },
   { key: 'pending_decision', label: '待决定', statuses: ['assessed'] },
-  { key: 'accepted', label: '已接受待拆解', statuses: ['accepted'] },
+  { key: 'accepted', label: '已接受待安排', statuses: ['accepted'] },
   { key: 'closed', label: '已结束', statuses: ['rejected', 'cancelled'] },
 ];
+
+/**
+ * 每张卡片的下一步：不用点进详情才知道该干什么。
+ * focus 对应详情页的区块（original / assessment / decision / tasks）。
+ */
+const NEXT_STEP = {
+  needs_info: { label: '补充信息', focus: 'original' },
+  pending_assess: { label: '去评估', focus: 'assessment' },
+  pending_decision: { label: '去做决定', focus: 'decision' },
+  accepted: { label: '安排处理', focus: 'tasks' },
+  closed: { label: '查看记录', focus: '' },
+};
 
 const taskCountByRequirement = computed(() => {
   const map = {};
@@ -219,8 +231,36 @@ async function submitCreate() {
   }
 }
 
-function openDetail(row) {
-  go(router, 'requirement-detail', { id: projectId, requirementId: row.requirement_id });
+function openDetail(row, focus = '') {
+  go(router, 'requirement-detail', {
+    id: projectId,
+    requirementId: row.requirement_id,
+    ...(focus ? { focus } : {}),
+  });
+}
+
+/**
+ * 不做，直接关掉：需求不一定要改代码，判断出不做就当场结掉，别拖着。
+ * 走 POST /requirements/:id/decision（conclusion=rejected），确认人后端按当前主体补。
+ */
+async function closeRequirement(row) {
+  let reason = '';
+  try {
+    const { value } = await ElMessageBox.prompt(`不做：${row.raw_text}`, '关掉这条需求', {
+      inputPlaceholder: '为什么不做（一句话）',
+      inputValidator: (text) => (text && String(text).trim() ? true : '请填写理由'),
+    });
+    reason = String(value || '').trim();
+  } catch {
+    return;
+  }
+  try {
+    await api.decideRequirement(row.requirement_id, { conclusion: 'rejected', reason });
+    ElMessage.success('已关掉');
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '关掉失败'));
+  }
 }
 
 onMounted(load);
@@ -284,8 +324,23 @@ onMounted(load);
             <el-tag size="small" effect="plain" type="info">最终 {{ row.final_level || '—' }}</el-tag>
             <span class="muted">
               {{ row.author || '—' }} · {{ formatTime(row.created_at) }}
-              <template v-if="group.key === 'accepted'"> · 尚未拆解任务</template>
+              <template v-if="group.key === 'accepted'"> · 尚未安排处理</template>
             </span>
+          </div>
+
+          <div class="card-actions">
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              @click.stop="openDetail(row, NEXT_STEP[group.key].focus)"
+            >
+              {{ NEXT_STEP[group.key].label }}
+            </el-button>
+            <el-button v-if="group.key !== 'closed'" size="small" text @click.stop="closeRequirement(row)">
+              不做，关掉
+            </el-button>
+            <span class="muted">点卡片看完整记录</span>
           </div>
 
           <el-alert
@@ -457,6 +512,14 @@ onMounted(load);
   align-items: center;
   gap: 8px;
   margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
   flex-wrap: wrap;
 }
 </style>

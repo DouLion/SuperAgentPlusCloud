@@ -13,6 +13,7 @@ import {
   JUDGMENT_VERDICT_TAG,
   TASK_CONCERN_TEXT,
   TASK_CONCERN_TAG,
+  CONCLUSION_TEXT,
 } from '../status.js';
 import StatusTag from '../components/StatusTag.vue';
 import SuggestionCard from '../components/SuggestionCard.vue';
@@ -553,7 +554,7 @@ const FOCUS_LABELS = {
   original: '原始表达区块',
   assessment: '人工评估区块',
   decision: '决定区块',
-  tasks: '已拆解任务区块',
+  tasks: '处理安排区块',
 };
 const focusTarget = ref('');
 const focusNotice = ref('');
@@ -906,7 +907,12 @@ onBeforeUnmount(clearFocus);
             <el-form :model="decisionForm" label-width="96px">
               <el-form-item label="结论">
                 <el-select v-model="decisionForm.conclusion">
-                  <el-option v-for="value in OPTIONS.conclusions" :key="value" :label="value" :value="value" />
+                  <el-option
+                    v-for="value in OPTIONS.conclusions"
+                    :key="value"
+                    :label="CONCLUSION_TEXT[value] || value"
+                    :value="value"
+                  />
                 </el-select>
               </el-form-item>
               <el-form-item v-if="['accepted', 'relevelled'].includes(decisionForm.conclusion)" label="最终等级">
@@ -1149,9 +1155,12 @@ onBeforeUnmount(clearFocus);
             data-focus="tasks"
           >
             <div class="panel__head">
-              <span class="panel__title">已拆解任务（{{ tasks.length }}）</span>
+              <span class="panel__title">处理安排（{{ tasks.length }}）</span>
             </div>
-            <EmptyState v-if="tasks.length === 0" description="尚未拆解任务" :height="'100px'" />
+            <div class="muted" style="margin-bottom: 8px">
+              需求不一定要改代码：可以拆成任务，也可以只补文档/数据，或者直接决定不做。
+            </div>
+            <EmptyState v-if="tasks.length === 0" description="尚未安排处理" :height="'100px'" />
             <div
               v-for="task in tasks"
               :key="task.task_id"
@@ -1208,7 +1217,7 @@ onBeforeUnmount(clearFocus);
                 placement="top"
               >
                 <div class="event-head">
-                  <strong>{{ item.conclusion }}</strong>
+                  <strong>{{ CONCLUSION_TEXT[item.conclusion] || item.conclusion }}</strong>
                   <span v-if="item.final_level" class="muted">最终 {{ item.final_level }}</span>
                   <span class="muted">{{ item.confirmed_by }}</span>
                 </div>
