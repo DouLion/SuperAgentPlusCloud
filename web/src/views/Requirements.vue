@@ -24,7 +24,8 @@ const projectId = route.query.project_id;
 const rows = ref([]);
 const total = ref(0);
 const page = ref(1);
-const pageSize = ref(20);
+// 分页查询一律默认 10 条一页
+const pageSize = ref(10);
 // 各状态条数（后端 summary 一次返回），分组标签的计数用它
 const statusCounts = ref({});
 const tasks = ref([]);
@@ -279,7 +280,7 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="page" v-loading="loading">
+  <div class="page requirement-page" v-loading="loading">
     <div class="page-header">
       <div>
         <h2 class="page-title">需求工作台</h2>
@@ -356,62 +357,65 @@ onMounted(load);
     <!-- 左列表只放关键信息，右面板放细节：不靠列表一行塞全部字段 -->
     <div class="workbench">
       <section class="workbench__list">
-        <el-table
-          v-loading="loading"
-          :data="rows"
-          row-key="requirement_id"
-          class="requirement-table"
-          :row-class-name="({ row }) => (row.requirement_id === selectedId ? 'is-selected-row' : '')"
-          @row-click="selectRow"
-        >
-          <el-table-column label="需求" min-width="280">
-            <template #default="{ row }">
-              <span class="req-cell__text" :title="row.raw_text">{{ row.raw_text }}</span>
+        <div class="workbench__table">
+          <el-table
+            v-loading="loading"
+            :data="rows"
+            height="100%"
+            row-key="requirement_id"
+            class="requirement-table"
+            :row-class-name="({ row }) => (row.requirement_id === selectedId ? 'is-selected-row' : '')"
+            @row-click="selectRow"
+          >
+            <el-table-column label="需求" min-width="280">
+              <template #default="{ row }">
+                <span class="req-cell__text" :title="row.raw_text">{{ row.raw_text }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="类型" width="90">
+              <template #default="{ row }">
+                <el-tag size="small" effect="plain" :type="REQUIREMENT_KIND_TAG[row.kind] || 'info'">
+                  {{ REQUIREMENT_KIND_TEXT[row.kind] || row.kind }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <!-- 只有「已结束」组有两种状态，这时才需要状态列 -->
+            <el-table-column v-if="activeGroup.statuses.length > 1" label="状态" width="100">
+              <template #default="{ row }">
+                <StatusTag group="requirement" :value="row.status" />
+              </template>
+            </el-table-column>
+            <el-table-column label="提出人" width="110">
+              <template #default="{ row }">{{ row.author || '—' }}</template>
+            </el-table-column>
+            <el-table-column label="提交时间" width="150">
+              <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="140" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  size="small"
+                  text
+                  type="primary"
+                  @click.stop="openDetail(row, NEXT_STEP[activeTab].focus)"
+                >
+                  {{ NEXT_STEP[activeTab].label }}
+                </el-button>
+                <el-button
+                  v-if="activeTab !== 'closed'"
+                  size="small"
+                  text
+                  @click.stop="closeRequirement(row)"
+                >
+                  关闭
+                </el-button>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <EmptyState :description="`${activeGroup.label}：暂无需求`" :height="'96px'" />
             </template>
-          </el-table-column>
-          <el-table-column label="类型" width="90">
-            <template #default="{ row }">
-              <el-tag size="small" effect="plain" :type="REQUIREMENT_KIND_TAG[row.kind] || 'info'">
-                {{ REQUIREMENT_KIND_TEXT[row.kind] || row.kind }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <!-- 只有「已结束」组有两种状态，这时才需要状态列 -->
-          <el-table-column v-if="activeGroup.statuses.length > 1" label="状态" width="100">
-            <template #default="{ row }">
-              <StatusTag group="requirement" :value="row.status" />
-            </template>
-          </el-table-column>
-          <el-table-column label="提出人" width="110">
-            <template #default="{ row }">{{ row.author || '—' }}</template>
-          </el-table-column>
-          <el-table-column label="提交时间" width="150">
-            <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="140" fixed="right">
-            <template #default="{ row }">
-              <el-button
-                size="small"
-                text
-                type="primary"
-                @click.stop="openDetail(row, NEXT_STEP[activeTab].focus)"
-              >
-                {{ NEXT_STEP[activeTab].label }}
-              </el-button>
-              <el-button
-                v-if="activeTab !== 'closed'"
-                size="small"
-                text
-                @click.stop="closeRequirement(row)"
-              >
-                关闭
-              </el-button>
-            </template>
-          </el-table-column>
-          <template #empty>
-            <EmptyState :description="`${activeGroup.label}：暂无需求`" :height="'96px'" />
-          </template>
-        </el-table>
+          </el-table>
+        </div>
 
         <el-pagination
           v-model:current-page="page"
@@ -582,21 +586,38 @@ onMounted(load);
 }
 
 /* 左列表 + 右详情：列表只放关键信息，细节在右侧面板看 */
+/* 整页撑满：列表占满剩余高度，表格内部滚动，下面不留空 */
+.requirement-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
 .workbench {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .workbench__list {
   flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
+}
+
+.workbench__table {
+  flex: 1 1 auto;
+  min-height: 200px;
 }
 
 .workbench__detail {
   flex: 0 0 380px;
-  position: sticky;
-  top: 8px;
+  overflow-y: auto;
   padding: 16px;
   background: var(--sap-bg-card);
   border: 1px solid var(--sap-border-soft);
@@ -658,14 +679,22 @@ onMounted(load);
 }
 
 @media (max-width: 1199px) {
+  .requirement-page {
+    height: auto;
+  }
+
   .workbench {
     flex-direction: column;
+  }
+
+  .workbench__table {
+    min-height: 320px;
   }
 
   .workbench__detail {
     flex: none;
     width: 100%;
-    position: static;
+    overflow: visible;
   }
 }
 </style>
