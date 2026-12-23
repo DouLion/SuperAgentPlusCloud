@@ -919,7 +919,7 @@ onMounted(async () => {
       </el-tab-pane>
 
       <!-- API 契约 -->
-      <el-tab-pane label="API 契约" name="contracts">
+      <el-tab-pane label="API 接口" name="contracts">
         <div class="toolbar">
           <el-button type="primary" @click="openArtifactDialog">新建契约</el-button>
           <el-button plain :loading="validating" :disabled="!selectedArtifact" @click="validateSelected">
@@ -1283,7 +1283,7 @@ onMounted(async () => {
     </el-dialog>
 
     <!-- 新建契约 -->
-    <el-dialog v-model="artifactDialog" title="新建 API 契约" width="820px">
+    <el-dialog v-model="artifactDialog" title="新建 API 接口" width="820px">
       <el-form label-width="96px">
         <el-form-item label="名称">
           <el-input v-model="artifactForm.name" placeholder="例如：订单 API" />
