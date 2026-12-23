@@ -8,7 +8,6 @@ import {
   OPTIONS,
   REQUIREMENT_KIND_TEXT,
   REQUIREMENT_KIND_TAG,
-  QUESTION_SCENE_TEXT,
   CONCLUSION_TEXT,
 } from '../status.js';
 import StatusTag from '../components/StatusTag.vue';
@@ -29,55 +28,10 @@ const pageSize = ref(20);
 // 各状态条数（后端 summary 一次返回），分组标签的计数用它
 const statusCounts = ref({});
 const tasks = ref([]);
-const questions = ref([]);
 const loading = ref(false);
 const activeTab = ref('needs_info');
 // 列表过滤：关键词 / 类型 / 提出人，和分组状态一起送到后端
 const filters = reactive({ q: '', kind: '', author: '' });
-// 待决问题默认收起：它不是需求，别占着需求工作台
-const questionPanelOpen = ref('');
-
-const questionDialog = ref(false);
-const questionSubmitting = ref(false);
-const questionForm = reactive({ text: '', asked_by: '', raised_in: 'meeting', participants: '' });
-
-const questionDetail = ref(null);
-const questionDetailVisible = ref(false);
-const commentForm = reactive({ author: '', text: '' });
-const commentSubmitting = ref(false);
-
-async function openQuestionDetail(row) {
-  try {
-    questionDetail.value = await api.getQuestion(row.question_id);
-    commentForm.author = questionDetail.value.participants?.[0] || '';
-    commentForm.text = '';
-    questionDetailVisible.value = true;
-  } catch (err) {
-    ElMessage.error(errorMessage(err, '加载讨论失败'));
-  }
-}
-
-async function submitComment() {
-  if (!commentForm.author.trim() || !commentForm.text.trim()) {
-    ElMessage.warning('请填写发言人与意见');
-    return;
-  }
-  commentSubmitting.value = true;
-  try {
-    await api.addQuestionComment(questionDetail.value.question_id, {
-      author: commentForm.author.trim(),
-      text: commentForm.text.trim(),
-    });
-    commentForm.text = '';
-    questionDetail.value = await api.getQuestion(questionDetail.value.question_id);
-    await load();
-  } catch (err) {
-    ElMessage.error(errorMessage(err, '追加意见失败'));
-  } finally {
-    commentSubmitting.value = false;
-  }
-}
-const openQuestions = computed(() => questions.value.filter((row) => row.status === 'open'));
 
 const dialogVisible = ref(false);
 const submitting = ref(false);
@@ -201,7 +155,7 @@ async function load() {
       ...(filters.kind ? { kind: filters.kind } : {}),
       ...(filters.author.trim() ? { author: filters.author.trim() } : {}),
     };
-    const [list, summary, taskRows, questionRows] = await Promise.all([
+    const [list, summary, taskRows] = await Promise.all([
       api.listRequirements({
         ...base,
         status: group.statuses.join(','),
@@ -210,13 +164,11 @@ async function load() {
       }),
       api.listRequirements({ ...base, summary: 1 }).catch(() => null),
       api.listTasks({ project_id: projectId }).catch(() => []),
-      api.listQuestions({ project_id: projectId }).catch(() => []),
     ]);
     rows.value = list?.items || [];
     total.value = Number(list?.total ?? 0);
     if (summary?.by_status) statusCounts.value = summary.by_status;
     tasks.value = taskRows;
-    questions.value = questionRows;
     // 关闭当前页最后一条后这一页会空：退回上一页，别停在空白页
     if (!rows.value.length && page.value > 1) {
       page.value -= 1;
@@ -255,69 +207,6 @@ function onFilterChange() {
 function resetFilters() {
   Object.assign(filters, { q: '', kind: '', author: '' });
   onFilterChange();
-}
-
-function openQuestionDialog() {
-  Object.assign(questionForm, { text: '', asked_by: '', raised_in: 'meeting', participants: '' });
-  questionDialog.value = true;
-}
-
-async function submitQuestion() {
-  if (!questionForm.text.trim()) {
-    ElMessage.warning('请填写问题');
-    return;
-  }
-  questionSubmitting.value = true;
-  try {
-    const participants = questionForm.participants
-      .split(/[，,、\s]+/)
-      .map((one) => one.trim())
-      .filter(Boolean);
-    await api.createQuestion({
-      project_id: projectId,
-      text: questionForm.text.trim(),
-      asked_by: questionForm.asked_by || undefined,
-      raised_in: questionForm.raised_in || undefined,
-      participants: participants.length ? participants : undefined,
-    });
-    questionDialog.value = false;
-    ElMessage.success('待决问题已登记');
-    await load();
-  } catch (err) {
-    ElMessage.error(errorMessage(err, '登记失败'));
-  } finally {
-    questionSubmitting.value = false;
-  }
-}
-
-async function answerQuestionRow(row) {
-  try {
-    const { value } = await ElMessageBox.prompt('结论', `解决：${row.text}`, {
-      inputPlaceholder: '一句话结论',
-    });
-    if (!value || !String(value).trim()) return;
-    await api.answerQuestion(row.question_id, { answer: String(value).trim(), answered_by: '面板' });
-    ElMessage.success('已记录结论');
-    await load();
-  } catch (err) {
-    if (err === 'cancel' || err === 'close') return;
-    ElMessage.error(errorMessage(err, '记录失败'));
-  }
-}
-
-async function dropQuestionRow(row) {
-  try {
-    const { value } = await ElMessageBox.prompt('作废理由', `作废：${row.text}`, {
-      inputPlaceholder: '为什么不再需要它',
-    });
-    if (!value || !String(value).trim()) return;
-    await api.dropQuestion(row.question_id, { reason: String(value).trim(), by: '面板' });
-    ElMessage.success('已作废');
-    await load();
-  } catch (err) {
-    if (err === 'cancel' || err === 'close') return;
-    ElMessage.error(errorMessage(err, '作废失败'));
-  }
 }
 
 function openCreate() {  Object.assign(form, {
@@ -619,104 +508,6 @@ onMounted(load);
     </div>
     </template>
 
-    <!-- 待决问题不是需求：会上/沟通里还没定的事，先记下来，讨论后填结论或作废。默认收起。 -->
-    <el-collapse class="question-panel" :model-value="questionPanelOpen" @change="(v) => (questionPanelOpen = v[0] || '')">
-      <el-collapse-item name="questions">
-        <template #title>
-          <span class="panel__title">待决问题（{{ openQuestions.length }}）</span>
-          <span class="muted question-panel__hint">
-            　还没定的事先记在这里，讨论后填结论或作废；它不是需求，不进上面的列表
-          </span>
-        </template>
-        <div class="toolbar">
-          <el-button size="small" type="primary" plain @click="openQuestionDialog">登记待决问题</el-button>
-        </div>
-        <EmptyState v-if="openQuestions.length === 0" description="无" :height="'80px'" />
-        <el-table v-else :data="openQuestions" size="small">
-          <el-table-column prop="text" label="问题" min-width="240" show-overflow-tooltip />
-          <el-table-column label="场景" width="100">
-            <template #default="{ row }">{{ QUESTION_SCENE_TEXT[row.raised_in] || '—' }}</template>
-          </el-table-column>
-          <el-table-column label="提出" width="110">
-            <template #default="{ row }">{{ row.asked_by || '—' }}</template>
-          </el-table-column>
-          <el-table-column label="参与" width="160" show-overflow-tooltip>
-            <template #default="{ row }">{{ (row.participants || []).join('、') || '—' }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="240">
-            <template #default="{ row }">
-              <el-button size="small" text type="primary" @click="openQuestionDetail(row)">讨论</el-button>
-              <el-button size="small" text type="primary" @click="answerQuestionRow(row)">填写结论</el-button>
-              <el-button size="small" text @click="dropQuestionRow(row)">作废</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </el-collapse-item>
-    </el-collapse>
-
-    <el-dialog v-model="questionDialog" title="登记待决问题" width="520px">
-      <el-form label-width="96px">
-        <el-form-item label="问题">
-          <el-input v-model="questionForm.text" type="textarea" :rows="3" placeholder="还不确定的事，先记下来" />
-        </el-form-item>
-        <el-form-item label="场景">
-          <el-select v-model="questionForm.raised_in" style="width: 100%">
-            <el-option
-              v-for="value in OPTIONS.questionScenes"
-              :key="value"
-              :label="QUESTION_SCENE_TEXT[value] || value"
-              :value="value"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="提出人">
-          <el-input v-model="questionForm.asked_by" />
-        </el-form-item>
-        <el-form-item label="参与人">
-          <el-input v-model="questionForm.participants" placeholder="用逗号或空格分隔" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="questionDialog = false">取消</el-button>
-        <el-button type="primary" :loading="questionSubmitting" @click="submitQuestion">登记</el-button>
-      </template>
-    </el-dialog>
-
-    <el-drawer v-model="questionDetailVisible" size="480px" :title="questionDetail?.text || '问题讨论'">
-      <div v-if="questionDetail">
-        <div class="requirement-meta">
-          <el-tag size="small" effect="plain">{{ QUESTION_SCENE_TEXT[questionDetail.raised_in] || '其他' }}</el-tag>
-          <el-tag size="small" effect="plain" type="info">{{ questionDetail.status }}</el-tag>
-          <span class="muted">{{ questionDetail.asked_by || '—' }} · {{ formatTime(questionDetail.created_at) }}</span>
-        </div>
-
-        <div style="margin: 12px 0 6px">
-          <span class="muted">参与：{{ (questionDetail.participants || []).join('、') || '—' }}</span>
-        </div>
-
-        <div v-if="questionDetail.answer" class="panel" style="padding: 10px; margin-bottom: 12px">
-          <div class="muted">结论</div>
-          <div>{{ questionDetail.answer }}</div>
-        </div>
-
-        <div class="panel__head" style="margin-top: 12px">
-          <span class="panel__title">讨论</span>
-          <span class="panel__count">{{ questionDetail.comment_count || 0 }}</span>
-        </div>
-        <EmptyState v-if="!(questionDetail.comments || []).length" description="无" :height="'80px'" />
-        <div v-for="comment in questionDetail.comments" :key="comment.comment_id" class="queue-item">
-          <div class="queue-item__title">{{ comment.text }}</div>
-          <div class="queue-item__meta muted">{{ comment.author }} · {{ formatTime(comment.created_at) }}</div>
-        </div>
-
-        <div style="margin-top: 16px; display: flex; flex-direction: column; gap: 8px">
-          <el-input v-model="commentForm.author" placeholder="发言人" />
-          <el-input v-model="commentForm.text" type="textarea" :rows="2" placeholder="意见" />
-          <el-button type="primary" :loading="commentSubmitting" @click="submitComment">追加意见</el-button>
-        </div>
-      </div>
-    </el-drawer>
-
     <el-dialog v-model="dialogVisible" title="提交需求" width="560px">
       <el-form :model="form" :rules="rules" label-width="96px">
         <el-form-item label="需求原文" prop="raw_text">
@@ -788,15 +579,6 @@ onMounted(load);
 
 .list-filter {
   margin-bottom: 12px;
-}
-
-.question-panel {
-  margin-top: 16px;
-  border: none;
-}
-
-.question-panel__hint {
-  font-weight: 400;
 }
 
 /* 左列表 + 右详情：列表只放关键信息，细节在右侧面板看 */
