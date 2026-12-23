@@ -24,11 +24,11 @@ actors
   display_name
   status          # active | disabled
   created_at
-  created_by      # 人员操作者
+  created_by      # 人类操作者
 ```
 
 - `human`：真实成员，可做方向确认、评审、发布。
-- `agent`：执行主体，**必须**通过 `delegations` 绑定人员责任人。
+- `agent`：执行主体，**必须**通过 `delegations` 绑定人类责任人。
 - `service`：集成账号（Git webhook、CI 回调），权限受限且不可签署。
 
 ### 2.2 凭据
@@ -81,7 +81,7 @@ project_members
 can(actor, action, target) → allow | deny(code, reason)
 ```
 
-### 3.1 人员专属动作（不可委托）
+### 3.1 人类专属动作（不可委托）
 
 | 动作 | 说明 |
 |---|---|
@@ -243,7 +243,7 @@ GET /sap-cloud/api/tasks/:id/context
 
 | 阶段 | 内容 | 验收 |
 |---|---|---|
-| P1 身份与授权 | actors / credentials / delegations / project_members / policy；人员专属动作强制；legacy 映射 | Agent 凭据无法调用任何人员签署动作；人工流程不被破坏 |
+| P1 身份与授权 | actors / credentials / delegations / project_members / policy；人类专属动作强制；legacy 映射 | Agent 凭据无法调用任何人类签署动作；人工流程不被破坏 |
 | P2 认领与租约 | 角色化认领、租约心跳、fencing、过期与重新认领 | 过期后旧 token 写入被拒；owner 唯一；collab 可并行提交贡献 |
 | P3 协议可靠性 | 命令账本、协议版本、未知结果查询、outbox | 重试不重复生效；超时后先查结果 |
 | P4 Agent 接入 | context 包、pull/claim/heartbeat/deliver、能力匹配 | 一个真实 Agent 从领取到交付全程无需人拼接口 |
@@ -261,8 +261,8 @@ P1/P2 必须先做：它们改的是数据模型与写入校验，越晚越贵�
 ## 13. 确认点
 
 1. [ ] 接受 §2–§5 的身份/授权/租约/协议四层设计，按其实现而非简化。
-2. [ ] Agent 必须绑定人员责任人（`delegations` 必填）作为硬约束。
-3. [ ] 人员专属动作清单（§3.1）是否照此执行，是否需要增删。
+2. [ ] Agent 必须绑定人类责任人（`delegations` 必填）作为硬约束。
+3. [ ] 人类专属动作清单（§3.1）是否照此执行，是否需要增删。
 4. [ ] 同一任务允许多 `collaborator`，但只有 owner 能提交任务级结果——是否同意。
 5. [ ] 租约 30 分钟 / 心跳 5 分钟 / fencing 从 P2 就上——是否同意。
 6. [ ] P1 是否立即开始；P1 是否会推迟「A 契约与制品工作区」（建议 P1 优先）。

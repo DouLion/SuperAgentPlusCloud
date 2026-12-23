@@ -49,14 +49,14 @@ P5-brief 的方向正确（低摩擦入口、带上下文、可分诊、可转�
 
 | 角色 | 标识 | 典型场景 | 核心诉求 | 不关心 |
 |---|---|---|---|---|
-| **U 使用者** | 任意人员 actor（项目成员或非成员） | 用面板时遇到 bug、想提建议 | 30 秒内提完，不用填一堆字段 | 分诊流程 |
+| **U 使用者** | 任意人类 actor（项目成员或非成员） | 用面板时遇到 bug、想提建议 | 30 秒内提完，不用填一堆字段 | 分诊流程 |
 | **O 负责人** | 项目 `owner`/`direction` | 收集团队反馈，决定哪些转需求 | 1 分钟分诊，2 分钟转需求 | 提反馈的表单细节 |
 | **M 项目维护者** | 项目 `owner`/`direction` 或系统管理员 | 跨项目维护反馈、处理重复与越权 | 能看全局、能软删除、能审计 | 单个页面的表单细节 |
 | **V 评审者** | 项目 `reviewer` | 评审提交时发现需求/缺陷 | 在评审页顺手提反馈，能关联对象 | 全局统计 |
 | **A Agent** | `actors.type='agent'` | 代表人执行时发现工具/流程问题 | 用 MCP/CLI 代提，带上下文 | 分诊/转需求 |
 | **S 系统** | Center 服务 | 记录、事件、统计 | 不丢数据、可追溯 | UI |
 
-> 治理边界：提交反馈允许 Agent（需委派）；分诊/转需求是治理动作，必须人员执行（`HUMAN_ONLY`）。
+> 治理边界：提交反馈允许 Agent（需委派）；分诊/转需求是治理动作，必须人类执行（`HUMAN_ONLY`）。
 
 ### 1.1 U 使用者
 
@@ -128,7 +128,7 @@ P5-brief 的方向正确（低摩擦入口、带上下文、可分诊、可转�
 ### 1.3 V 评审者
 
 #### US-F-V1｜在评审页提反馈
-**故事**：评审提交时发现“这个交互反人员”，我顺手提一条，不用离开评审页。
+**故事**：评审提交时发现“这个交互反人类”，我顺手提一条，不用离开评审页。
 
 **验收标准**
 - AC-F-V1-1：评审工作台（`/project/:id/review/:submissionId`）右上角有 `[反馈]` 按钮，打开同一提交对话框。
@@ -151,12 +151,12 @@ P5-brief 的方向正确（低摩擦入口、带上下文、可分诊、可转�
 **故事**：Agent 执行任务时发现工具/流程问题，用 MCP/CLI 代提，标明是谁的 Agent。
 
 **验收标准**
-- AC-F-A1-1：MCP `sap_create_feedback` 必填 `kind/title`，可选 `actor_id`（人员责任人）、`on_behalf_of`（Agent actor_id）、`source=mcp`；缺 Bearer 或 `command_id` 返回 `COMMAND_REQUIRED`。
+- AC-F-A1-1：MCP `sap_create_feedback` 必填 `kind/title`，可选 `actor_id`（人类责任人）、`on_behalf_of`（Agent actor_id）、`source=mcp`；缺 Bearer 或 `command_id` 返回 `COMMAND_REQUIRED`。
 - AC-F-A1-2：CLI `sap feedback --source cli --actor-id <human> --on-behalf-of <agent>`；缺 actor 时用 `SAP_ACTOR_ID`。
 - AC-F-A1-3：反馈行显示“提交人 张三（Agent 审查）”；详情显示 `on_behalf_of`。
 - AC-F-A1-4：Agent 提交不需要项目角色，但需要有效委派（`assertCan('feedback.submit')` 对 Agent 走 delegation）。
 - AC-F-A1-5：Agent 不能调用 PATCH/convert；返回 403 `HUMAN_ACTION_REQUIRED`。
-- AC-F-A1-6：Agent 提交的 `severity` 默认 `normal`；自报 `critical` 时标记 `severity_source='agent'`，需人员分诊确认。
+- AC-F-A1-6：Agent 提交的 `severity` 默认 `normal`；自报 `critical` 时标记 `severity_source='agent'`，需人类分诊确认。
 
 #### US-F-A2｜只读自己的反馈
 **故事**：Agent 想知道它提的反馈处理得怎样。
@@ -206,7 +206,7 @@ P5-brief 的方向正确（低摩擦入口、带上下文、可分诊、可转�
 | 转需求 | 项目 `owner`/`direction` | `reviewer`、Agent、非成员 |
 | 删除（软删） | 系统管理员 | 所有人（P5 不做 UI） |
 
-> 说明：分诊是治理动作，必须人员；`HUMAN_ONLY` 增加 `feedback.triage`、`feedback.convert`。
+> 说明：分诊是治理动作，必须人类；`HUMAN_ONLY` 增加 `feedback.triage`、`feedback.convert`。
 
 ### 2.1 状态机
 
@@ -367,7 +367,7 @@ P5-brief 的方向正确（低摩擦入口、带上下文、可分诊、可转�
 - AC-C4-1：转换创建的需求 `status='submitted'`；`final_level` 为空；不写 `assessments`/`decisions`。
 - AC-C4-2：需求列表显示“来源：反馈”标签；评估/确认仍走正常需求流程。
 - AC-C4-3：转换不自动创建任务；`linked_task_id` 只能由分诊手动关联。
-- AC-C4-4：Agent 调用 convert 返回 403 `HUMAN_ACTION_REQUIRED`；CLI 以人员 token 调用才允许。
+- AC-C4-4：Agent 调用 convert 返回 403 `HUMAN_ACTION_REQUIRED`；CLI 以人类 token 调用才允许。
 - AC-C4-5：转换不改变反馈的 `severity`；反馈状态最多到 `accepted`，不会自动 `implemented`。
 - AC-C4-6：已 `implemented/closed` 的反馈不能转换（409 `FEEDBACK_STATE_FORBIDS_CONVERT`），除非先重新打开。
 
@@ -669,7 +669,7 @@ Content-Type: application/json
 
 规则：
 - 服务端强制 `status='new'`；拒绝客户端传入的 `status/linked_*/triaged_*/resolution_note/created_at/feedback_id`，返回 400 `FEEDBACK_FIELD_FORBIDDEN`（避免静默忽略）。
-- `actor_id` 必须等于认证主体；Agent 提交时 `actor_id=Agent`、`on_behalf_of=人员责任人`；人员传 `on_behalf_of` 400。
+- `actor_id` 必须等于认证主体；Agent 提交时 `actor_id=Agent`、`on_behalf_of=人类责任人`；人类传 `on_behalf_of` 400。
 - `client_token` 必填（HTTP 也要求）；24 小时内同一 token 返回首次结果，不重复写。
 - `source` 由服务端按入口推断（web/cli/mcp/api），客户端传值与入口不符时 400 `FEEDBACK_SOURCE_MISMATCH`（或忽略，见 §8）。
 - `tags` 最多 10 个，每个 1–40 字；`attachments` 见 §6.13。
@@ -851,13 +851,13 @@ Authorization: Bearer <token>
 
 | 编号 | 动作 | 允许 | 拒绝 | 优先级 |
 |---|---|---|---|---|
-| P1 | 提交反馈 | 任意人员（可选匿名）；Agent 需委派 | `required` 模式无 token | **P0** |
+| P1 | 提交反馈 | 任意人类（可选匿名）；Agent 需委派 | `required` 模式无 token | **P0** |
 | P2 | 读单项目反馈 | 项目成员；提交人本人 | 非成员、匿名 | **P0** |
 | P3 | 读跨项目反馈 | 系统管理员 / `observability.read` | 普通成员、Agent | **P0** |
 | P4 | 读详情 | 同 P2；提交人本人 | 非成员 | **P0** |
-| P5 | 分诊 | 项目 `owner`/`direction`；人员 | `reviewer`/提交人/Agent/非成员 | **P0** |
+| P5 | 分诊 | 项目 `owner`/`direction`；人类 | `reviewer`/提交人/Agent/非成员 | **P0** |
 | P6 | 关联需求/任务 | 同 P5 | 同上 | **P0** |
-| P7 | 转需求 | 项目 `owner`/`direction`；人员 | `reviewer`/Agent/非成员 | **P0** |
+| P7 | 转需求 | 项目 `owner`/`direction`；人类 | `reviewer`/Agent/非成员 | **P0** |
 | P8 | 重新打开 | 项目 `owner`/`direction` | 其他人 | P1 |
 | P9 | 删除（软删） | 系统管理员 | 所有人 | P2 |
 | P10 | 读统计 | 单项目：项目成员；跨项目：管理员 | 非成员 | **P0** |
@@ -922,7 +922,7 @@ Authorization: Bearer <token>
 |---|---|---|---|---|
 | 提交 | `sap feedback --kind --title ...` | `sap_create_feedback` | `POST /feedback` | 统一必填 kind/title；`client_token` 三端都支持 |
 | source 默认 | cli | mcp | web | 服务端按入口校验；不允许客户端伪造 |
-| actor 来源 | `--actor-id` / `SAP_ACTOR_ID` | `actor_id` / `SAP_ACTOR_ID` | 认证主体 | 人员提交 actor=认证主体；Agent 提交 actor=Agent + on_behalf_of |
+| actor 来源 | `--actor-id` / `SAP_ACTOR_ID` | `actor_id` / `SAP_ACTOR_ID` | 认证主体 | 人类提交 actor=认证主体；Agent 提交 actor=Agent + on_behalf_of |
 | 分页 | limit 20/50；offset 1000 | limit ≤20 | limit 20/50 | 统一 20/50；MCP 20 是工具上限 |
 | 分诊 | 无 | 无 | PATCH | P5 不提供 CLI/MCP 分诊（治理动作走 UI） |
 | 转需求 | `sap feedback convert` | 无 | POST convert | 统一幂等 + source_snapshot |
