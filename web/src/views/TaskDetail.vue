@@ -13,7 +13,8 @@ import { useActor } from '../actor.js';
 
 const route = useRoute();
 const router = useRouter();
-const taskId = route.query.taskId;
+// 路由是 /project/tasks/:taskId，参数在路径上；query 只作旧链接兜底
+const taskId = route.params.taskId || route.query.taskId;
 
 const loading = ref(false);
 const task = ref(null);
@@ -635,7 +636,7 @@ function backToMemory() {
 
 onMounted(async () => {
   if (!taskId) {
-    go(router, 'projects');
+    go(router, 'platform-overview');
     return;
   }
   await load();
@@ -694,7 +695,7 @@ onBeforeUnmount(() => {
     </div>
 
     <EmptyState v-if="!loading && !task" description="任务不存在或加载失败" :height="'200px'">
-      <el-button @click="go(router, 'projects')">返回项目列表</el-button>
+      <el-button @click="go(router, 'platform-overview')">返回项目列表</el-button>
     </EmptyState>
 
     <template v-else-if="task">

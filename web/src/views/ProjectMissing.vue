@@ -9,7 +9,7 @@ import EmptyState from '../components/EmptyState.vue';
 const router = useRouter();
 
 function backToList() {
-  router.push({ name: 'projects' });
+  router.push({ name: 'platform-overview' });
 }
 </script>
 

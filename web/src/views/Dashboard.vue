@@ -148,7 +148,7 @@ async function loadImpacts(changeId) {
 
 async function load() {
   if (!projectId) {
-    go(router, 'projects');
+    go(router, 'platform-overview');
     return;
   }
   loading.value = true;

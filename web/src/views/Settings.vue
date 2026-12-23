@@ -421,7 +421,7 @@ function focusSlaCard() {
 }
 
 function goProjects() {
-  router.push({ name: 'projects' });
+  router.push({ name: 'platform-overview' });
 }
 
 async function initSla() {

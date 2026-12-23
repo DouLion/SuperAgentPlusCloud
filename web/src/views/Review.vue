@@ -22,7 +22,10 @@ import { useActor } from '../actor.js';
 const route = useRoute();
 const router = useRouter();
 const projectId = computed(() => String(route.query.project_id || ''));
-const submissionId = computed(() => String(route.query.submissionId || ''));
+// 路由是 /project/review/:submissionId，参数在路径上；query 只作旧链接兜底
+const submissionId = computed(
+  () => String(route.params.submissionId || route.query.submissionId || ''),
+);
 
 const { actorId, loadActors, autoSelectIfSingle } = useActor();
 

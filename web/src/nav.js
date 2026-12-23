@@ -110,7 +110,7 @@ export function reviewTarget(projectId, submissionId) {
 
 /** 评审列表位置（P2 §7）：/project/:id/reviews，可带 ?status=&submitter= 深链。 */
 export function reviewListTarget(projectId) {
-  if (!projectId) return { name: 'projects' };
+  if (!projectId) return { name: 'platform-overview' };
   return { name: 'reviews', query: { project_id: projectId } };
 }
 
@@ -124,25 +124,25 @@ export function globalReviewListTarget(query = {}) {
 
 /** 记忆健康页位置（P1 §6）：/project/:id/memory。 */
 export function memoryTarget(projectId) {
-  if (!projectId) return { name: 'projects' };
+  if (!projectId) return { name: 'platform-overview' };
   return { name: 'memory', query: { project_id: projectId } };
 }
 
 /** 项目团队页位置（P4 §7）：/project/:id/team。 */
 export function teamTarget(projectId) {
-  if (!projectId) return { name: 'projects' };
+  if (!projectId) return { name: 'platform-overview' };
   return { name: 'team', query: { project_id: projectId } };
 }
 
 /** 运营洞察页位置（P4 §7）：/project/:id/insights，可带 ?project_id= 深链。 */
 export function insightsTarget(projectId, query = {}) {
-  if (!projectId) return { name: 'projects' };
+  if (!projectId) return { name: 'platform-overview' };
   return { name: 'insights', query: { ...query, project_id: projectId } };
 }
 
 /** 工作负载页位置（P7）：/project/:id/workload。 */
 export function workloadTarget(projectId) {
-  if (!projectId) return { name: 'projects' };
+  if (!projectId) return { name: 'platform-overview' };
   return { name: 'workload', query: { project_id: projectId } };
 }
 
@@ -153,7 +153,7 @@ export function workloadOverviewTarget(query = {}) {
 
 /** 生命周期页位置（P15）：/project/:id/lifecycle。 */
 export function lifecycleTarget(projectId) {
-  if (!projectId) return { name: 'projects' };
+  if (!projectId) return { name: 'platform-overview' };
   return { name: 'lifecycle', query: { project_id: projectId } };
 }
 
@@ -170,14 +170,14 @@ export function feedbackTarget(query = {}) {
  * 优先用后端给的 href；没有 href 时按 kind + project_id + id 回落。
  */
 export function itemTarget(item, fallbackProjectId = '') {
-  if (!item) return { name: 'projects' };
+  if (!item) return { name: 'platform-overview' };
   const path = hrefToPath(item.href);
   if (path) return { path };
 
   const projectId = item.project_id || fallbackProjectId;
   const kind = item.kind || item.type || '';
   const name = KIND_ROUTE[kind];
-  if (!projectId) return { name: 'projects' };
+  if (!projectId) return { name: 'platform-overview' };
   if (!name) return { name: 'dashboard', query: { project_id: projectId } };
 
   const paramKey = DETAIL_PARAM[kind];

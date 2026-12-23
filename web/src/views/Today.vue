@@ -662,7 +662,7 @@ function onQuickCreated(created) {
         >
           快速改动
         </el-button>
-        <el-button size="small" type="primary" plain @click="router.push({ name: 'projects' })">
+        <el-button size="small" type="primary" plain @click="router.push({ name: 'platform-overview' })">
           去项目列表
         </el-button>
       </EmptyState>

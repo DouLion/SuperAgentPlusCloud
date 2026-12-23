@@ -208,7 +208,7 @@ function notificationTarget(row) {
     return { name: 'changes', params: { id: pid } };
   }
   if (row.href) return itemTarget(row, pid);
-  return pid ? { name: 'dashboard', query: { project_id: pid } } : { name: 'projects' };
+  return pid ? { name: 'dashboard', query: { project_id: pid } } : { name: 'platform-overview' };
 }
 
 /** 只影响通知，不影响待评审/待检查影响（P0-brief Q3）。 */

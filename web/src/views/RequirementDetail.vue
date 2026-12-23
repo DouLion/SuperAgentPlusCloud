@@ -24,7 +24,8 @@ import { go, memoryTarget } from '../nav.js';
 const route = useRoute();
 const router = useRouter();
 const projectId = route.query.project_id;
-const requirementId = route.query.requirementId;
+// 路由是 /project/requirements/:requirementId，参数在路径上；query 只作旧链接兜底
+const requirementId = route.params.requirementId || route.query.requirementId;
 
 const loading = ref(false);
 const requirement = ref(null);
@@ -646,7 +647,7 @@ function backToMemory() {
 
 onMounted(async () => {
   if (!requirementId) {
-    go(router, 'projects');
+    go(router, 'platform-overview');
     return;
   }
   await load();
@@ -696,7 +697,7 @@ onBeforeUnmount(clearFocus);
     </div>
 
     <EmptyState v-if="!loading && !requirement" description="需求不存在或加载失败" :height="'200px'">
-      <el-button @click="go(router, 'projects')">返回项目列表</el-button>
+      <el-button @click="go(router, 'platform-overview')">返回项目列表</el-button>
     </EmptyState>
 
     <template v-else-if="requirement">

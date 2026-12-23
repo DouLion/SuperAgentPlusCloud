@@ -1,6 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
 
-import ProjectList from './views/ProjectList.vue';
 import Dashboard from './views/Dashboard.vue';
 import Today from './views/Today.vue';
 import Inbox from './views/Inbox.vue';
@@ -39,6 +38,7 @@ import ModelGrants from './views/ModelGrants.vue';
 import IpGuard from './views/IpGuard.vue';
 import Consensus from './views/Consensus.vue';
 import ProjectMissing from './views/ProjectMissing.vue';
+import NotFound from './views/NotFound.vue';
 import { isReservedProjectId } from './nav.js';
 
 // URL 契约见 docs/08 §3：页面统一在 /sap-cloud/* 下，项目内部嵌套在 /project/:id/*。
@@ -62,9 +62,6 @@ const routes = [
   { path: '/inbox', name: 'inbox', component: Inbox, meta: { title: '收件箱' } },
   { path: '/search', name: 'search', component: Search, meta: { title: '全局搜索' } },
   { path: '/agents', name: 'agents', component: Agents, meta: { title: '主体与在线状态' } },
-  // 项目列表：项目侧「返回项目列表」等入口的目标。
-  // 之前只 import 没注册，{ name: 'projects' } 解析失败，点击直接抛异常。
-  { path: '/projects', name: 'projects', component: ProjectList, meta: { title: '项目列表' } },
   // P9 跨项目负载总览：全局页，深链 ?days=14（docs/p9/P9-brief.md §4）。
   { path: '/workload', name: 'workload-overview', component: WorkloadOverview, meta: { title: '跨项目负载' } },
   // P15 立项/发布/运维：项目内生命周期页，不强制闭环（docs/p15/P15-brief.md）。
@@ -133,8 +130,13 @@ const routes = [
     path: `/project/:id/${section}`,
     redirect: (to) => ({ path: `/project/${section}`, query: { project_id: to.params.id } }),
   })),
-  // 兜底：未匹配的地址回平台总览（不是旧路径重定向）
-  { path: '/:pathMatch(.*)*', redirect: '/platform/overview' },
+  // 兜底：未匹配的地址就是 404，不静默跳平台总览
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: NotFound,
+    meta: { title: '页面不存在' },
+  },
 ];
 
 const router = createRouter({

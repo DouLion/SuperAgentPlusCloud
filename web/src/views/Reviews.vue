@@ -668,7 +668,7 @@ onBeforeUnmount(() => {
         >
           返回任务工作台
         </el-button>
-        <el-button v-else size="small" text type="primary" @click="go(router, 'projects')">
+        <el-button v-else size="small" text type="primary" @click="go(router, 'platform-overview')">
           返回项目列表
         </el-button>
       </template>
@@ -762,7 +762,7 @@ onBeforeUnmount(() => {
         >
           返回任务工作台
         </el-button>
-        <el-button v-else size="small" @click="go(router, 'projects')">去项目列表</el-button>
+        <el-button v-else size="small" @click="go(router, 'platform-overview')">去项目列表</el-button>
       </div>
     </EmptyState>
 

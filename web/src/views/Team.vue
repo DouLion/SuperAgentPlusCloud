@@ -437,7 +437,7 @@ function goAgents() {
 }
 
 function goProjects() {
-  router.push({ name: 'projects' });
+  router.push({ name: 'platform-overview' });
 }
 
 onMounted(() => {
