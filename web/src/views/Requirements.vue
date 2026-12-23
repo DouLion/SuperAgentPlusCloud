@@ -95,8 +95,8 @@ const GROUPS = [
  */
 const NEXT_STEP = {
   needs_info: { label: '补充信息', focus: 'original' },
-  pending_assess: { label: '去评估', focus: 'assessment' },
-  pending_decision: { label: '去做决定', focus: 'decision' },
+  pending_assess: { label: '评估', focus: 'assessment' },
+  pending_decision: { label: '决定', focus: 'decision' },
   accepted: { label: '安排处理', focus: 'tasks' },
   closed: { label: '查看记录', focus: '' },
 };
@@ -152,7 +152,7 @@ async function load() {
     if (summary?.by_status) statusCounts.value = summary.by_status;
     tasks.value = taskRows;
     questions.value = questionRows;
-    // 关掉当前页最后一条后这一页会空：退回上一页，别停在空白页
+    // 关闭当前页最后一条后这一页会空：退回上一页，别停在空白页
     if (!rows.value.length && page.value > 1) {
       page.value -= 1;
       return load();
@@ -281,14 +281,14 @@ function openDetail(row, focus = '') {
 }
 
 /**
- * 不做，直接关掉：需求不一定要改代码，判断出不做就当场结掉，别拖着。
+ * 直接关闭：需求不一定要改代码，判断出不做就当场结掉，别拖着。
  * 走 POST /requirements/:id/decision（conclusion=rejected），确认人后端按当前主体补。
  */
 async function closeRequirement(row) {
   let reason = '';
   try {
-    const { value } = await ElMessageBox.prompt(`不做：${row.raw_text}`, '关掉这条需求', {
-      inputPlaceholder: '为什么不做（一句话）',
+    const { value } = await ElMessageBox.prompt(`关闭：${row.raw_text}`, '关闭这条需求', {
+      inputPlaceholder: '关闭理由（一句话）',
       inputValidator: (text) => (text && String(text).trim() ? true : '请填写理由'),
     });
     reason = String(value || '').trim();
@@ -297,10 +297,10 @@ async function closeRequirement(row) {
   }
   try {
     await api.decideRequirement(row.requirement_id, { conclusion: 'rejected', reason });
-    ElMessage.success('已关掉');
+    ElMessage.success('已关闭');
     await load();
   } catch (err) {
-    ElMessage.error(errorMessage(err, '关掉失败'));
+    ElMessage.error(errorMessage(err, '关闭失败'));
   }
 }
 
@@ -408,7 +408,7 @@ onMounted(load);
             text
             @click.stop="closeRequirement(row)"
           >
-            关掉
+            关闭
           </el-button>
         </template>
       </el-table-column>

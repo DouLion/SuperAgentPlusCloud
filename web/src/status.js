@@ -233,13 +233,13 @@ export const CONFIDENCE_TEXT = { high: '高', medium: '中', low: '低' };
 
 /**
  * 需求决定结论的中文文案。
- * 需求不一定要改代码：不做、先补信息、暂缓都是正常结论，别把英文枚举直接摆到人眼前。
+ * 需求不一定要改代码：拒绝、先补信息、暂缓都是正常结论，别把英文枚举直接摆到人眼前。
  */
 export const CONCLUSION_TEXT = {
   accepted: '接受，要处理',
   relevelled: '改级',
   needs_info: '先补信息',
-  rejected: '不做',
+  rejected: '拒绝',
   deferred: '暂缓',
 };
 

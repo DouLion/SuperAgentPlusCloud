@@ -1158,7 +1158,7 @@ onBeforeUnmount(clearFocus);
               <span class="panel__title">处理安排（{{ tasks.length }}）</span>
             </div>
             <div class="muted" style="margin-bottom: 8px">
-              需求不一定要改代码：可以拆成任务，也可以只补文档/数据，或者直接决定不做。
+              需求不一定要改代码：可以拆成任务，也可以只补文档/数据，或者直接关闭。
             </div>
             <EmptyState v-if="tasks.length === 0" description="尚未安排处理" :height="'100px'" />
             <div
