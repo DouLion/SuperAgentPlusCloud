@@ -45,8 +45,11 @@ export const ROUTES = [
     method: 'GET',
     pattern: '/llm/grants',
     handler: ({ db, url, req }) => {
-      const guard = requireAdmin(db, req);
-      if (guard.error) return guard.error;
+      // 查询放开给所有登录者：授权状态是公开信息，只有「改」才限管理员。
+      const resolved = resolveRequestActor(db, req);
+      if (!resolved) {
+        return { status: 401, body: { ok: false, code: 'AUTH_REQUIRED', error: '请先登录后查看模型授权' } };
+      }
       const items = listGrants(db, Object.fromEntries(url.searchParams));
       return { items, total: items.length };
     },

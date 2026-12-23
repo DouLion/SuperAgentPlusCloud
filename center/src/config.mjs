@@ -18,7 +18,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   version: 1,
   initialized: false,
   port: 8787,
-  host: '127.0.0.1',
+  // 内网自用：监听所有网卡，其他机器可通过 http://<本机IP>:8787 访问。
+  // 需要只在本地时设 CENTER_HOST=127.0.0.1。
+  host: '0.0.0.0',
   db: Object.freeze({
     type: 'sqlite',
     path: 'center/data/center.db',

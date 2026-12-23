@@ -19,8 +19,12 @@ const IP_SELECT = `
 
 /** IP 去空白；空值归一为空字符串。 */
 function normalizeIp(value) {
-  const text = String(value ?? '').trim();
-  return text === '' ? '' : text;
+  // 兼容 x-forwarded-for 的多段值（逗号/空格分隔）与数组入参，只取第一个真实来源
+  const raw = Array.isArray(value) ? value[0] : value;
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  const first = text.split(/[\s,]+/).filter(Boolean)[0] ?? '';
+  return first.replace(/^::ffff:/, '');
 }
 
 /** 成员已登记的 IP 条数。 */

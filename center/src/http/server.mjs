@@ -489,6 +489,19 @@ async function handleApiRequest(req, res, routes, db, url, pathForMessage) {
   }
 
   const response = toResponse(result);
+  // 流式响应（中转站 SSE 透传）：不进幂等记账，直接管道给客户端
+  if (result && typeof result === 'object' && result.stream) {
+    res.writeHead(
+      typeof result.status === 'number' ? result.status : 200,
+      result.headers || { 'content-type': 'text/event-stream' },
+    );
+    await new Promise((resolve) => {
+      result.stream.pipe(res);
+      res.on('close', resolve);
+      res.on('finish', resolve);
+    });
+    return true;
+  }
   if (reserved) {
     finishCommand(db, {
       command_id: cmdId,
@@ -582,6 +595,11 @@ export function createServer(db, options = {}) {
         path: pathname,
       });
     } catch (err) {
+      // 流式响应已经写过头，不能再 sendJson
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
       sendJson(res, statusForError(err), {
         ok: false,

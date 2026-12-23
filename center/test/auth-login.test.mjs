@@ -68,7 +68,7 @@ test('引导管理员：admin / 123 可登录，重复调用不重建', () => {
   assert.equal(loginByPassword(db, { username: 'admin', password: '' }), null);
 });
 
-test('创建主体：普通成员不允许密码登录（统一走授权码）；用户名重复 409', () => {
+test('创建主体：非 admin 不允许密码登录（统一走授权码）；用户名重复 409', () => {
   const created = createActor(db, {
     type: 'human',
     display_name: '成员乙',
@@ -78,7 +78,6 @@ test('创建主体：普通成员不允许密码登录（统一走授权码）�
   assert.equal(created.username, 'member_b');
   assert.equal(created.password_hash, undefined);
 
-  // 只有管理员能用密码登录；普通成员一律走 sap_ 授权码
   assert.throws(
     () => loginByPassword(db, { username: 'member_b', password: 'pass_b' }),
     (error) => error.code === 'PASSWORD_LOGIN_DISABLED' && error.status === 403,

@@ -51,8 +51,15 @@ export function listLlmModels(db, query = {}) {
     ORDER BY is_default DESC, created_at ASC`).all(...params).map((row) => parseRow(row));
 }
 
-export function getLlmModel(db, modelId) {
-  return parseRow(db.prepare('SELECT * FROM llm_models WHERE model_id = ?').get(modelId));
+export function getLlmModel(db, modelId, options = {}) {
+  // options.reveal=true 时返回真实 api_key（只有中转站转发用得到）
+  return parseRow(db.prepare('SELECT * FROM llm_models WHERE model_id = ?').get(modelId), options);
+}
+
+/** 按模型名取（中转站按客户端传的 model 名找配置），默认脱敏。 */
+export function findLlmModelByName(db, name, options = {}) {
+  const row = db.prepare('SELECT * FROM llm_models WHERE name = ?').get(String(name ?? '').trim());
+  return parseRow(row, options);
 }
 
 export function getDefaultLlmModel(db) {

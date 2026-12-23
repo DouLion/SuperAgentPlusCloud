@@ -123,16 +123,13 @@ export function loginByPassword(db, input = {}) {
   if (!username || password === undefined || password === null || password === '') return null;
   const actor = findActorByUsername(db, username);
   if (!actor) return null;
-  // 没有密码的成员只能走授权码
-  if (!actor.password_hash) {
-    throw codedError('PASSWORD_LOGIN_DISABLED', '该账号不使用密码登录，请用管理员发的授权码', 403);
-  }
-  if (!verifyPassword(password, actor.password_hash)) return null;
-  if (actor.status !== 'active') return null;
-  // 只有管理员能用账号密码登录；其他成员统一用授权码（sap_ 开头）。
+  // 只有管理员能用密码登录；其他成员统一用授权码（sap_ 开头）。
   if (!actor.is_admin) {
     throw codedError('PASSWORD_LOGIN_DISABLED', '该账号不使用密码登录，请用管理员发的授权码', 403);
   }
+  if (!actor.password_hash) return null;
+  if (!verifyPassword(password, actor.password_hash)) return null;
+  if (actor.status !== 'active') return null;
   const issued = issueCredential(db, actor.actor_id, { label: `登录 ${username}` });
   return { actor, ...issued };
 }

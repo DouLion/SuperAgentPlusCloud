@@ -22,6 +22,9 @@ const form = reactive({
 });
 
 const isCode = computed(() => form.identifier.trim().startsWith('sap_'));
+// 手动切换：用户可能拿到的是授权码，但不确定要不要输 sap_ 前缀
+const manualCode = ref(false);
+const codeMode = computed(() => manualCode.value || isCode.value);
 
 function loadRemembered() {
   try {
@@ -106,6 +109,18 @@ function clearRemembered() {
   ElMessage.success('已清除记住的账号');
 }
 
+function usePassword() {
+  manualCode.value = false;
+  form.identifier = '';
+  form.password = '';
+}
+
+function useCode() {
+  manualCode.value = true;
+  form.identifier = '';
+  form.password = '';
+}
+
 onMounted(() => {
   loadRemembered();
   // 已登录的人不该停在登录页：直接进工作台
@@ -132,18 +147,27 @@ onMounted(() => {
       <p v-if="error" class="login__error" role="alert">{{ error }}</p>
 
       <form class="login__form" @submit.prevent="submit">
+        <div class="login__switch">
+          <button type="button" class="login__tab" :class="{ 'is-active': !codeMode }" @click="usePassword">
+            账号密码
+          </button>
+          <button type="button" class="login__tab" :class="{ 'is-active': codeMode }" @click="useCode">
+            授权码
+          </button>
+        </div>
+
         <label class="login__field">
-          <span class="login__label">{{ isCode ? '授权码' : '账号' }}</span>
+          <span class="login__label">{{ codeMode ? '授权码' : '账号' }}</span>
           <input
             v-model="form.identifier"
             class="login__input"
-            :placeholder="isCode ? 'sap_...' : '管理员账号，如 admin'"
+            :placeholder="codeMode ? 'sap_ 开头的授权码' : '账号，如 admin 或 douliyang'"
             autocomplete="username"
             spellcheck="false"
           />
         </label>
 
-        <label v-if="!isCode" class="login__field">
+        <label v-if="!codeMode" class="login__field">
           <span class="login__label">密码</span>
           <input
             v-model="form.password"
@@ -154,9 +178,9 @@ onMounted(() => {
           />
         </label>
 
-        <p v-else class="login__note">检测到授权码，直接登录，无需密码。</p>
+        <p v-else class="login__note">授权码由管理员在「成员」页发放，无需密码。</p>
 
-        <div v-if="!isCode" class="login__row">
+        <div v-if="!codeMode" class="login__row">
           <label class="login__remember">
             <input v-model="form.remember" type="checkbox" />
             记住账号密码
@@ -240,6 +264,30 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--sap-gap);
+}
+
+/* 两种登录方式：并列切换，不用 Tab 组件 */
+.login__switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sap-gap);
+}
+
+.login__tab {
+  height: 32px;
+  font-size: var(--sap-font-sm);
+  color: var(--sap-text-secondary);
+  background: var(--sap-bg);
+  border: 1px solid var(--sap-border);
+  border-radius: var(--sap-radius);
+  cursor: pointer;
+}
+
+.login__tab.is-active {
+  font-weight: 600;
+  color: var(--sap-primary);
+  background: var(--sap-primary-soft);
+  border-color: var(--sap-primary);
 }
 
 .login__field {

@@ -7,11 +7,12 @@
 //
 // 每次调用写 llm_usage_logs，供「令牌」页统计与滥用追溯。
 
-import { getLlmModel, listLlmModels } from '../../db/llm.mjs';
+import { getLlmModel, findLlmModelByName, listLlmModels } from '../../db/llm.mjs';
 import { findActorByToken } from '../../db/actors.mjs';
 import { assertModelAllowed } from '../../db/llm-grants.mjs';
 import { detectIpAnomaly, recordUsage } from '../../db/actor-ips.mjs';
 import { newId, nowIso } from '../../db/json.mjs';
+import { Readable } from 'node:stream';
 
 /** 从请求里取 bearer token；兼容 X-Api-Key 头（中转站客户端常用）。 */
 function bearer(req) {
@@ -25,7 +26,11 @@ function bearer(req) {
 /** 客户端真实 IP：优先 X-Forwarded-For，其次直连地址。 */
 function clientIp(req) {
   const forwarded = req?.headers?.['x-forwarded-for'] || req?.headers?.['X-Forwarded-For'];
-  if (forwarded) return String(forwarded).split(',')[0].trim();
+  if (forwarded) {
+    const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+    const first = String(raw).split(/[\s,]+/).filter(Boolean)[0] ?? '';
+    if (first) return first;
+  }
   const socketIp = req?.socket?.remoteAddress || '';
   return socketIp.replace(/^::ffff:/, '');
 }
@@ -72,7 +77,9 @@ export async function proxyChatCompletions({ db, req, body }) {
     return fail(400, 'RELAY_MODEL_REQUIRED', '请求体缺少 model 字段');
   }
 
-  const model = getLlmModel(db, modelName) || listLlmModels(db).find((one) => one.name === modelName);
+  // 转发需要真实 api_key，所以这里 reveal
+  const model = getLlmModel(db, modelName, { reveal: true })
+    || findLlmModelByName(db, modelName, { reveal: true });
   if (!model) {
     recordUsage(db, { ...baseLog, actor_id: actor.actor_id, status: 'model_not_found' });
     return fail(404, 'RELAY_MODEL_NOT_FOUND', `模型不存在：${modelName}`);
@@ -99,7 +106,12 @@ export async function proxyChatCompletions({ db, req, body }) {
     messages: body?.messages ?? [],
     stream: Boolean(body?.stream),
   };
-  for (const key of ['temperature', 'top_p', 'max_tokens', 'presence_penalty', 'frequency_penalty', 'stop', 'response_format']) {
+  // 必须透传工具相关参数，否则模型收不到 tools 定义，只能输出伪工具调用文本
+  for (const key of [
+    'temperature', 'top_p', 'max_tokens', 'presence_penalty', 'frequency_penalty',
+    'stop', 'response_format', 'tools', 'tool_choice', 'parallel_tool_calls',
+    'reasoning_effort', 'seed', 'logprobs', 'top_logprobs',
+  ]) {
     if (body?.[key] !== undefined) payload[key] = body[key];
   }
 
@@ -137,7 +149,8 @@ export async function proxyChatCompletions({ db, req, body }) {
     });
     return {
       status: upstream.status,
-      stream: upstream.body,
+      // fetch 返回的是 Web Stream，要转成 Node Readable 才能 pipe
+      stream: Readable.fromWeb(upstream.body),
       headers: { 'content-type': upstream.headers.get('content-type') || 'text/event-stream' },
     };
   }
@@ -214,6 +227,17 @@ export const RELAY_ROUTES = [
   {
     method: 'GET',
     pattern: '/v1/models',
+    handler: ({ db, req }) => listRelayModels({ db, req }),
+  },
+  // 兼容客户端把 base_url 填成 /sap-cloud/api（不带 /v1）的情况
+  {
+    method: 'POST',
+    pattern: '/chat/completions',
+    handler: async ({ db, req, body }) => proxyChatCompletions({ db, req, body }),
+  },
+  {
+    method: 'GET',
+    pattern: '/models',
     handler: ({ db, req }) => listRelayModels({ db, req }),
   },
 ];

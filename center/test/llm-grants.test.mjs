@@ -257,10 +257,13 @@ test('HTTP：非管理员与未登录都不能改授权', async () => {
   assert.equal(anonymous.status, 401);
   assert.equal(anonymous.data.code, 'AUTH_REQUIRED');
 
-  // 授权列表也限管理员：普通成员只能走 /llm/grants/mine
+  // 授权列表对登录者开放（只读）；「改」仍然限管理员
   const list = await callApi('/llm/grants', { token: memberToken });
-  assert.equal(list.status, 403);
-  assert.equal(list.data.code, 'ADMIN_REQUIRED');
+  assert.equal(list.status, 200);
+  assert.ok(Array.isArray(list.data.items));
+
+  const anonymousList = await callApi('/llm/grants', {});
+  assert.equal(anonymousList.status, 401);
 
   const removed = await callApi(`/llm/grants/${modelA.model_id}/${other.actor_id}`, {
     method: 'DELETE',
