@@ -1,5 +1,20 @@
 // 统一命名路由跳转。项目页的 project_id 走 query（/project/<域>?project_id=）。
-// 详情页额外带 requirementId/taskId/submissionId，同样走 query。
+// 详情页的 requirementId/taskId/submissionId 是路由路径参数，必须走 params：
+// 路由形如 /project/tasks/:taskId，放 query 会抛 Missing required param，点了没反应。
+
+/** 命名路由的路径参数（其余键一律走 query）。 */
+const ROUTE_PARAMS = ['requirementId', 'taskId', 'submissionId'];
+
+function splitLocation(options) {
+  const params = {};
+  const query = {};
+  for (const [key, value] of Object.entries(options)) {
+    if (key === 'id') continue;
+    if (ROUTE_PARAMS.includes(key)) params[key] = value;
+    else query[key] = value;
+  }
+  return { params, query };
+}
 
 /**
  * 项目侧保留字：永远不是项目 ID。
@@ -24,9 +39,10 @@ export function normalizeProjectId(value) {
 }
 
 export function go(router, name, options = {}) {
-  const { id, ...query } = options;
-  const projectId = isReservedProjectId(id) ? '' : id;
-  return router.push({ name, query: projectId ? { ...query, project_id: projectId } : query });
+  const { params, query } = splitLocation(options);
+  const projectId = isReservedProjectId(options.id) ? '' : options.id;
+  if (projectId) query.project_id = projectId;
+  return router.push({ name, params, query });
 }
 
 /** 面板基址；后端返回的 href 带这个前缀，router 推送时要去掉。 */
@@ -88,7 +104,8 @@ const DETAIL_PARAM = { requirement: 'requirementId', task: 'taskId', submission:
  */
 export function reviewTarget(projectId, submissionId) {
   if (!projectId || !submissionId) return { name: 'tasks', query: { project_id: projectId } };
-  return { name: 'review', query: { project_id: projectId, submissionId } };
+  // submissionId 是路由路径参数（/project/review/:submissionId），走 params
+  return { name: 'review', params: { submissionId }, query: { project_id: projectId } };
 }
 
 /** 评审列表位置（P2 §7）：/project/:id/reviews，可带 ?status=&submitter= 深链。 */
@@ -161,10 +178,11 @@ export function itemTarget(item, fallbackProjectId = '') {
   const kind = item.kind || item.type || '';
   const name = KIND_ROUTE[kind];
   if (!projectId) return { name: 'projects' };
-  if (!name) return { name: 'dashboard', params: { id: projectId } };
+  if (!name) return { name: 'dashboard', query: { project_id: projectId } };
 
   const paramKey = DETAIL_PARAM[kind];
-  if (paramKey) return { name, query: { project_id: projectId, [paramKey]: item.id } };
+  // 详情页的 id 是路径参数，必须走 params
+  if (paramKey) return { name, params: { [paramKey]: item.id }, query: { project_id: projectId } };
   return { name, query: { project_id: projectId } };
 }
 
