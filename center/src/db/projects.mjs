@@ -2,7 +2,7 @@
 
 import { appendEvent } from './events.mjs';
 import { PROJECT_STATUSES } from './enums.mjs';
-import { camel, codedError, newId, nowIso, pick, required } from './json.mjs';
+import { camel, codedError, encodeJson, newId, nowIso, pick, required } from './json.mjs';
 
 /** 评审 SLA 默认值（小时）；projects.review_sla_hours 为 NULL 时使用（与 reviews.mjs 的 REVIEW_SLA_HOURS 一致）。 */
 export const PROJECT_DEFAULT_SLA_HOURS = 24;
@@ -137,6 +137,31 @@ export function createProject(db, input = {}) {
     occurred_at: now,
     reason: pick(input, 'purpose'),
   });
+
+  // 创建者自动成为项目 owner：否则「非成员只能看」的规则会让创建者自己也无法参与。
+  // created_by 必须是真实 actor_id 才写成员关系；legacy 字符串身份跳过。
+  const ownerActorId = pick(input, 'owner_actor_id', 'ownerActorId')
+    ?? (typeof createdBy === 'string' && createdBy.startsWith('act_') ? createdBy : null);
+  if (ownerActorId) {
+    const exists = db.prepare(
+      'SELECT 1 FROM project_members WHERE project_id = ? AND actor_id = ?',
+    ).get(projectId, ownerActorId);
+    if (!exists) {
+      db.prepare(`INSERT INTO project_members (project_id, actor_id, roles, added_at)
+        VALUES (?, ?, ?, ?)`).run(
+        projectId, ownerActorId, encodeJson(['owner']), now,
+      );
+      appendEvent(db, {
+        project_id: projectId,
+        object_type: 'project_member',
+        object_id: ownerActorId,
+        event_type: 'project_member.added',
+        actor: ownerActorId,
+        occurred_at: now,
+        reason: '创建项目时自动加入为负责人',
+      });
+    }
+  }
 
   return getProject(db, projectId);
 }

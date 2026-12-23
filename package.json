@@ -5,7 +5,7 @@
   "type": "module",
   "description": "SuperAgentPlus：主干权威记录 + 需求到评审链路（Center + Client，零第三方依赖）",
   "scripts": {
-    "test": "node --test center/test/ client/test/ mcp-center/test/",
+    "test": "node --test --import ./center/test/setup-env.mjs center/test/ client/test/ mcp-center/test/",
     "e2e": "node client/bin/e2e.mjs",
     "center": "node center/bin/center.mjs",
     "client": "node client/bin/sap.mjs",

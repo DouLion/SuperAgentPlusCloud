@@ -1,7 +1,8 @@
-// 统一命名路由跳转。项目页一律带 id；详情页额外带 requirementId/taskId。
-// 全局页（today/inbox/search）不带 id，直接按名字跳转。
-export function go(router, name, params = {}) {
-  return router.push({ name, params });
+// 统一命名路由跳转。项目页的 project_id 走 query（/project/<域>?project_id=）。
+// 详情页额外带 requirementId/taskId/submissionId，同样走 query。
+export function go(router, name, options = {}) {
+  const { id, ...query } = options;
+  return router.push({ name, query: id ? { ...query, project_id: id } : query });
 }
 
 /** 面板基址；后端返回的 href 带这个前缀，router 推送时要去掉。 */
@@ -58,14 +59,14 @@ const DETAIL_PARAM = { requirement: 'requirementId', task: 'taskId', submission:
  * 入口是评审列表（P2 §7）、任务详情的「进入评审工作台」按钮与 Inbox 待评审项。
  */
 export function reviewTarget(projectId, submissionId) {
-  if (!projectId || !submissionId) return { name: 'tasks', params: { id: projectId } };
-  return { name: 'review', params: { id: projectId, submissionId } };
+  if (!projectId || !submissionId) return { name: 'tasks', query: { project_id: projectId } };
+  return { name: 'review', query: { project_id: projectId, submissionId } };
 }
 
 /** 评审列表位置（P2 §7）：/project/:id/reviews，可带 ?status=&submitter= 深链。 */
 export function reviewListTarget(projectId) {
   if (!projectId) return { name: 'projects' };
-  return { name: 'reviews', params: { id: projectId } };
+  return { name: 'reviews', query: { project_id: projectId } };
 }
 
 /**
@@ -79,25 +80,25 @@ export function globalReviewListTarget(query = {}) {
 /** 记忆健康页位置（P1 §6）：/project/:id/memory。 */
 export function memoryTarget(projectId) {
   if (!projectId) return { name: 'projects' };
-  return { name: 'memory', params: { id: projectId } };
+  return { name: 'memory', query: { project_id: projectId } };
 }
 
 /** 项目团队页位置（P4 §7）：/project/:id/team。 */
 export function teamTarget(projectId) {
   if (!projectId) return { name: 'projects' };
-  return { name: 'team', params: { id: projectId } };
+  return { name: 'team', query: { project_id: projectId } };
 }
 
 /** 运营洞察页位置（P4 §7）：/project/:id/insights，可带 ?project_id= 深链。 */
 export function insightsTarget(projectId, query = {}) {
   if (!projectId) return { name: 'projects' };
-  return { name: 'insights', params: { id: projectId }, query };
+  return { name: 'insights', query: { ...query, project_id: projectId } };
 }
 
 /** 工作负载页位置（P7）：/project/:id/workload。 */
 export function workloadTarget(projectId) {
   if (!projectId) return { name: 'projects' };
-  return { name: 'workload', params: { id: projectId } };
+  return { name: 'workload', query: { project_id: projectId } };
 }
 
 /** 跨项目负载总览页位置（P9 §4）：/workload，可带 ?days= 深链。 */
@@ -108,7 +109,7 @@ export function workloadOverviewTarget(query = {}) {
 /** 生命周期页位置（P15）：/project/:id/lifecycle。 */
 export function lifecycleTarget(projectId) {
   if (!projectId) return { name: 'projects' };
-  return { name: 'lifecycle', params: { id: projectId } };
+  return { name: 'lifecycle', query: { project_id: projectId } };
 }
 
 /**
@@ -135,75 +136,118 @@ export function itemTarget(item, fallbackProjectId = '') {
   if (!name) return { name: 'dashboard', params: { id: projectId } };
 
   const paramKey = DETAIL_PARAM[kind];
-  if (paramKey) return { name, params: { id: projectId, [paramKey]: item.id } };
-  return { name, params: { id: projectId } };
+  if (paramKey) return { name, query: { project_id: projectId, [paramKey]: item.id } };
+  return { name, query: { project_id: projectId } };
 }
 
-/** 全局导航分组：项目之外的系统级页面。 */
+/**
+ * 平台侧导航：跨项目的整体视角。
+ * `route` 存在的域是「单页域」——点击标题直接跳转，不展开子域。
+ */
 export function globalNavGroups() {
   return [
     {
-      title: '今日',
-      items: [
-        { name: 'today', title: '今日待办', icon: 'Calendar' },
-        { name: 'inbox', title: '收件箱', icon: 'Bell' },
-        { name: 'search', title: '全局搜索', icon: 'Search' },
-      ],
+      title: '总览',
+      icon: 'Odometer',
+      route: 'platform-overview',
+      items: [],
     },
     {
-      title: '运行',
-      items: [
-        { name: 'agents', title: '主体与在线状态', icon: 'Connection' },
-        { name: 'workload-overview', title: '跨项目负载', icon: 'Histogram' },
-      ],
+      title: '日程',
+      icon: 'Calendar',
+      route: 'platform-timeline',
+      items: [],
     },
     {
-      title: '评审',
-      items: [{ name: 'global-reviews', title: '全局评审', icon: 'DocumentChecked' }],
+      title: '共识',
+      icon: 'Collection',
+      route: 'consensus',
+      items: [],
     },
     {
-      title: '反馈',
-      items: [{ name: 'feedback', title: '反馈与迭代', icon: 'ChatDotRound' }],
+      title: '成员',
+      icon: 'User',
+      route: 'members',
+      items: [],
+    },
+    {
+      title: '模型',
+      icon: 'Cpu',
+      route: 'llm-models',
+      items: [],
+    },
+    {
+      title: '令牌',
+      icon: 'Key',
+      route: 'platform-token',
+      items: [],
+    },
+    {
+      title: '授权',
+      icon: 'Unlock',
+      route: 'model-grants',
+      items: [],
+    },
+    {
+      title: '来源',
+      icon: 'Connection',
+      route: 'ip-guard',
+      items: [],
+    },
+    {
+      title: '设置',
+      icon: 'Setting',
+      route: 'settings',
+      items: [],
     },
   ];
 }
 
-/** 项目内导航分组：总览 / 项目认知 / 交付执行 / 治理追溯。 */
-export function projectNavGroups(id) {
+/**
+ * 项目侧导航：选中某个具体项目后的工作区。
+ * 子域一律通过 ?project_id= 取项目，不放在路径里。
+ */
+export function projectNavGroups() {
   return [
-    { title: '总览', items: [{ name: 'dashboard', title: '项目驾驶舱', icon: 'Odometer' }] },
     {
-      title: '项目认知',
+      title: '总览',
+      icon: 'HomeFilled',
       items: [
-        { name: 'trunk', title: '主干地图', icon: 'Share' },
-        { name: 'diagrams', title: '流程图', icon: 'Guide' },
-        { name: 'requirements', title: '需求工作台', icon: 'Document' },
-        { name: 'materials', title: '材料与提取', icon: 'FolderOpened' },
-        { name: 'repositories', title: '代码仓库', icon: 'Coin' },
+        { name: 'dashboard', title: '项目驾驶舱' },
+        { name: 'timeline', title: '事件时间线' },
+        { name: 'insights', title: '运营洞察' },
+      ],
+    },
+    { title: '需求', icon: 'Document', items: [{ name: 'requirements', title: '需求工作台' }] },
+    { title: '任务', icon: 'List', items: [{ name: 'tasks', title: '任务工作台' }] },
+    { title: '评审', icon: 'DocumentChecked', items: [{ name: 'reviews', title: '评审工作台' }] },
+    {
+      title: '主干',
+      icon: 'Share',
+      items: [
+        { name: 'trunk', title: '主干地图' },
+        { name: 'repositories', title: '代码仓库' },
+        { name: 'changes', title: '变更影响台' },
       ],
     },
     {
       title: '契约',
-      items: [{ name: 'contracts', title: '契约与制品', icon: 'Files' }],
-    },
-    {
-      title: '交付执行',
+      icon: 'Files',
       items: [
-        { name: 'tasks', title: '任务工作台', icon: 'List' },
-        { name: 'reviews', title: '评审工作台', icon: 'DocumentChecked' },
-        { name: 'lifecycle', title: '立项与发布', icon: 'Flag' },
-        { name: 'memory', title: '记忆健康', icon: 'DataAnalysis' },
-        { name: 'insights', title: '运营洞察', icon: 'TrendCharts' },
-        { name: 'workload', title: '工作负载', icon: 'Histogram' },
+        { name: 'contracts', title: '契约与制品' },
+        { name: 'materials', title: '材料与提取' },
+        { name: 'diagrams', title: '流程图' },
       ],
     },
     {
-      title: '治理追溯',
+      title: '发布',
+      icon: 'Flag',
       items: [
-        { name: 'team', title: '团队', icon: 'UserFilled' },
-        { name: 'changes', title: '变更影响台', icon: 'RefreshRight' },
-        { name: 'timeline', title: '事件时间线', icon: 'Clock' },
+        { name: 'lifecycle', title: '立项与发布' },
+        { name: 'memory', title: '记忆健康' },
+        { name: 'workload', title: '工作负载' },
       ],
     },
-  ].map((group) => ({ ...group, items: group.items.map((item) => ({ ...item, id })) }));
+    { title: '团队', icon: 'UserFilled', items: [{ name: 'team', title: '团队' }] },
+  ];
 }

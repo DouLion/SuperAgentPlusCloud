@@ -16,8 +16,149 @@ import {
   required,
 } from './json.mjs';
 
+/** 入参里是否显式给了某个字段（camelCase / snake_case 都认）。 */
+function hasField(source, ...keys) {
+  return keys.some((key) => source != null && Object.prototype.hasOwnProperty.call(source, key));
+}
+
 export const ACTOR_TYPES = ['human', 'agent', 'service'];
 export const ACTOR_STATUSES = ['active', 'disabled'];
+
+// ------------------------------------------------------------------ 密码
+
+/** scrypt 哈希；格式 `salt:hash`，salt 随机 16 字节。 */
+export function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = crypto.scryptSync(String(password), salt, 32).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+/** 校验密码；格式不合法或长度不匹配一律 false（不抛错，避免泄露信息）。 */
+export function verifyPassword(password, stored) {
+  if (typeof stored !== 'string' || !stored.includes(':')) return false;
+  const [salt, hash] = stored.split(':');
+  if (!salt || !hash) return false;
+  let expected;
+  try {
+    expected = Buffer.from(hash, 'hex');
+  } catch {
+    return false;
+  }
+  const computed = crypto.scryptSync(String(password), salt, expected.length || 32);
+  if (computed.length !== expected.length) return false;
+  return crypto.timingSafeEqual(computed, expected);
+}
+
+/** 按用户名查主体（含密码哈希）；不存在返回 null。 */
+export function findActorByUsername(db, username) {
+  if (!username) return null;
+  return db.prepare('SELECT * FROM actors WHERE username = ?').get(String(username).trim()) ?? null;
+}
+
+/**
+ * 修改主体资料。姓名随时可改；账号可改但必须唯一。
+ * @throws {Error} code=ACTOR_USERNAME_TAKEN 账号已被别人占用
+ */
+export function updateActor(db, actorId, patch = {}) {
+  const existing = getActor(db, actorId);
+  if (!existing) throw codedError('ACTOR_NOT_FOUND', `主体不存在：${actorId}`, 404);
+
+  const nextName = hasField(patch, 'display_name', 'displayName')
+    ? required(patch, 'display_name', 'displayName')
+    : existing.display_name;
+
+  let nextUsername = existing.username ?? null;
+  if (hasField(patch, 'username')) {
+    const raw = String(pick(patch, 'username') ?? '').trim();
+    if (raw && raw !== existing.username) {
+      const taken = findActorByUsername(db, raw);
+      if (taken && taken.actor_id !== actorId) {
+        throw codedError('ACTOR_USERNAME_TAKEN', `账号 ${raw} 已被占用`, 409);
+      }
+    }
+    nextUsername = raw || null;
+  }
+
+  const nextOrg = hasField(patch, 'org')
+    ? (String(pick(patch, 'org') ?? '').trim() || null)
+    : (existing.org ?? null);
+
+  // 密码可选：传了就重算哈希；传空字符串表示清空（普通成员不允许有密码）
+  const passwordRaw = pick(patch, 'password');
+  let nextPasswordHash = existing.password_hash ?? null;
+  if (passwordRaw !== undefined && passwordRaw !== null) {
+    nextPasswordHash = passwordRaw === '' ? null : hashPassword(passwordRaw);
+  }
+
+  db.prepare('UPDATE actors SET display_name = ?, username = ?, org = ?, password_hash = ? WHERE actor_id = ?').run(
+    nextName, nextUsername, nextOrg, nextPasswordHash, actorId,
+  );
+  return getActor(db, actorId);
+}
+
+/**
+ * 彻底删除主体：先清成员关系与凭证，再删主体行。
+ * 任务/评审等历史记录保留（created_by 只是文本，不做级联）。
+ */
+export function deleteActor(db, actorId) {
+  const existing = getActor(db, actorId);
+  if (!existing) throw codedError('ACTOR_NOT_FOUND', `主体不存在：${actorId}`, 404);
+  // 先清所有引用 actors 的表，否则 FOREIGN KEY constraint failed
+  db.prepare('DELETE FROM actor_credentials WHERE actor_id = ?').run(actorId);
+  db.prepare('DELETE FROM actor_capabilities WHERE actor_id = ?').run(actorId);
+  db.prepare('DELETE FROM notifications WHERE actor_id = ?').run(actorId);
+  db.prepare('DELETE FROM notification_prefs WHERE actor_id = ?').run(actorId);
+  db.prepare('DELETE FROM delegations WHERE agent_actor_id = ? OR on_behalf_of = ?').run(actorId, actorId);
+  db.prepare('DELETE FROM project_members WHERE actor_id = ?').run(actorId);
+  db.prepare('DELETE FROM actors WHERE actor_id = ?').run(actorId);
+  return { deleted: true, actor_id: actorId };
+}
+
+/**
+ * 账号密码登录；成功返回 { actor, token, credential }，失败返回 null。
+ * 不区分「用户名不存在」和「密码错误」，都返回 null。
+ */
+export function loginByPassword(db, input = {}) {
+  const username = String(pick(input, 'username') ?? '').trim();
+  const password = pick(input, 'password');
+  if (!username || password === undefined || password === null || password === '') return null;
+  const actor = findActorByUsername(db, username);
+  if (!actor) return null;
+  // 没有密码的成员只能走授权码
+  if (!actor.password_hash) {
+    throw codedError('PASSWORD_LOGIN_DISABLED', '该账号不使用密码登录，请用管理员发的授权码', 403);
+  }
+  if (!verifyPassword(password, actor.password_hash)) return null;
+  if (actor.status !== 'active') return null;
+  // 只有管理员能用账号密码登录；其他成员统一用授权码（sap_ 开头）。
+  if (!actor.is_admin) {
+    throw codedError('PASSWORD_LOGIN_DISABLED', '该账号不使用密码登录，请用管理员发的授权码', 403);
+  }
+  const issued = issueCredential(db, actor.actor_id, { label: `登录 ${username}` });
+  return { actor, ...issued };
+}
+
+/**
+ * 测试阶段引导：确保存在一个可登录的管理员账号。
+ * 已存在同名 username 时不动；默认 admin / 123。
+ */
+export function ensureBootstrapAdmin(db, input = {}) {
+  const username = pick(input, 'username') ?? 'admin';
+  const password = pick(input, 'password') ?? '123';
+  const existing = findActorByUsername(db, username);
+  if (existing) return existing;
+  const now = nowIso();
+  const actorId = pick(input, 'actor_id', 'actorId') ?? newId('act');
+  db.prepare(`INSERT INTO actors (
+    actor_id, type, display_name, username, password_hash, status, is_admin, created_at, created_by
+  ) VALUES (?, 'human', ?, ?, ?, 'active', 1, ?, 'bootstrap')`).run(
+    actorId, username, username, hashPassword(password), now,
+  );
+  appendDefinitionEvent(db, {
+    object_type: 'actor', object_id: actorId, event_type: 'actor.created',
+    actor: 'bootstrap', reason: `引导管理员账号：${username}`, refs: [], occurred_at: now,
+  });
+  return getActor(db, actorId);
+}
 
 /** 项目成员角色；只决定可被指派到哪些动作，不直接等于权限。 */
 export const PROJECT_ROLES = ['owner', 'contributor', 'reviewer', 'direction', 'publisher', 'observer'];
@@ -35,7 +176,10 @@ export const PROJECT_ROLE_LABELS = {
 export const DEFAULT_DELEGATION_DAYS = 90;
 
 function parseActor(row) {
-  return row ?? null;
+  if (!row) return null;
+  // 密码哈希只用于校验，任何对外返回都不带它。
+  const { password_hash: _ignored, ...rest } = row;
+  return rest;
 }
 
 function parseDelegation(row) {
@@ -79,6 +223,87 @@ export function listActors(db, query = {}) {
 }
 
 /**
+ * 成员管理分页查询：关键词 / 状态 / 类型 / 角色 / 项目 / 是否有有效授权码。
+ * 每行附带当前有效凭证与项目角色，避免前端再逐个查。
+ */
+export function listMembersPaged(db, query = {}) {
+  const page = Math.max(1, Number(pick(query, 'page') ?? 1) || 1);
+  const pageSize = Math.min(100, Math.max(1, Number(pick(query, 'page_size', 'pageSize') ?? 20) || 20));
+  const keyword = String(pick(query, 'keyword', 'q') ?? '').trim();
+  const status = pick(query, 'status');
+  const type = pick(query, 'type');
+  const role = pick(query, 'role');
+  const projectId = pick(query, 'project_id', 'projectId');
+  const credential = String(pick(query, 'credential') ?? '').toLowerCase();
+
+  const clauses = [];
+  const params = [];
+  if (keyword) {
+    clauses.push('(a.display_name LIKE ? OR a.username LIKE ? OR a.actor_id LIKE ?)');
+    const like = `%${keyword}%`;
+    params.push(like, like, like);
+  }
+  if (status) {
+    clauses.push('a.status = ?');
+    params.push(status);
+  }
+  if (type) {
+    clauses.push('a.type = ?');
+    params.push(type);
+  }
+  if (role || projectId) {
+    const parts = ['pm.actor_id = a.actor_id'];
+    if (projectId) {
+      parts.push('pm.project_id = ?');
+      params.push(projectId);
+    }
+    if (role) {
+      parts.push('pm.roles LIKE ?');
+      params.push(`%${role}%`);
+    }
+    clauses.push(`EXISTS (SELECT 1 FROM project_members pm WHERE ${parts.join(' AND ')})`);
+  }
+  if (credential === 'active') {
+    clauses.push('EXISTS (SELECT 1 FROM actor_credentials c WHERE c.actor_id = a.actor_id AND c.revoked_at IS NULL)');
+  } else if (credential === 'none') {
+    clauses.push('NOT EXISTS (SELECT 1 FROM actor_credentials c WHERE c.actor_id = a.actor_id AND c.revoked_at IS NULL)');
+  }
+
+  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const total = Number(db.prepare(`SELECT COUNT(*) AS n FROM actors a ${where}`).get(...params).n);
+  const rows = db.prepare(`SELECT a.* FROM actors a ${where}
+    ORDER BY a.created_at DESC, a.actor_id ASC LIMIT ? OFFSET ?`)
+    .all(...params, pageSize, (page - 1) * pageSize);
+
+  const items = rows.map((row) => {
+    const actor = parseActor(row);
+    const credentialRow = db.prepare(`SELECT credential_id, label, last_used_at, created_at
+      FROM actor_credentials WHERE actor_id = ? AND revoked_at IS NULL
+      ORDER BY created_at DESC LIMIT 1`).get(row.actor_id);
+    const memberships = db.prepare(`SELECT pm.project_id, pm.roles, p.name AS project_name
+      FROM project_members pm JOIN projects p ON p.project_id = pm.project_id
+      WHERE pm.actor_id = ? ORDER BY pm.added_at ASC`).all(row.actor_id);
+    return {
+      ...actor,
+      credential: credentialRow ?? null,
+      projects: memberships.map((item) => ({
+        project_id: item.project_id,
+        project_name: item.project_name,
+        roles: decodeJson(item.roles, []),
+      })),
+    };
+  });
+
+  return {
+    items,
+    total,
+    page,
+    page_size: pageSize,
+    total_pages: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+/**
  * 新建主体。
  * - human / service：直接创建。
  * - agent：必须同时给出 on_behalf_of（人类责任人），事务内一并建立委派；缺失则 AGENT_OWNER_REQUIRED。
@@ -87,6 +312,27 @@ export function createActor(db, input = {}) {
   const type = required(input, 'type');
   if (!ACTOR_TYPES.includes(type)) throw new Error(`非法的主体类型：${type}`);
   const displayName = required(input, 'display_name', 'displayName');
+  // 账号密码（可选）：username 全局唯一；给了 password 才写哈希。
+  const usernameRaw = pick(input, 'username');
+  const username = usernameRaw === undefined || usernameRaw === null || usernameRaw === ''
+    ? null
+    : String(usernameRaw).trim();
+  if (username) {
+    const duplicated = findActorByUsername(db, username);
+    if (duplicated) throw codedError('ACTOR_USERNAME_DUPLICATED', `用户名已存在：${username}`, 409);
+  }
+  const passwordRaw = pick(input, 'password');
+  const passwordHash = passwordRaw === undefined || passwordRaw === null || passwordRaw === ''
+    ? null
+    : hashPassword(passwordRaw);
+  // 初始状态可选，默认 active；非法值直接拒绝。
+  const statusRaw = pick(input, 'status');
+  const initialStatus = statusRaw === undefined || statusRaw === null || statusRaw === ''
+    ? 'active'
+    : String(statusRaw);
+  if (!ACTOR_STATUSES.includes(initialStatus)) {
+    throw codedError('ACTOR_STATUS_INVALID', `非法的主体状态：${initialStatus}`, 400);
+  }
   const actorId = pick(input, 'actor_id', 'actorId') ?? newId('act');
   const createdBy = pick(input, 'created_by', 'createdBy');
   const now = nowIso();
@@ -134,8 +380,12 @@ export function createActor(db, input = {}) {
     return getActor(db, actorId);
   }
 
-  db.prepare(`INSERT INTO actors (actor_id, type, display_name, status, is_admin, created_at, created_by)
-    VALUES (?, ?, ?, 'active', ?, ?, ?)`).run(actorId, type, displayName, isAdmin, now, createdBy);
+  db.prepare(`INSERT INTO actors (
+    actor_id, type, display_name, username, password_hash, org, status, is_admin, created_at, created_by
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    actorId, type, displayName, username, passwordHash,
+    pick(input, 'org') ?? null, initialStatus, isAdmin, now, createdBy,
+  );
   appendDefinitionEvent(db, {
     object_type: 'actor', object_id: actorId, event_type: 'actor.created',
     actor: createdBy ?? actorId, reason: `创建主体：${displayName}`,
@@ -214,7 +464,8 @@ export function issueCredential(db, actorId, input = {}) {
   if (!actor) throw Object.assign(new Error(`主体不存在：${actorId}`), { status: 404 });
   if (actor.status !== 'active') throw codedError('ACTOR_DISABLED', '主体已停用，不能签发凭据', 409);
 
-  const credentialId = newId('cred');
+  // 授权码内部 ID 与明文 token 统一 sap_ 前缀，对外不再有 cred_ 这个概念。
+  const credentialId = newId('sap');
   const token = `sap_${crypto.randomBytes(24).toString('hex')}`;
   const now = nowIso();
   db.prepare(`INSERT INTO actor_credentials (
@@ -244,6 +495,55 @@ export function revokeCredential(db, credentialId, patch = {}) {
     reason: pick(patch, 'reason') ?? '撤销凭据', refs: [credential.actor_id], occurred_at: now,
   });
   return { ...db.prepare('SELECT * FROM actor_credentials WHERE credential_id = ?').get(credentialId), token_hash: undefined };
+}
+
+/**
+ * 换码：让该主体所有未撤销凭据立即失效，再签发一个新凭据。
+ * 用于「管理员更新授权码，旧码失效」；返回 { revoked, credential, token }。
+ */
+export function rotateCredentials(db, actorId, input = {}) {
+  const actor = getActor(db, actorId);
+  if (!actor) throw Object.assign(new Error(`主体不存在：${actorId}`), { status: 404 });
+  if (actor.status !== 'active') throw codedError('ACTOR_DISABLED', '主体已停用，不能换码', 409);
+
+  const now = nowIso();
+  const active = db.prepare(
+    'SELECT credential_id FROM actor_credentials WHERE actor_id = ? AND revoked_at IS NULL',
+  ).all(actorId);
+  for (const row of active) {
+    db.prepare('UPDATE actor_credentials SET revoked_at = ? WHERE credential_id = ?').run(now, row.credential_id);
+    appendDefinitionEvent(db, {
+      object_type: 'credential', object_id: row.credential_id, event_type: 'credential.revoked',
+      actor: pick(input, 'actor') ?? actorId, reason: '换码：旧凭证立即失效', refs: [actorId], occurred_at: now,
+    });
+  }
+
+  const issued = issueCredential(db, actorId, input);
+  return { revoked: active.map((row) => row.credential_id), ...issued };
+}
+
+/** 当前身份：主体 + 凭证摘要 + 项目角色。 */
+export function describeIdentity(db, actorId, credential = null) {
+  const actor = getActor(db, actorId);
+  if (!actor) return null;
+  const memberships = db.prepare(`SELECT pm.project_id, pm.roles, p.name AS project_name
+    FROM project_members pm JOIN projects p ON p.project_id = pm.project_id
+    WHERE pm.actor_id = ? ORDER BY pm.added_at ASC`).all(actorId);
+  return {
+    actor,
+    credential: credential ? {
+      credential_id: credential.credential_id,
+      label: credential.label ?? null,
+      last_used_at: credential.last_used_at ?? null,
+      created_at: credential.created_at,
+    } : null,
+    is_admin: Boolean(actor.is_admin),
+    projects: memberships.map((row) => ({
+      project_id: row.project_id,
+      project_name: row.project_name,
+      roles: decodeJson(row.roles, []),
+    })),
+  };
 }
 
 /**

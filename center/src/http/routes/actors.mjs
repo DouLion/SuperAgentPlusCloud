@@ -5,15 +5,21 @@ import {
   addMember,
   createActor,
   createDelegation,
+  describeIdentity,
   getActor,
   issueCredential,
+  loginByPassword,
   listActors,
   listCredentials,
   listDelegations,
+  listMembersPaged,
   listMembers,
+  updateActor,
+  deleteActor,
   removeMember,
   revokeCredential,
   revokeDelegation,
+  rotateCredentials,
   setActorAdmin,
   setActorStatus,
 } from '../../db/actors.mjs';
@@ -114,6 +120,12 @@ function memberManageGuard(db, req, projectId) {
 
 export const ROUTES = [
   {
+    // 成员管理分页列表：关键词 / 状态 / 类型 / 角色 / 项目 / 授权码状态。
+    method: 'GET',
+    pattern: '/members',
+    handler: ({ db, url }) => listMembersPaged(db, Object.fromEntries(url.searchParams)),
+  },
+  {
     method: 'POST',
     pattern: '/actors',
     handler: ({ db, body, req }) => {
@@ -133,6 +145,39 @@ export const ROUTES = [
     method: 'GET',
     pattern: '/actors/:id',
     handler: ({ db, params }) => requireActor(db, params.id),
+  },
+  {
+    // 修改成员资料：姓名可改；账号唯一，改了要跟别人不重复。
+    method: 'PATCH',
+    pattern: '/actors/:id',
+    handler: ({ db, params, body, req }) => {
+      const guard = requireAdmin(db, req);
+      if (guard.error) return guard.error;
+      if (!getActor(db, params.id)) {
+        return { status: 404, body: { ok: false, error: `主体不存在：${params.id}` } };
+      }
+      try {
+        return { status: 200, body: updateActor(db, params.id, body) };
+      } catch (err) {
+        if (err.code === 'ACTOR_USERNAME_TAKEN') {
+          return { status: 409, body: { ok: false, code: err.code, error: err.message } };
+        }
+        throw err;
+      }
+    },
+  },
+  {
+    // 彻底删除成员：先清成员关系与凭证，再删主体。管理员专属。
+    method: 'DELETE',
+    pattern: '/actors/:id',
+    handler: ({ db, params, req }) => {
+      const guard = requireAdmin(db, req);
+      if (guard.error) return guard.error;
+      if (!getActor(db, params.id)) {
+        return { status: 404, body: { ok: false, error: `主体不存在：${params.id}` } };
+      }
+      return { status: 200, body: deleteActor(db, params.id) };
+    },
   },
   {
     method: 'POST',
@@ -202,6 +247,53 @@ export const ROUTES = [
       const guard = requireAdmin(db, req);
       if (guard.error) return guard.error;
       return { status: 200, body: revokeCredential(db, params.id, body) };
+    },
+  },
+  {
+    // 换码：旧凭证全部失效，签发新码。管理员更新授权码用这个。
+    method: 'POST',
+    pattern: '/actors/:id/credentials/rotate',
+    handler: ({ db, params, body, req }) => {
+      const actor = getActor(db, params.id);
+      if (!actor) return { status: 404, body: { ok: false, error: `主体不存在：${params.id}` } };
+      if (hasAnyCredential(db)) {
+        const guard = requireAdmin(db, req);
+        if (guard.error) return guard.error;
+      }
+      return { status: 200, body: rotateCredentials(db, params.id, body) };
+    },
+  },
+  {
+    // 当前身份：返回主体、凭证摘要与项目角色；未认证返回 401。
+    method: 'GET',
+    pattern: '/auth/me',
+    handler: ({ db, req }) => {
+      const resolved = resolveRequestActor(db, req);
+      if (!resolved) {
+        return { status: 401, body: { ok: false, code: 'AUTH_REQUIRED', error: '未认证：请带 Authorization: Bearer <授权码>' } };
+      }
+      return describeIdentity(db, resolved.actor.actor_id, resolved.credential);
+    },
+  },
+  {
+    // 账号密码登录：返回长期凭证（明文只这一次），后续带 Authorization: Bearer。
+    method: 'POST',
+    pattern: '/auth/login',
+    handler: ({ db, body }) => {
+      let result = null;
+      try {
+        result = loginByPassword(db, body ?? {});
+      } catch (err) {
+        // 普通成员不允许密码登录，明确提示改用授权码
+        if (err.code === 'PASSWORD_LOGIN_DISABLED') {
+          return { status: 403, body: { ok: false, code: err.code, error: err.message } };
+        }
+        throw err;
+      }
+      if (!result) {
+        return { status: 401, body: { ok: false, code: 'AUTH_INVALID', error: '用户名或密码错误' } };
+      }
+      return { status: 200, body: result };
     },
   },
   {

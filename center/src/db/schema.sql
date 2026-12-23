@@ -448,6 +448,9 @@ CREATE TABLE IF NOT EXISTS actors (
   actor_id     TEXT PRIMARY KEY,
   type         TEXT NOT NULL CHECK (type IN ('human', 'agent', 'service')),
   display_name TEXT NOT NULL,
+  username     TEXT,
+  password_hash TEXT,
+  org          TEXT,
   status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
   is_admin     INTEGER NOT NULL DEFAULT 0,
   created_at   TEXT NOT NULL,
@@ -455,6 +458,66 @@ CREATE TABLE IF NOT EXISTS actors (
 );
 
 CREATE INDEX IF NOT EXISTS idx_actors_type_status ON actors (type, status);
+
+-- 成员 IP 白名单：每人固定 1-2 个内网 IP，用于察觉异常与防止中转滥用。
+CREATE TABLE IF NOT EXISTS actor_ips (
+  ip_id      TEXT PRIMARY KEY,
+  actor_id   TEXT NOT NULL REFERENCES actors (actor_id),
+  ip         TEXT NOT NULL,
+  label      TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (actor_id, ip)
+);
+
+CREATE INDEX IF NOT EXISTS idx_actor_ips_actor ON actor_ips (actor_id);
+
+-- 模型授权：成员能用哪些模型（多对多）。
+CREATE TABLE IF NOT EXISTS llm_model_grants (
+  grant_id   TEXT PRIMARY KEY,
+  model_id   TEXT NOT NULL REFERENCES llm_models (model_id),
+  actor_id   TEXT NOT NULL REFERENCES actors (actor_id),
+  granted_at TEXT NOT NULL,
+  granted_by TEXT,
+  UNIQUE (model_id, actor_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_grants_actor ON llm_model_grants (actor_id);
+
+-- 中转站调用日志：谁、用什么模型、从哪个 IP、消耗多少。
+CREATE TABLE IF NOT EXISTS llm_usage_logs (
+  log_id            TEXT PRIMARY KEY,
+  actor_id          TEXT,
+  model_id          TEXT,
+  model             TEXT,
+  ip                TEXT,
+  prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  latency_ms        INTEGER,
+  status            TEXT NOT NULL DEFAULT 'ok',
+  created_at        TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_usage_actor ON llm_usage_logs (actor_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_llm_usage_ip ON llm_usage_logs (ip, created_at);
+-- username 唯一索引在 store.mjs 的 migrate 里补列后创建：
+-- 旧库先执行到这里时 actors 表还没有 username 列，建索引会直接报 no such column。
+
+-- LLM 多模型：可配置多个，is_default 标记当前使用哪一个。
+CREATE TABLE IF NOT EXISTS llm_models (
+  model_id    TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  provider    TEXT NOT NULL DEFAULT 'other'
+              CHECK (provider IN ('openai', 'deepseek', 'anthropic', 'ollama', 'other')),
+  base_url    TEXT NOT NULL,
+  api_key     TEXT,
+  model       TEXT NOT NULL,
+  is_default  INTEGER NOT NULL DEFAULT 0,
+  status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_models_default ON llm_models (is_default);
 
 -- 凭据：只存 token 哈希，明文仅在签发时返回一次。
 CREATE TABLE IF NOT EXISTS actor_credentials (

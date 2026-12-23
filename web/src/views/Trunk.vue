@@ -13,7 +13,7 @@ import { go, memoryTarget } from '../nav.js';
 
 const route = useRoute();
 const router = useRouter();
-const projectId = route.params.projectId || route.params.id;
+const projectId = route.query.project_id;
 
 const loading = ref(false);
 const items = ref([]);

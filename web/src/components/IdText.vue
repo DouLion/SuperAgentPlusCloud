@@ -7,9 +7,11 @@ import { copyText, shortId } from '../ids.js';
 const props = defineProps({
   id: { type: String, default: '' },
   muted: { type: Boolean, default: false },
+  // 显示完整值（授权码这类需要核对的场景），不再截断
+  showFull: { type: Boolean, default: false },
 });
 
-const short = computed(() => shortId(props.id));
+const short = computed(() => (props.showFull ? props.id : shortId(props.id)));
 
 async function copy() {
   if (!props.id) return;

@@ -31,7 +31,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   }),
   security: Object.freeze({
     auth_mode: 'optional',
-    role_enforcement: 'off',
+  // 默认 on：非项目成员只能看，不能参与开发/提需求（负责人确认的规则）。
+  role_enforcement: 'on',
   }),
 });
 
@@ -179,9 +180,32 @@ export function resolveConfig(env = process.env) {
   };
 }
 
-/** 读取模型配置；从 resolveConfig 的 llm 读取，环境变量仍可覆盖。 */
+/**
+ * 当前生效的模型配置。
+ * 优先用 LLM 管理页选中的模型（setActiveLlmModel 写入），否则回落环境变量 / config.json。
+ */
+let activeLlm = null;
+
+export function setActiveLlmModel(model) {
+  activeLlm = model ? { ...model } : null;
+}
+
+export function getActiveLlmModel() {
+  return activeLlm ? { ...activeLlm } : null;
+}
+
+/** 读取模型配置：环境变量 > 已选模型 > config.json。 */
 export function llmConfig(env = process.env) {
-  return { ...resolveConfig(env).llm };
+  const fromEnv = resolveConfig(env).llm;
+  const envOverride = {
+    base_url: env.SAP_LLM_BASE_URL || '',
+    api_key: env.SAP_LLM_API_KEY || '',
+    model: env.SAP_LLM_MODEL || '',
+  };
+  const hasEnvOverride = Boolean(envOverride.base_url || envOverride.api_key || envOverride.model);
+  if (hasEnvOverride) return { ...fromEnv };
+  if (activeLlm) return { ...activeLlm };
+  return { ...fromEnv };
 }
 
 /** AI 功能是否可用：base_url 与 api_key 同时非空才为真。 */
@@ -202,7 +226,8 @@ function normalizeAuthMode(value) {
 }
 
 function normalizeRoleEnforcement(value) {
-  const raw = String(value || 'off').toLowerCase();
+  // 默认 on：非项目成员只能看，不能参与开发/提需求（负责人确认的规则）。
+  const raw = String(value || 'on').toLowerCase();
   return ROLE_ENFORCEMENT_MODES.includes(raw) ? raw : 'off';
 }
 

@@ -20,6 +20,7 @@ import {
   releaseTask,
 } from '../../db/claims.mjs';
 import { createSubmission, listSubmissions } from '../../db/submissions.mjs';
+import { assertProjectMember } from '../../auth/policy.mjs';
 
 /** 读路径惰性回收过期租约，保证返回的是生效状态。 */
 function sweep(db, projectId) {
@@ -47,7 +48,9 @@ export const ROUTES = [
   {
     method: 'POST',
     pattern: '/tasks',
-    handler: ({ body, db }) => {
+    handler: ({ body, db, req }) => {
+      // 非项目成员只能查看，不能建任务/拆解（管理员放行）。
+      assertProjectMember(db, req, body?.project_id);
       const task = createTask(db, body);
       return {
         status: 201,
@@ -97,14 +100,20 @@ export const ROUTES = [
   {
     method: 'POST',
     pattern: '/tasks/:id/claim',
-    handler: ({ params, body, db }) => ({
-      status: 201,
-      body: claimTask(db, params.id, body.actor_id ?? body.actorId ?? body.worker_id ?? body.workerId, {
-        role: body.role,
-        ttl_seconds: body.ttl_seconds ?? body.ttlSeconds,
-        worker_id: body.worker_id ?? body.workerId,
-      }),
-    }),
+    handler: ({ params, body, db, req }) => {
+      const task = getTask(db, params.id);
+      if (!task) return { status: 404, body: { ok: false, error: `任务不存在：${params.id}` } };
+      // 非项目成员不能认领任务（管理员放行）。
+      assertProjectMember(db, req, task.project_id, 'claim');
+      return {
+        status: 201,
+        body: claimTask(db, params.id, body.actor_id ?? body.actorId ?? body.worker_id ?? body.workerId, {
+          role: body.role,
+          ttl_seconds: body.ttl_seconds ?? body.ttlSeconds,
+          worker_id: body.worker_id ?? body.workerId,
+        }),
+      };
+    },
   },
   {
     method: 'POST',
@@ -191,9 +200,12 @@ export const ROUTES = [
   {
     method: 'POST',
     pattern: '/tasks/:id/submissions',
-    handler: ({ params, body, db }) => ({
-      status: 201,
-      body: createSubmission(db, { ...body, task_id: params.id }),
-    }),
+    handler: ({ params, body, db, req }) => {
+      const task = getTask(db, params.id);
+      if (!task) return { status: 404, body: { ok: false, error: `任务不存在：${params.id}` } };
+      // 非项目成员不能提交成果（管理员放行）。
+      assertProjectMember(db, req, task.project_id, 'submit');
+      return { status: 201, body: createSubmission(db, { ...body, task_id: params.id }) };
+    },
   },
 ];

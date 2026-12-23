@@ -18,9 +18,9 @@ defineProps({
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #fff;
-  border: 1px dashed #e4e7ed;
-  border-radius: 6px;
-  padding: 16px;
+  /* 空状态也是色块，不用虚线框：与面板同一层色差 */
+  background: var(--sap-bg-card);
+  border-radius: var(--sap-radius);
+  padding: var(--sap-pad);
 }
 </style>

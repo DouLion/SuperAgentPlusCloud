@@ -151,6 +151,49 @@ export const api = {
     request('POST', `/actors/${encodeURIComponent(id)}/credentials`, input),
   revokeCredential: (id, input) =>
     request('DELETE', `/credentials/${encodeURIComponent(id)}`, input),
+  // 换码：该主体所有旧码立即失效，返回新码（明文只出现一次）。
+  rotateCredential: (id, input) =>
+    request('POST', `/actors/${encodeURIComponent(id)}/credentials/rotate`, input),
+  // 当前身份：主体 + 项目角色；未认证返回 401。
+  authMe: () => request('GET', '/auth/me'),
+  // 账号密码登录：返回长期凭证，明文只这一次。
+  login: (username, password) => request('POST', '/auth/login', { username, password }),
+  // 成员管理分页查询：keyword/status/type/role/project_id/credential + page/page_size。
+  listMembers: (query) => request('GET', `/members${queryString(query)}`),
+  updateActor: (id, input) => request('PATCH', `/actors/${encodeURIComponent(id)}`, input),
+
+  // LLM 多模型：配置多个模型，指定当前使用哪一个。
+  listLlmModels: () => request('GET', '/llm/models'),
+  createLlmModel: (input) => request('POST', '/llm/models', input),
+  updateLlmModel: (id, input) =>
+    request('PATCH', `/llm/models/${encodeURIComponent(id)}`, input),
+  activateLlmModel: (id) =>
+    request('POST', `/llm/models/${encodeURIComponent(id)}/activate`, {}),
+  deleteLlmModel: (id) =>
+    request('DELETE', `/llm/models/${encodeURIComponent(id)}`, {}),
+  getActiveLlm: () => request('GET', '/llm/active'),
+
+  // 模型授权：限制成员能用哪些模型。写操作管理员专属；成员读自己的可用模型。
+  // 授权列表每行带 actor_name / model_name；授权本身幂等（重复授权返回原记录）。
+  listModelGrants: (query) => request('GET', `/llm/grants${queryString(query)}`),
+  grantModel: (input) => request('POST', '/llm/grants', input),
+  revokeGrant: (modelId, actorId) =>
+    request(
+      'DELETE',
+      `/llm/grants/${encodeURIComponent(modelId)}/${encodeURIComponent(actorId)}`,
+    ),
+  // 当前登录者可用模型：管理员拿全部，普通成员只拿被授权的。
+  listMyModels: () => request('GET', '/llm/grants/mine'),
+
+  // 成员内网 IP 白名单：登记/删除管理员专属；同一成员最多 2 个（ACTOR_IP_LIMIT）。
+  // 每行带 display_name / org；重复登记同一 IP 幂等。
+  listActorIps: (query) => request('GET', `/actor-ips${queryString(query)}`),
+  addActorIp: (input) => request('POST', '/actor-ips', input),
+  removeActorIp: (id) => request('DELETE', `/actor-ips/${encodeURIComponent(id)}`),
+  // 中转站调用统计：按成员 / 模型聚合调用次数、token 数与最近调用时间。days 省略=全部。
+  getLlmUsage: (query) => request('GET', `/llm/usage${queryString(query)}`),
+  // 中转站转发前核对来源 IP：未登记过的成员首次自动登记，之后非白名单返回 allowed=false。
+  checkLlmUsageIp: (input) => request('POST', '/llm/usage/check', input),
   listDelegations: (query) => request('GET', `/delegations${queryString(query)}`),
   createDelegation: (input) => request('POST', '/delegations', input),
   revokeDelegation: (id, input) =>
@@ -158,7 +201,9 @@ export const api = {
   listCapabilities: (id) => request('GET', `/actors/${encodeURIComponent(id)}/capabilities`),
   setCapability: (id, input) =>
     request('POST', `/actors/${encodeURIComponent(id)}/capabilities`, input),
-  listMembers: (projectId) => request('GET', `/projects/${encodeURIComponent(projectId)}/members`),
+  // 项目成员（注意：全局成员是上面的 listMembers，两者不能同名，否则后者会覆盖前者）
+  listProjectMembers: (projectId) =>
+    request('GET', `/projects/${encodeURIComponent(projectId)}/members`),
   addMember: (projectId, input) =>
     request('POST', `/projects/${encodeURIComponent(projectId)}/members`, input),
   // P4 §3：移除项目成员（只删成员关系，不删 actor/任务/评审历史）。

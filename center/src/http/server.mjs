@@ -45,6 +45,9 @@ import { ROUTES as INSIGHTS_ROUTES } from './routes/insights.mjs';
 import { ROUTES as FEEDBACK_ROUTES } from './routes/feedback.mjs';
 import { ROUTES as WORKLOAD_ROUTES } from './routes/workload.mjs';
 import { ROUTES as LIFECYCLE_ROUTES } from './routes/lifecycle.mjs';
+import { ROUTES as LLM_ROUTES } from './routes/llm.mjs';
+import { ROUTES as LLM_GRANT_ROUTES } from './routes/llm-grants.mjs';
+import { ROUTES as ACTOR_IP_ROUTES } from './routes/actor-ips.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
@@ -160,6 +163,9 @@ export const ROUTES = [
   ...FEEDBACK_ROUTES,
   ...WORKLOAD_ROUTES,
   ...LIFECYCLE_ROUTES,
+  ...LLM_ROUTES,
+  ...LLM_GRANT_ROUTES,
+  ...ACTOR_IP_ROUTES,
 ];
 
 /** 面板与接口的统一前缀（见 docs/08 §1）。 */

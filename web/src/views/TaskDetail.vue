@@ -13,7 +13,7 @@ import { useActor } from '../actor.js';
 
 const route = useRoute();
 const router = useRouter();
-const taskId = route.params.taskId;
+const taskId = route.query.taskId;
 
 const loading = ref(false);
 const task = ref(null);
@@ -460,7 +460,7 @@ function openReviewWorkspace(submission) {
     return;
   }
   go(router, 'review', {
-    id: task.value?.project_id || route.params.id,
+    id: task.value?.project_id || route.query.project_id,
     submissionId: target.submission_id,
   });
 }
@@ -628,7 +628,7 @@ function backToMemory() {
   } catch {
     /* 隐私模式下 sessionStorage 不可用，忽略 */
   }
-  const target = memoryTarget(from || route.params.id);
+  const target = memoryTarget(from || route.query.project_id);
   go(router, target.name, target.params);
 }
 

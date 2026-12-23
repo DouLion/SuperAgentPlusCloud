@@ -7,7 +7,12 @@ import {
   verifySubmissionCommits,
 } from '../../db/submissions.mjs';
 import { getTask } from '../../db/tasks.mjs';
-import { assertCan, assertProjectRole, stampActorType } from '../../auth/policy.mjs';
+import {
+  assertCan,
+  assertProjectMember,
+  assertProjectRole,
+  stampActorType,
+} from '../../auth/policy.mjs';
 
 export const ROUTES = [
   {
@@ -30,6 +35,8 @@ export const ROUTES = [
         return { status: 404, body: { ok: false, error: `提交不存在：${params.id}` } };
       }
       const task = getTask(db, submission.task_id);
+      // 非项目成员只能查看，不能评审（管理员放行）。
+      assertProjectMember(db, req, task?.project_id, 'review');
       const auth = assertCan(db, req, 'review.record', { project_id: task?.project_id });
       assertProjectRole(db, auth, 'review.record', { project_id: task?.project_id });
       const payload = { ...body, submission_id: params.id };

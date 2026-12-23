@@ -20,7 +20,7 @@ import IdText from '../components/IdText.vue';
 
 const route = useRoute();
 const router = useRouter();
-const projectId = computed(() => String(route.params.id || ''));
+const projectId = computed(() => String(route.query.project_id || ''));
 
 // 角色中文文案：与 center/src/db/actors.mjs 的 PROJECT_ROLE_LABELS 一致。
 const ROLE_LABELS = {
@@ -238,7 +238,7 @@ async function loadMembers() {
   errorCode.value = '';
   notFound.value = false;
   try {
-    const data = await api.listMembers(projectId.value);
+const data = await api.listProjectMembers(projectId.value);
     members.value = (data?.members || []).map(normalizeMember);
     total.value = Number(data?.total ?? members.value.length);
     canManage.value = Boolean(data?.can_manage);

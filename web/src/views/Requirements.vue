@@ -11,7 +11,7 @@ import { go } from '../nav.js';
 
 const route = useRoute();
 const router = useRouter();
-const projectId = route.params.id || route.params.projectId;
+const projectId = route.query.project_id;
 
 const requirements = ref([]);
 const tasks = ref([]);

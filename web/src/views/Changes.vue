@@ -11,7 +11,7 @@ import IdText from '../components/IdText.vue';
 import { shortId } from '../ids.js';
 
 const route = useRoute();
-const projectId = route.params.id || route.params.projectId;
+const projectId = route.query.project_id;
 
 const loading = ref(false);
 const changes = ref([]);

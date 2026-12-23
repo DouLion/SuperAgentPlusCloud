@@ -22,8 +22,8 @@ import { go, memoryTarget } from '../nav.js';
 
 const route = useRoute();
 const router = useRouter();
-const projectId = route.params.id;
-const requirementId = route.params.requirementId;
+const projectId = route.query.project_id;
+const requirementId = route.query.requirementId;
 
 const loading = ref(false);
 const requirement = ref(null);

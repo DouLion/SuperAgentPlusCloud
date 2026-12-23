@@ -227,7 +227,9 @@ export function checkPolicy(policy, targets = TARGETS) {
   for (const file of targets) {
     const text = fs.readFileSync(file, 'utf8');
     const block = extractBlock(text);
-    if (block === null || block.trim() !== expected) {
+    // 换行符统一后再比较：Windows 工作区可能是 CRLF，渲染结果是 LF，
+    // 直接比较会把「内容一致但换行不同」误判为过期。
+    if (block === null || block.replace(/\r\n/g, '\n').trim() !== expected) {
       stale.push(path.relative(ROOT, file));
     }
   }

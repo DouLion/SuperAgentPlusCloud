@@ -1,17 +1,86 @@
-:root {
-  --sap-border: #e4e7ed;
-  --sap-border-soft: #ebeef5;
-  --sap-bg: #f5f7fa;
-  --sap-bg-soft: #fafbfc;
-  --sap-text: #303133;
-  --sap-text-secondary: #606266;
-  --sap-muted: #909399;
-  --sap-primary: #409eff;
-  --sap-success: #67c23a;
-  --sap-warning: #e6a23c;
-  --sap-danger: #f56c6c;
-  --sap-radius: 8px;
+/* 主题一：浅宣纸（默认）——暖色低饱和，长时间看不累 */
+:root,
+[data-theme='paper'] {
+  /* 画布：三部分之间的缝隙露出这一层，比区域稍深，用色差代替边界线 */
+  --sap-bg-canvas: #e6ddca;
+  --sap-bg: #f2ede2;
+  /* 内容区比侧栏/顶栏再浅一档：工作区更亮，侧栏退后 */
+  --sap-bg-main: #faf6ee;
+  --sap-bg-soft: #eae3d4;
+  --sap-bg-card: #fdfbf6;
+  --sap-bg-hover: #e8e0cf;
+
+  --sap-text: #2e2a24;
+  --sap-text-secondary: #5c554a;
+  --sap-text-2: #5c554a;
+  --sap-muted: #8a8175;
+  --sap-text-3: #8a8175;
+
+  --sap-border: #e0d9c8;
+  --sap-border-soft: #ece6d8;
+
+  --sap-primary: #4a6d5c;
+  --sap-primary-hover: #3d5b4c;
+  --sap-primary-soft: #e6ede8;
+
+  --sap-success: #5a7d4f;
+  --sap-warning: #b07d3a;
+  --sap-danger: #b0524a;
+
+  --sap-radius-sm: 4px;
+  --sap-radius: 6px;
+  --sap-radius-lg: 8px;
+
+  --sap-gap: 8px;
+  --sap-pad: 16px;
+  --sap-pad-lg: 24px;
+
   --sap-content-max: 1600px;
+  --sap-aside-width: 232px;
+  --sap-header-height: 56px;
+
+  /* Element Plus 桥接：主色跟随宣纸色系的墨绿，accent 只用在行动与激活态 */
+  --el-color-primary: #4a6d5c;
+  --el-color-primary-light-3: #7a9a8b;
+  --el-color-primary-light-5: #a3b8ad;
+  --el-color-primary-light-7: #ccd8d2;
+  --el-color-primary-light-8: #e0e8e3;
+  --el-color-primary-light-9: #f0f4f2;
+  --el-color-primary-dark-2: #3d5b4c;
+}
+
+/* 主题二：高对比度——投影、强光、视力障碍 */
+[data-theme='contrast'] {
+  --sap-bg: #ffffff;
+  --sap-bg-main: #ffffff;
+  --sap-bg-soft: #f0f0f0;
+  --sap-bg-card: #ffffff;
+  --sap-bg-hover: #f0f0f0;
+
+  --sap-text: #000000;
+  --sap-text-secondary: #1a1a1a;
+  --sap-text-2: #1a1a1a;
+  --sap-muted: #333333;
+  --sap-text-3: #333333;
+
+  --sap-border: #1a1a1a;
+  --sap-border-soft: #4d4d4d;
+
+  --sap-primary: #0033cc;
+  --sap-primary-hover: #002299;
+  --sap-primary-soft: #e6ecff;
+
+  --sap-success: #006600;
+  --sap-warning: #8a5a00;
+  --sap-danger: #cc0000;
+
+  --el-color-primary: #0033cc;
+  --el-color-primary-light-3: #4d75dd;
+  --el-color-primary-light-5: #809de8;
+  --el-color-primary-light-7: #b3c4f0;
+  --el-color-primary-light-8: #cdd8f5;
+  --el-color-primary-light-9: #e6ecff;
+  --el-color-primary-dark-2: #002299;
 }
 
 * {

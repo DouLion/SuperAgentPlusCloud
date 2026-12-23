@@ -79,7 +79,7 @@ const narrow = ref(
 );
 let mediaQuery = null;
 
-const projectId = computed(() => String(route.params.id || ''));
+const projectId = computed(() => String(route.query.project_id || ''));
 
 /** 作用域：默认当前项目；?project_id=all 为跨项目视图（E9：all 与 project 不混传）。 */
 const scopeParam = computed(() => {

@@ -9,7 +9,7 @@ import EmptyState from '../components/EmptyState.vue';
 
 const route = useRoute();
 const router = useRouter();
-const projectId = route.params.id;
+const projectId = route.query.project_id;
 
 const loading = ref(false);
 const saving = ref(false);

@@ -8,12 +8,14 @@ import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
 import IdText from '../components/IdText.vue';
 import ActorPicker from '../components/ActorPicker.vue';
+import PageShell from '../components/PageShell.vue';
+import FilterBar from '../components/FilterBar.vue';
 import { useActor } from '../actor.js';
 import { go } from '../nav.js';
 
 const route = useRoute();
 const router = useRouter();
-const projectId = route.params.id || route.params.projectId;
+const projectId = route.query.project_id;
 
 const tasks = ref([]);
 const claimMap = ref({});
@@ -326,18 +328,15 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="page" v-loading="loading">
-    <div class="page-header">
-      <div>
-        <h2 class="page-title">任务工作台</h2>
-      </div>
+  <PageShell title="任务工作台" v-loading="loading">
+    <template #actions>
       <el-button size="small" @click="load">
         <el-icon><Refresh /></el-icon>
         刷新
       </el-button>
-    </div>
+    </template>
 
-    <div class="toolbar">
+    <FilterBar>
       <ActorPicker />
       <el-select v-model="assigneeFilter" clearable placeholder="全部负责人" style="width: 180px">
         <el-option label="未指派" value="__none__" />
@@ -349,8 +348,7 @@ onMounted(() => {
       <el-button size="small" plain :disabled="selectedIds.size === 0" @click="openBatchAssign('reassign')">
         批量改派（{{ selectedIds.size }}）
       </el-button>
-      <span class="muted">当前主体用于认领、协作与续租；分组表示任务此刻需要谁做什么</span>
-    </div>
+    </FilterBar>
 
     <el-alert
       v-if="!actorId"
@@ -549,12 +547,12 @@ onMounted(() => {
         </el-button>
       </template>
     </el-dialog>
-  </div>
+  </PageShell>
 </template>
 
 <style scoped>
 .actor-alert {
-  margin-bottom: 12px;
+  margin-bottom: 0;
 }
 
 .claim-actor-hint {

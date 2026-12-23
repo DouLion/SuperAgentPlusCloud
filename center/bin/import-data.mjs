@@ -93,6 +93,22 @@ const ordered = [
   ...present.filter((name) => !TABLE_ORDER.includes(name)),
 ];
 
+// 授权码内部 ID 统一 sap_ 前缀：旧导出文件里的 cred_ 在导入前改写，
+// 并同步 definition_events.object_id，避免历史概念从导入路径回流。
+const credentialIdMap = new Map();
+for (const row of payload.tables.actor_credentials ?? []) {
+  const id = row.credential_id;
+  if (typeof id !== 'string' || !id.startsWith('cred_')) continue;
+  const nextId = `sap_${id.slice('cred_'.length)}`;
+  credentialIdMap.set(id, nextId);
+  row.credential_id = nextId;
+}
+for (const row of payload.tables.definition_events ?? []) {
+  if (row.object_type === 'credential' && credentialIdMap.has(row.object_id)) {
+    row.object_id = credentialIdMap.get(row.object_id);
+  }
+}
+
 if (args.dryRun) {
   for (const table of ordered) {
     console.log(`${table}: ${payload.tables[table].length} 行`);

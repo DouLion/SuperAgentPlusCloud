@@ -6,7 +6,7 @@ import { api, errorMessage } from '../api.js';
 import EmptyState from '../components/EmptyState.vue';
 
 const route = useRoute();
-const projectId = route.params.id;
+const projectId = route.query.project_id;
 
 const KIND_TEXT = { start: '开始', step: '步骤', decision: '判断', end: '结束' };
 const STATUS_TEXT = { draft: '草稿', active: '生效', archived: '归档' };

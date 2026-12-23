@@ -7,7 +7,7 @@ import { formatTime, TRUNK_KIND_TEXT } from '../status.js';
 import EmptyState from '../components/EmptyState.vue';
 
 const route = useRoute();
-const projectId = route.params.id;
+const projectId = route.query.project_id;
 
 const activeTab = ref('conventions');
 

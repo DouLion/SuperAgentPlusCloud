@@ -275,6 +275,40 @@ function ensureImpactSourceColumns(db) {
 }
 
 /**
+ * 授权码内部 ID 统一前缀：历史库里 credential_id 形如 cred_xxx，现统一为 sap_xxx。
+ * 同步改写 definition_events.object_id（object_type='credential'），保证事件仍能对回凭据。
+ * 幂等：只处理仍以 cred_ 开头的行；改前缀后若撞主键则追加序号，保持唯一。
+ */
+function ensureCredentialIdPrefix(db) {
+  const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'actor_credentials'").get();
+  if (!table?.sql) return;
+
+  const rows = db.prepare("SELECT credential_id FROM actor_credentials WHERE substr(credential_id, 1, 5) = 'cred_'").all();
+  if (rows.length === 0) return;
+
+  const exists = db.prepare('SELECT 1 AS hit FROM actor_credentials WHERE credential_id = ?');
+  const update = db.prepare('UPDATE actor_credentials SET credential_id = ? WHERE credential_id = ?');
+  const updateEvent = db.prepare(
+    "UPDATE definition_events SET object_id = ? WHERE object_type = 'credential' AND object_id = ?",
+  );
+
+  db.exec('BEGIN');
+  try {
+    for (const row of rows) {
+      const suffix = row.credential_id.slice('cred_'.length);
+      let nextId = `sap_${suffix}`;
+      for (let n = 1; exists.get(nextId); n += 1) nextId = `sap_${suffix}_${n}`;
+      update.run(nextId, row.credential_id);
+      updateEvent.run(nextId, row.credential_id);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/**
  * 执行建表迁移；可重复执行（IF NOT EXISTS）。
  * @param {import('node:sqlite').DatabaseSync} [db] 缺省时打开默认库
  */
@@ -315,6 +349,26 @@ export function migrate(db = openStore()) {
   ensureColumn(db, 'impact_items', 'owner_source', 'TEXT');
   ensureColumn(db, 'command_ledger', 'replay_count', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'actors', 'is_admin', 'INTEGER NOT NULL DEFAULT 0');
+  // 账号密码登录（测试阶段）：username 唯一，password_hash 存 scrypt(salt:hash)。
+  ensureColumn(db, 'actors', 'username', 'TEXT');
+  ensureColumn(db, 'actors', 'password_hash', 'TEXT');
+  // 组织归属：北京 / 河南分公司 / 湖南分公司，用于成员页分组查看。
+  ensureColumn(db, 'actors', 'org', 'TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS uq_actors_username ON actors (username) WHERE username IS NOT NULL');
+  // LLM 多模型（P16）：旧库补建表；is_default 保证同一时刻只有一个当前模型。
+  db.exec(`CREATE TABLE IF NOT EXISTS llm_models (
+    model_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'other',
+    base_url TEXT NOT NULL,
+    api_key TEXT,
+    model TEXT NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_llm_models_default ON llm_models (is_default)');
   ensureColumn(db, 'submissions', 'external_fact_ids', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'submissions', 'check_results', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(db, 'tasks', 'allowed_paths', "TEXT NOT NULL DEFAULT '[]'");
@@ -340,8 +394,10 @@ export function migrate(db = openStore()) {
     ['tracked_file_count', 'INTEGER'],
     ['tree_digest', 'TEXT'],
   ]) {
-    ensureColumn(db, 'project_repositories', column, type);
+      ensureColumn(db, 'project_repositories', column, type);
   }
+  // 授权码内部 ID 统一为 sap_ 前缀（历史 cred_ 数据就地改写，幂等）。
+  ensureCredentialIdPrefix(db);
   return db;
 }
 

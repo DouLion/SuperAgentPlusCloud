@@ -21,8 +21,8 @@ import { useActor } from '../actor.js';
 
 const route = useRoute();
 const router = useRouter();
-const projectId = computed(() => String(route.params.id || ''));
-const submissionId = computed(() => String(route.params.submissionId || ''));
+const projectId = computed(() => String(route.query.project_id || ''));
+const submissionId = computed(() => String(route.query.submissionId || ''));
 
 const { actorId, loadActors, autoSelectIfSingle } = useActor();
 

@@ -13,7 +13,12 @@ import {
 } from '../../db/requirements.mjs';
 import { createTask, openTask, taskConcernCoverage } from '../../db/tasks.mjs';
 import { judgmentSummary, listJudgments } from '../../db/judgments.mjs';
-import { assertCan, assertProjectRole, stampActorType } from '../../auth/policy.mjs';
+import {
+  assertCan,
+  assertProjectMember,
+  assertProjectRole,
+  stampActorType,
+} from '../../auth/policy.mjs';
 
 export const ROUTES = [
   {
@@ -31,7 +36,11 @@ export const ROUTES = [
   {
     method: 'POST',
     pattern: '/requirements',
-    handler: ({ body, db }) => ({ status: 201, body: createRequirement(db, body) }),
+    handler: ({ body, db, req }) => {
+      // 非项目成员只能查看，不能提需求（管理员放行）。
+      assertProjectMember(db, req, body?.project_id);
+      return { status: 201, body: createRequirement(db, body) };
+    },
   },
 
   {

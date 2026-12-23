@@ -5,7 +5,7 @@
 import { computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { actorLabel, actorTypeText, useActor } from '../actor.js';
+import { actorTypeText, useActor } from '../actor.js';
 import { shortId } from '../ids.js';
 
 defineProps({
@@ -44,9 +44,10 @@ function compareActors(a, b) {
 
 const typeText = computed(() => actorTypeText(actor.value));
 
+// 只显示名字，不显示「人类」标签和内部 ID
 const label = computed(() => {
-  if (actor.value) return actorLabel(actor.value);
-  if (actorId.value) return `${shortId(actorId.value)}（非 active）`;
+  if (actor.value) return actor.value.display_name || actor.value.actor_id;
+  if (actorId.value) return shortId(actorId.value);
   return '未选择主体';
 });
 
@@ -96,9 +97,6 @@ function retry() {
     >
       <el-icon><User /></el-icon>
       <span class="actor-picker__label">{{ loading && !actors.length ? '加载主体…' : label }}</span>
-      <el-tag v-if="actor && typeText" size="small" effect="plain" class="actor-picker__type">
-        {{ typeText }}
-      </el-tag>
       <el-icon v-if="error && !actors.length"><WarningFilled /></el-icon>
       <el-icon v-else><ArrowDown /></el-icon>
     </span>
@@ -150,7 +148,7 @@ function retry() {
   padding: 4px 8px;
   border: 1px solid var(--sap-border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--sap-bg-card);
   cursor: pointer;
   font-size: 13px;
   max-width: 300px;

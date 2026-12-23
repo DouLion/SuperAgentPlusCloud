@@ -163,6 +163,43 @@ export function assertProjectRole(db, auth, action, target = {}) {
   return { role_check: 'passed', roles };
 }
 
+/**
+ * 项目成员门禁：非项目成员只能读，不能写。
+ *
+ * 规则（负责人确认）：
+ * - 管理员把用户拉进项目后，才能参与该项目开发、提需求；
+ * - 没被拉进项目，只能查看。
+ *
+ * 放行条件：
+ * - role_enforcement != on：整条规则不生效（兼容旧部署）
+ * - 管理员（is_admin）
+ * - Agent / 服务账号（走委派，由 assertCan 处理）
+ * - 匿名请求：返回 member:false，由各路由的 assertCan 决定是否要求登录
+ *
+ * @throws 403 PROJECT_MEMBER_REQUIRED
+ */
+export function assertProjectMember(db, req, projectId, action = 'project.write') {
+  if (roleEnforcement() !== 'on') return { member: true, skipped: true, reason: 'disabled' };
+  if (!projectId) return { member: true, skipped: true, reason: 'no_project' };
+
+  const resolved = resolveRequestActor(db, req);
+  if (!resolved) return { member: false, skipped: true, reason: 'anonymous' };
+
+  const actor = resolved.actor;
+  if (actor.is_admin) return { member: true, actor, reason: 'admin' };
+  if (actor.type !== 'human') return { member: true, actor, reason: 'non_human' };
+
+  const roles = projectRoles(db, actor.actor_id, projectId);
+  if (roles.length === 0) {
+    throw codedError(
+      'PROJECT_MEMBER_REQUIRED',
+      `你不是项目 ${projectId} 的成员，只能查看；需要管理员把你拉进项目后才能${action === 'project.write' ? '参与开发' : '操作'}`,
+      403,
+    );
+  }
+  return { member: true, actor, roles };
+}
+
 /** 签署快照列：表 → 列。白名单，避免动态拼接任意表名。 */
 const STAMP_COLUMNS = new Map([
   ['decisions', 'confirmed_actor_type'],

@@ -29,7 +29,7 @@ function fakeCenter() {
         return json(201, { actor_id: 'act_1', type: body.type, display_name: body.display_name, status: 'active' });
       }
       if (url.pathname === '/sap-cloud/api/actors/act_1/credentials') {
-        return json(201, { credential: { credential_id: 'cred_1', actor_id: 'act_1' }, token: 'sap_deadbeef' });
+        return json(201, { credential: { credential_id: 'sap_1', actor_id: 'act_1' }, token: 'sap_deadbeef' });
       }
       if (url.pathname === '/sap-cloud/api/delegations') {
         return json(201, {

@@ -8,7 +8,7 @@ import EmptyState from '../components/EmptyState.vue';
 import IdText from '../components/IdText.vue';
 
 const route = useRoute();
-const projectId = route.params.id;
+const projectId = route.query.project_id;
 
 const PROVIDER_TEXT = { github: 'GitHub', gitlab: 'GitLab', gitee: 'Gitee', azure: 'Azure', other: '其他' };
 

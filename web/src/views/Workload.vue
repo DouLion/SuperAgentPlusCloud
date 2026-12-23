@@ -10,7 +10,7 @@ import { shortId } from '../ids.js';
 
 const route = useRoute();
 const router = useRouter();
-const projectId = route.params.id || route.params.projectId;
+const projectId = route.query.project_id;
 
 const loading = ref(false);
 const data = ref(null);

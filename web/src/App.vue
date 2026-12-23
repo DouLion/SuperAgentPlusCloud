@@ -2,9 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { api, errorMessage } from './api.js';
+import { api, errorMessage, getToken, setToken } from './api.js';
 import { appState, refreshAiHealth } from './appState.js';
-import { useActor } from './actor.js';
+import { clearCurrentActor, setCurrentActor, useActor } from './actor.js';
 import { projectNavGroups, globalNavGroups, go, shortId8 } from './nav.js';
 import ActorPicker from './components/ActorPicker.vue';
 import FeedbackDialog from './components/FeedbackDialog.vue';
@@ -18,6 +18,8 @@ function normalizeProjectId(value) {
   return text === 'all' ? '' : text;
 }
 const selectedProjectId = ref(normalizeProjectId(localStorage.getItem('sap.projectId')));
+// 当前是平台侧还是项目侧：URL 带 project_id 就是项目侧
+const inProject = computed(() => Boolean(normalizeProjectId(route.query.project_id)));
 const ai = appState.ai;
 const aiLoading = ref(false);
 const collapsed = ref(false);
@@ -30,10 +32,18 @@ const notifyLoading = ref(false);
 let notifyTimer = null;
 
 const pageTitle = computed(() => route.meta.title || 'SuperAgentPlus');
+// 独立页：登录 / 初始化，不带侧栏与顶栏，全屏只有内容。
+const bareLayout = computed(() => route.name === 'login' || route.name === 'setup');
 const logoUrl = `${import.meta.env.BASE_URL}logo.svg`;
 const currentProject = computed(
   () => projects.value.find((project) => project.project_id === selectedProjectId.value) || null,
 );
+const projectKeyword = ref('');
+const filteredProjects = computed(() => {
+  const keyword = projectKeyword.value.trim().toLowerCase();
+  if (!keyword) return projects.value;
+  return projects.value.filter((project) => project.name.toLowerCase().includes(keyword));
+});
 const aiText = computed(() => (ai.configured ? `AI 已配置：${ai.model}` : 'AI 未配置'));
 
 const navGroups = computed(() => {
@@ -44,9 +54,65 @@ const navGroups = computed(() => {
 
 const runGroups = computed(() => globalNavGroups());
 
+/** 侧栏只显示当前侧的主域：平台侧 4 个 / 项目侧 8 个，不混在一起 */
+const visibleGroups = computed(() => (inProject.value ? navGroups.value : runGroups.value));
+
+// URL 里的 project_id 同步到当前项目（切换项目只换 query）
+watch(
+  () => route.query.project_id,
+  (id) => {
+    const next = normalizeProjectId(id);
+    if (!next) return;
+    selectedProjectId.value = next;
+    try {
+      localStorage.setItem('sap.projectId', next);
+    } catch {
+      // 隐私模式下不可写，忽略
+    }
+  },
+  { immediate: true },
+);
+
+// 分组折叠：默认只展开当前页所在的域，其余自动折叠。
+// 手动展开只保留在本次会话内，不持久化——下次进来仍然自动折叠。
+const groupState = ref({});
+
+/** 分组是否展开：本次会话手动点过优先；否则只有当前页所在的域展开。 */
+function isGroupOpen(group) {
+  if (!group) return true;
+  if (Object.prototype.hasOwnProperty.call(groupState.value, group.title)) {
+    return groupState.value[group.title];
+  }
+  const menu = activeMenu.value;
+  return group.items.some((item) => menu === item.name || menu.startsWith(`${item.name}:`));
+}
+
+function toggleGroup(group) {
+  const next = !isGroupOpen(group);
+  groupState.value = { ...groupState.value, [group.title]: next };
+}
+
+/** 域标题点击：单页域（有 route）直接跳转，分组域展开/折叠。 */
+function onGroupClick(group) {
+  if (group.route) {
+    router.push({ name: group.route });
+    return;
+  }
+  toggleGroup(group);
+}
+
 /** 当前项目下哪个分组被点亮。 */
 const activeMenu = computed(() => {
   const { path } = route;
+  if (path === '/platform/overview') return 'platform-overview';
+  if (path === '/platform/timeline') return 'platform-timeline';
+  if (path === '/platform/consensus') return 'consensus';
+  if (path === '/platform/members') return 'members';
+  if (path === '/platform/llm') return 'llm-models';
+  if (path === '/platform/token') return 'platform-token';
+  if (path === '/platform/model-grants') return 'model-grants';
+  if (path === '/platform/ip-guard') return 'ip-guard';
+  if (path === '/platform/setting') return 'settings';
   if (path === '/projects') return 'projects';
   if (path === '/today') return 'today';
   if (path === '/inbox') return 'inbox';
@@ -56,6 +122,8 @@ const activeMenu = computed(() => {
   if (path === '/feedback') return 'feedback';
   if (path === '/settings') return 'settings';
   if (path === '/setup') return 'setup';
+  if (path === '/manage/members') return 'members';
+  if (path === '/manage/llm') return 'llm-models';
   if (path.includes('/review/')) return `tasks:${route.params.id}`;
   if (path.includes('/memory')) return `memory:${route.params.id}`;
   if (path.startsWith('/project/')) {
@@ -68,14 +136,32 @@ const activeMenu = computed(() => {
 });
 
 function onMenuSelect(index) {
-  if (index === 'projects' || index === 'settings' || index === 'agents'
-    || index === 'today' || index === 'inbox' || index === 'search' || index === 'global-reviews'
-    || index === 'feedback') {
-    router.push({ name: index });
+  const text = String(index);
+  // 全局页的 index 就是路由名（不带 :id）；项目页是 `${name}:${id}`。
+  if (!text.includes(':')) {
+    router.push({ name: text });
     return;
   }
-  const [name, id] = String(index).split(':');
+  const [name, id] = text.split(':');
   if (name && id) go(router, name, { id });
+}
+
+/** 退出登录：清 token、当前主体与登录态，回登录页。 */
+function logout() {
+  setToken('');
+  clearCurrentActor();
+  try {
+    localStorage.removeItem('sap.identity');
+    localStorage.removeItem('sap.login.remember');
+  } catch {
+    // 隐私模式下不可写，忽略
+  }
+  ElMessage.success('已退出登录');
+  router.push({ name: 'login' });
+}
+
+function goLogin() {
+  router.push({ name: 'login' });
 }
 
 async function loadProjects() {
@@ -112,6 +198,13 @@ onMounted(() => {
   loadSetupStatus();
   // 主体列表就绪后再拉通知；没有主体时 loadNotifications 自行跳过。
   loadActors().then(() => {
+    // 已登录但本地还没选主体：用 token 解析出的身份自动选中，
+    // 否则设置页会一直提示「未选择主体」，owner/direction 判断也全部失效。
+    if (!actorId.value && getToken()) {
+      api.authMe()
+        .then((me) => setCurrentActor(me.actor.actor_id))
+        .catch(() => { /* token 失效时交给登录页处理 */ });
+    }
     autoSelectIfSingle();
     loadNotifications();
   });
@@ -150,6 +243,22 @@ function onProjectChange(id) {
 
 function enterProject(id) {
   go(router, 'dashboard', { id });
+}
+
+/** 回平台侧：清掉 URL 上的 project_id */
+function goPlatform() {
+  router.push({ name: 'platform-overview' });
+}
+
+/** 弹窗里选项目：设定当前项目并进入项目侧 */
+function pickProject(project) {
+  selectedProjectId.value = project.project_id;
+  try {
+    localStorage.setItem('sap.projectId', project.project_id);
+  } catch {
+    // 隐私模式下不可写，忽略
+  }
+  enterProject(project.project_id);
 }
 
 /** 加载未读通知；没有选择主体时静默跳过，不打断面板。 */
@@ -287,13 +396,15 @@ function onFeedbackSuccess(payload) {
 </script>
 
 <template>
-  <el-container class="app-shell">
+  <!-- 独立页：登录 / 初始化，不带侧栏与顶栏 -->
+  <router-view v-if="bareLayout" />
+
+<el-container class="app-shell">
     <el-aside :width="collapsed ? '64px' : '232px'" class="app-aside">
       <div class="brand">
         <img class="brand-logo" :src="logoUrl" alt="SuperAgentPlus" />
         <span v-if="!collapsed" class="brand-text">
           <span class="brand-name">SuperAgentPlus</span>
-          <span class="brand-sub">项目工作台</span>
         </span>
       </div>
 
@@ -304,41 +415,33 @@ function onFeedbackSuccess(payload) {
         class="app-menu"
         @select="onMenuSelect"
       >
-        <el-menu-item index="projects">
-          <el-icon><FolderOpened /></el-icon>
-          <template #title>项目列表</template>
-        </el-menu-item>
-
-        <template v-for="group in navGroups" :key="group.title">
-          <el-menu-item-group :title="collapsed ? '' : group.title">
-            <el-menu-item
-              v-for="item in group.items"
-              :key="item.name"
-              :index="`${item.name}:${item.id}`"
-            >
-              <el-icon><component :is="item.icon" /></el-icon>
-              <template #title>{{ item.title }}</template>
-            </el-menu-item>
-          </el-menu-item-group>
-        </template>
-
-        <template v-for="group in runGroups" :key="group.title">
-          <el-menu-item-group :title="collapsed ? '' : group.title">
+        <!-- 侧栏只显示当前侧的主域：平台侧 4 个 / 项目侧 8 个 -->
+        <template v-for="group in visibleGroups" :key="group.title">
+          <div
+            v-if="!collapsed"
+            class="nav-group"
+            :class="{ 'is-current': group.route && activeMenu === group.route }"
+            @click="onGroupClick(group)"
+          >
+            <el-icon v-if="group.icon" class="nav-group__icon"><component :is="group.icon" /></el-icon>
+            <span class="nav-group__title">{{ group.title }}</span>
+            <span v-if="group.items.length" class="nav-group__count">{{ group.items.length }}</span>
+            <el-icon v-if="group.items.length" class="nav-group__arrow" :class="{ 'is-open': isGroupOpen(group) }">
+              <ArrowDown />
+            </el-icon>
+          </div>
+          <template v-if="collapsed || isGroupOpen(group)">
             <el-menu-item
               v-for="item in group.items"
               :key="item.name"
               :index="item.name"
             >
-              <el-icon><component :is="item.icon" /></el-icon>
+              <el-icon v-if="item.icon"><component :is="item.icon" /></el-icon>
               <template #title>{{ item.title }}</template>
             </el-menu-item>
-          </el-menu-item-group>
+          </template>
         </template>
 
-        <el-menu-item index="settings">
-          <el-icon><Setting /></el-icon>
-          <template #title>设置</template>
-        </el-menu-item>
       </el-menu>
 
       <div class="aside-foot">
@@ -349,36 +452,51 @@ function onFeedbackSuccess(payload) {
       </div>
     </el-aside>
 
-    <el-container>
+    <el-container class="app-body">
       <el-header class="app-header" height="56px">
         <div class="header-left">
-          <el-breadcrumb separator="/">
-            <el-breadcrumb-item v-if="currentProject" :to="{ name: 'projects' }">
-              {{ currentProject.name }}
-            </el-breadcrumb-item>
-            <el-breadcrumb-item>{{ pageTitle }}</el-breadcrumb-item>
-          </el-breadcrumb>
+        <el-breadcrumb separator="/">
+          <!-- 平台侧不显示项目名：成员/模型/共识都属于平台，不隶属任何项目 -->
+          <el-breadcrumb-item v-if="inProject && currentProject" :to="{ name: 'dashboard', query: { project_id: currentProject.project_id } }">
+            {{ currentProject.name }}
+          </el-breadcrumb-item>
+          <el-breadcrumb-item>{{ pageTitle }}</el-breadcrumb-item>
+        </el-breadcrumb>
         </div>
 
         <div class="header-right">
-          <el-select
-            v-model="selectedProjectId"
-            filterable
-            clearable
-            placeholder="选择项目"
-            size="small"
-            style="width: 240px"
-            @change="onProjectChange"
-          >
-            <el-option
-              v-for="project in projects"
-              :key="project.project_id"
-              :label="`${project.name}（${project.project_id}）`"
-              :value="project.project_id"
-            />
-          </el-select>
+          <!-- 项目侧才有「平台」按钮，点了回平台总览 -->
+          <el-button v-if="inProject" size="small" @click="goPlatform">
+            <el-icon><Grid /></el-icon>
+            平台
+          </el-button>
 
-          <el-button size="small" @click="enterProject(selectedProjectId)">进入项目</el-button>
+          <!-- 项目切换：只在项目侧显示（平台侧不需要选项目） -->
+          <el-popover v-if="inProject" placement="bottom-start" :width="300" trigger="click">
+            <template #reference>
+              <el-button size="small">
+                <el-icon><FolderOpened /></el-icon>
+                {{ currentProject?.name || '选择项目' }}
+                <el-icon><ArrowDown /></el-icon>
+              </el-button>
+            </template>
+            <div class="project-picker">
+              <el-input v-model="projectKeyword" size="small" placeholder="搜索项目" clearable />
+              <div class="project-picker__list">
+                <button
+                  v-for="project in filteredProjects"
+                  :key="project.project_id"
+                  type="button"
+                  class="project-picker__item"
+                  :class="{ 'is-active': project.project_id === selectedProjectId }"
+                  @click="pickProject(project)"
+                >
+                  {{ project.name }}
+                </button>
+                <p v-if="filteredProjects.length === 0" class="project-picker__empty">没有匹配的项目</p>
+              </div>
+            </div>
+          </el-popover>
 
           <ActorPicker />
 
@@ -434,6 +552,16 @@ function onFeedbackSuccess(payload) {
           <el-button size="small" text @click="reloadAiHealth">
             <el-icon><Refresh /></el-icon>
           </el-button>
+
+          <!-- 退出登录放最右边（AI 状态之后） -->
+          <el-button v-if="getToken()" size="small" text @click="logout">
+            <el-icon><SwitchButton /></el-icon>
+            退出登录
+          </el-button>
+          <el-button v-else size="small" text type="primary" @click="goLogin">
+            <el-icon><Key /></el-icon>
+            登录
+          </el-button>
         </div>
       </el-header>
 
@@ -442,8 +570,8 @@ function onFeedbackSuccess(payload) {
       </el-main>
     </el-container>
 
-    <!-- P5 §4.1：全局反馈浮标（任何页面可点，z-index 高于内容、低于对话框） -->
-    <button type="button" class="feedback-fab" title="提交反馈" @click="openFeedback">
+<!-- P5 §4.1：全局反馈浮标（任何页面可点，z-index 高于内容、低于对话框） -->
+<button v-if="!bareLayout" type="button" class="feedback-fab" title="提交反馈" @click="openFeedback">
       <el-icon><ChatDotRound /></el-icon>
       <span class="feedback-fab__text">反馈</span>
     </button>
@@ -463,15 +591,103 @@ function onFeedbackSuccess(payload) {
 <style scoped>
 .app-shell {
   height: 100vh;
+  padding: var(--sap-gap);
+  gap: var(--sap-gap);
+  background: var(--sap-bg-canvas);
+}
+
+.app-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sap-gap);
+  min-width: 0;
 }
 
 .app-aside {
-  background: #fff;
-  border-right: 1px solid var(--sap-border);
+  /* el-menu 默认白底会盖掉侧栏的宣纸色，这里交给父容器 */
+  --el-menu-bg-color: transparent;
+  --el-menu-hover-bg-color: var(--sap-bg-hover);
+  background: var(--sap-bg);
+  border: none;
+  border-radius: var(--sap-radius);
+  /* 可以滚，但不显示滚动条 */
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.app-aside::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.app-aside {
   transition: width 0.2s ease;
   display: flex;
   flex-direction: column;
+}
+
+/* 分组标题：可点击折叠，像 GitLab 侧栏 */
+.nav-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 8px 0;
+  padding: 7px 8px;
+  border-radius: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #6b7280;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.nav-group:hover {
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
+}
+
+.nav-group__icon {
+  flex: 0 0 auto;
+  /* 域是更高层级，图标比子域大一号，层级一眼能看出来 */
+  font-size: 15px;
+}
+
+.nav-group__title {
+  flex: 1;
+  letter-spacing: 0.2px;
+  /* 主域标题：原本的 1.2 倍 + 加粗，和子域拉开层级 */
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* 选中的主域：凸起效果（浅色底 + 主色文字 + 左侧竖条） */
+.nav-group.is-current {
+  color: var(--sap-primary);
+  background: var(--sap-primary-soft);
+  box-shadow: inset 3px 0 0 var(--sap-primary);
+}
+
+.nav-group__count {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--el-fill-color);
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.nav-group__arrow {
+  font-size: 11px;
+  transition: transform 0.2s ease;
+  transform: rotate(-90deg);
+}
+
+.nav-group__arrow.is-open {
+  transform: rotate(0deg);
 }
 
 .brand {
@@ -499,8 +715,10 @@ function onFeedbackSuccess(payload) {
 }
 
 .brand-name {
-  font-size: 15px;
+  font-size: 22px;
   font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
 }
 
 .brand-sub {
@@ -519,6 +737,11 @@ function onFeedbackSuccess(payload) {
   padding-left: 20px;
 }
 
+/* 子域图标比域小一号，避免层级倒置 */
+.app-menu :deep(.el-menu-item) .el-icon {
+  font-size: 13px;
+}
+
 .aside-foot {
   border-top: 1px solid var(--sap-border-soft);
   padding: 6px 8px;
@@ -529,8 +752,9 @@ function onFeedbackSuccess(payload) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #fff;
-  border-bottom: 1px solid var(--sap-border);
+  background: var(--sap-bg);
+  border-bottom: none;
+  border-radius: var(--sap-radius);
   padding: 0 16px;
   gap: 12px;
   flex-wrap: wrap;
@@ -543,10 +767,53 @@ function onFeedbackSuccess(payload) {
   flex-wrap: wrap;
 }
 
+.project-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sap-gap);
+}
+
+.project-picker__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.project-picker__item {
+  padding: 6px 8px;
+  font-size: var(--sap-font-sm);
+  color: var(--sap-text);
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: var(--sap-radius-sm);
+  cursor: pointer;
+}
+
+.project-picker__item:hover {
+  background: var(--sap-bg-hover);
+}
+
+.project-picker__item.is-active {
+  font-weight: 600;
+  color: var(--sap-primary);
+  background: var(--sap-primary-soft);
+}
+
+.project-picker__empty {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: var(--sap-font-sm);
+  color: var(--sap-muted);
+}
+
 .app-main {
   padding: 0;
   overflow-y: auto;
-  background: var(--sap-bg);
+  background: var(--sap-bg-main);
+  border-radius: var(--sap-radius);
 }
 
 .notify-bell {
