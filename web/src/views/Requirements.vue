@@ -13,7 +13,13 @@ const route = useRoute();
 const router = useRouter();
 const projectId = route.query.project_id;
 
-const requirements = ref([]);
+// 列表走后端分页：当前分组的状态过滤 + page/page_size，不前端拉全量再筛。
+const rows = ref([]);
+const total = ref(0);
+const page = ref(1);
+const pageSize = ref(20);
+// 各状态条数（后端 summary 一次返回），分组标签的计数用它
+const statusCounts = ref({});
 const tasks = ref([]);
 const questions = ref([]);
 const loading = ref(false);
@@ -95,14 +101,6 @@ const NEXT_STEP = {
   closed: { label: '查看记录', focus: '' },
 };
 
-/**
- * 状态与所在分组重复时不显示：待评估页里每行都是「已提交」，
- * 再挂一个标签只是噪音；已结束组有两种状态，才需要标出来。
- */
-function showStatus(row, group) {
-  return group.statuses.length > 1 || row.status !== group.statuses[0];
-}
-
 const taskCountByRequirement = computed(() => {
   const map = {};
   for (const task of tasks.value) {
@@ -112,34 +110,69 @@ const taskCountByRequirement = computed(() => {
   return map;
 });
 
-const grouped = computed(() => GROUPS.map((group) => {
-  const rows = requirements.value.filter((item) => {
-    if (!group.statuses.includes(item.status)) return false;
-    if (group.key === 'accepted') return (taskCountByRequirement.value[item.requirement_id] || 0) === 0;
-    return true;
-  });
-  return { ...group, rows };
-}));
+const activeGroup = computed(() => GROUPS.find((one) => one.key === activeTab.value) || GROUPS[0]);
 
-const totalCount = computed(() => requirements.value.length);
+/** 分组计数：该组各状态条数之和。 */
+function groupCount(group) {
+  return group.statuses.reduce((sum, status) => sum + (statusCounts.value[status] || 0), 0);
+}
+
+/** 项目需求总数：各分组计数之和。 */
+const totalCount = computed(() => Object.values(statusCounts.value)
+  .reduce((sum, count) => sum + Number(count || 0), 0));
+
+/** 等级摘要：只在有等级时占位，没有就什么都不显示。 */
+function levelText(row) {
+  if (!row.claimed_level && !row.final_level) return '';
+  return `自报 ${row.claimed_level || '—'} · 最终 ${row.final_level || '—'}`;
+}
+
+function levelAdjusted(row) {
+  return Boolean(row.claimed_level && row.final_level && row.claimed_level !== row.final_level);
+}
 
 async function load() {
   if (!projectId) return;
   loading.value = true;
   try {
-    const [requirementRows, taskRows, questionRows] = await Promise.all([
-      api.listRequirements({ project_id: projectId }),
+    const group = activeGroup.value;
+    const [list, summary, taskRows, questionRows] = await Promise.all([
+      api.listRequirements({
+        project_id: projectId,
+        status: group.statuses.join(','),
+        page: page.value,
+        page_size: pageSize.value,
+      }),
+      api.listRequirements({ project_id: projectId, summary: 1 }).catch(() => null),
       api.listTasks({ project_id: projectId }).catch(() => []),
       api.listQuestions({ project_id: projectId }).catch(() => []),
     ]);
-    requirements.value = requirementRows;
+    rows.value = list?.items || [];
+    total.value = Number(list?.total ?? 0);
+    if (summary?.by_status) statusCounts.value = summary.by_status;
     tasks.value = taskRows;
     questions.value = questionRows;
+    // 关掉当前页最后一条后这一页会空：退回上一页，别停在空白页
+    if (!rows.value.length && page.value > 1) {
+      page.value -= 1;
+      return load();
+    }
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载需求失败'));
   } finally {
     loading.value = false;
   }
+}
+
+/** 切分组：回到第一页再取数。 */
+function onTabChange() {
+  page.value = 1;
+  load();
+}
+
+function onPageSizeChange() {
+  page.value = 1;
+  load();
 }
 
 function openQuestionDialog() {
@@ -299,71 +332,102 @@ onMounted(load);
       <el-button type="primary" plain @click="openCreate">提交第一条需求</el-button>
     </EmptyState>
 
-    <el-tabs v-else v-model="activeTab">
+    <template v-else>
+    <el-tabs v-model="activeTab" @tab-change="onTabChange">
       <el-tab-pane
-        v-for="group in grouped"
+        v-for="group in GROUPS"
         :key="group.key"
         :name="group.key"
-        :label="`${group.label}（${group.rows.length}）`"
-      >
-        <EmptyState
-          v-if="group.rows.length === 0"
-          :description="`${group.label}：暂无需求`"
-          :height="'96px'"
-        />
-        <!-- 列表行，不是卡片：一行需求一句话 + 一行灰字元信息，行距 60px 左右 -->
-        <div v-else class="requirement-list">
-          <div
-            v-for="row in group.rows"
-            :key="row.requirement_id"
-            class="requirement-row clickable"
-            @click="openDetail(row)"
-          >
-            <div class="requirement-row__main">
-              <div class="requirement-row__text">{{ row.raw_text }}</div>
-              <div class="requirement-row__meta">
-                <!-- 不传 muted：它用 Element 的浅灰（3.7:1），这里跟随元信息行的次级文字色 -->
-                <IdText :id="row.requirement_id" />
-                <el-tag size="small" effect="plain" :type="REQUIREMENT_KIND_TAG[row.kind] || 'info'">
-                  {{ REQUIREMENT_KIND_TEXT[row.kind] || row.kind }}
-                </el-tag>
-                <span v-if="row.claimed_level || row.final_level">
-                  自报 {{ row.claimed_level || '—' }} · 最终 {{ row.final_level || '—' }}
-                </span>
-                <span
-                  v-if="row.claimed_level && row.final_level && row.claimed_level !== row.final_level"
-                  class="requirement-row__warn"
-                >
-                  等级被调整
-                </span>
-                <span>{{ row.author || '—' }} · {{ formatTime(row.created_at) }}</span>
-                <span v-if="group.key === 'accepted'">· 尚未安排处理</span>
-              </div>
-            </div>
-            <div class="requirement-row__side">
-              <!-- 状态与所在分组重复时不重复显示 -->
-              <StatusTag v-if="showStatus(row, group)" group="requirement" :value="row.status" />
-              <el-button
-                size="small"
-                text
-                type="primary"
-                @click.stop="openDetail(row, NEXT_STEP[group.key].focus)"
-              >
-                {{ NEXT_STEP[group.key].label }}
-              </el-button>
-              <el-button
-                v-if="group.key !== 'closed'"
-                size="small"
-                text
-                @click.stop="closeRequirement(row)"
-              >
-                关掉
-              </el-button>
-            </div>
-          </div>
-        </div>
-      </el-tab-pane>
+        :label="`${group.label}（${groupCount(group)}）`"
+      />
     </el-tabs>
+
+    <!-- 一行一条需求，后端分页：状态过滤 + page/page_size 都在服务端 -->
+    <el-table
+      v-loading="loading"
+      :data="rows"
+      row-key="requirement_id"
+      class="requirement-table"
+      @row-click="(row) => openDetail(row)"
+    >
+      <el-table-column label="需求" min-width="360">
+        <template #default="{ row }">
+          <div class="req-cell">
+            <span class="req-cell__text" :title="row.raw_text">{{ row.raw_text }}</span>
+            <span v-if="levelText(row)" class="req-cell__level">{{ levelText(row) }}</span>
+            <el-tag v-if="levelAdjusted(row)" size="small" type="warning" effect="plain">
+              等级被调整
+            </el-tag>
+            <span
+              v-if="activeTab === 'accepted' && !taskCountByRequirement[row.requirement_id]"
+              class="req-cell__hint"
+            >
+              尚未安排处理
+            </span>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column label="标识" width="150">
+        <template #default="{ row }">
+          <!-- 不传 muted：它用 Element 的浅灰（3.7:1），这里跟随表格的次级文字色 -->
+          <IdText :id="row.requirement_id" />
+        </template>
+      </el-table-column>
+      <el-table-column label="类型" width="90">
+        <template #default="{ row }">
+          <el-tag size="small" effect="plain" :type="REQUIREMENT_KIND_TAG[row.kind] || 'info'">
+            {{ REQUIREMENT_KIND_TEXT[row.kind] || row.kind }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <!-- 只有「已结束」组有两种状态，这时才需要状态列 -->
+      <el-table-column v-if="activeGroup.statuses.length > 1" label="状态" width="100">
+        <template #default="{ row }">
+          <StatusTag group="requirement" :value="row.status" />
+        </template>
+      </el-table-column>
+      <el-table-column label="提出人" width="110">
+        <template #default="{ row }">{{ row.author || '—' }}</template>
+      </el-table-column>
+      <el-table-column label="提交时间" width="160">
+        <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="170" fixed="right">
+        <template #default="{ row }">
+          <el-button
+            size="small"
+            text
+            type="primary"
+            @click.stop="openDetail(row, NEXT_STEP[activeTab].focus)"
+          >
+            {{ NEXT_STEP[activeTab].label }}
+          </el-button>
+          <el-button
+            v-if="activeTab !== 'closed'"
+            size="small"
+            text
+            @click.stop="closeRequirement(row)"
+          >
+            关掉
+          </el-button>
+        </template>
+      </el-table-column>
+      <template #empty>
+        <EmptyState :description="`${activeGroup.label}：暂无需求`" :height="'96px'" />
+      </template>
+    </el-table>
+
+    <el-pagination
+      v-model:current-page="page"
+      v-model:page-size="pageSize"
+      :total="total"
+      :page-sizes="[10, 20, 50, 100]"
+      layout="total, sizes, prev, pager, next"
+      class="list-pager"
+      @current-change="load"
+      @size-change="onPageSizeChange"
+    />
+    </template>
 
     <div class="panel" style="margin-top: 16px">
       <div class="panel__head">
@@ -502,62 +566,36 @@ onMounted(load);
   color: var(--sap-text-secondary);
 }
 
-.requirement-list {
-  background: var(--sap-bg-card);
-  border: 1px solid var(--sap-border-soft);
-  border-radius: var(--sap-radius);
-  overflow: hidden;
+.requirement-table {
+  --el-table-border-color: var(--sap-border-soft);
+  --el-table-header-bg-color: transparent;
+  --el-table-row-hover-bg-color: var(--sap-bg-hover);
+  background: transparent;
 }
 
-.requirement-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--sap-border-soft);
-}
-
-.requirement-row:first-child {
-  border-top: none;
-}
-
-.requirement-row:hover {
-  background: var(--sap-bg-hover);
-}
-
-.requirement-row__main {
-  flex: 1;
-  min-width: 0;
-}
-
-.requirement-row__text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--sap-text);
-}
-
-.requirement-row__meta {
+/* 需求列：一行内把原文与等级/提示并排，超出省略，悬浮看全文 */
+.req-cell {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 4px;
-  flex-wrap: wrap;
-  font-size: 13px;
-  /* 用次级文字色而不是更浅的 muted：12px 的灰在纸上只有 3.6:1，读不清 */
+  min-width: 0;
+}
+
+.req-cell__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.req-cell__level,
+.req-cell__hint {
+  flex: none;
+  font-size: 12px;
   color: var(--sap-text-secondary);
 }
 
-.requirement-row__warn {
-  color: var(--sap-warning);
-}
-
-.requirement-row__side {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
+.list-pager {
+  margin-top: 12px;
+  justify-content: flex-end;
 }
 </style>

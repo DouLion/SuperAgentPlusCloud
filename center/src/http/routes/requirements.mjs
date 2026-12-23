@@ -26,7 +26,7 @@ export const ROUTES = [
     pattern: '/requirements',
     handler: ({ url, db }) => {
       const query = {};
-      for (const key of ['project_id', 'status', 'kind']) {
+      for (const key of ['project_id', 'status', 'kind', 'page', 'page_size', 'summary']) {
         const value = url.searchParams.get(key);
         if (value) query[key] = value;
       }

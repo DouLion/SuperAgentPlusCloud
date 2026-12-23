@@ -131,11 +131,23 @@ export function listRequirements(db, query = {}) {
   }
   const status = pick(query, 'status');
   if (status) {
-    if (!REQUIREMENT_STATUSES.includes(status)) {
-      throw new Error(`非法的需求状态：${status}`);
+    // 支持逗号分隔的多状态：工作台按分组取数（已结束 = rejected,cancelled）。
+    const statuses = String(status)
+      .split(',')
+      .map((one) => one.trim())
+      .filter(Boolean);
+    for (const one of statuses) {
+      if (!REQUIREMENT_STATUSES.includes(one)) {
+        throw new Error(`非法的需求状态：${one}`);
+      }
     }
-    clauses.push('status = ?');
-    params.push(status);
+    if (statuses.length === 1) {
+      clauses.push('status = ?');
+      params.push(statuses[0]);
+    } else if (statuses.length > 1) {
+      clauses.push(`status IN (${statuses.map(() => '?').join(', ')})`);
+      params.push(...statuses);
+    }
   }
   const kind = pick(query, 'kind');
   if (kind) {
@@ -147,6 +159,39 @@ export function listRequirements(db, query = {}) {
   }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+
+  // 分组计数：一次返回各状态条数，工作台的分组标签不用逐组拉列表。
+  if (pick(query, 'summary')) {
+    const counted = db
+      .prepare(`SELECT status, COUNT(*) AS n FROM requirements ${where} GROUP BY status`)
+      .all(...params);
+    const byStatus = {};
+    let total = 0;
+    for (const row of counted) {
+      byStatus[row.status] = Number(row.n);
+      total += Number(row.n);
+    }
+    return { total, by_status: byStatus };
+  }
+
+  // 分页：page 从 1 开始；给了 page_size 才返回 { items, total, page, page_size }，
+  // 没给就保持原来的数组返回，旧调用方不受影响。
+  const page = Number(pick(query, 'page') || 0);
+  const pageSize = Number(pick(query, 'page_size') || 0);
+  if (page > 0 && pageSize > 0) {
+    const total = Number(
+      db.prepare(`SELECT COUNT(*) AS n FROM requirements ${where}`).get(...params)?.n ?? 0,
+    );
+    const rows = db
+      .prepare(
+        `SELECT * FROM requirements ${where}
+         ORDER BY created_at ASC, requirement_id ASC
+         LIMIT ? OFFSET ?`,
+      )
+      .all(...params, pageSize, (page - 1) * pageSize);
+    return { items: rows.map(parseRequirement), total, page, page_size: pageSize };
+  }
+
   const rows = db
     .prepare(
       `SELECT * FROM requirements ${where}
