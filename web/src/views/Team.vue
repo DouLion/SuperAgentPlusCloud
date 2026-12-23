@@ -253,13 +253,17 @@ function actorMatches(actor, keyword) {
 
 const actorOptions = computed(() => {
   const keyword = actorSearch.value.trim().toLowerCase();
-  return actors.value.filter((one) => actorMatches(one, keyword));
+  // 已经在项目里的人不再出现（之前是置灰 + 「已在项目中」标签）。
+  return actors.value.filter(
+    (one) => !memberIds.value.has(one.actor_id) && actorMatches(one, keyword),
+  );
 });
 
-/** 用 filter-method 接管过滤：el-select 自带过滤只比 label，拼音账号搜不到。 */
-function onActorSearch(query) {
-  actorSearch.value = String(query || '');
-}
+/** 改角色时固定显示这个人，不给改主体。 */
+const editingActorName = computed(() => {
+  const member = members.value.find((one) => one.actor_id === editingActorId.value);
+  return member ? nameWithType(member.display_name, member.type) : editingActorId.value;
+});
 
 async function loadMembers() {
   loading.value = true;
@@ -749,48 +753,32 @@ onBeforeUnmount(() => {
       width="560px"
     >
       <el-form label-width="96px">
-        <el-form-item label="主体">
-          <el-select
-            v-model="form.actor_ids"
-            multiple
-            collapse-tags
-            collapse-tags-tooltip
-            filterable
-            :filter-method="onActorSearch"
-            :loading="actorsLoading"
-            :disabled="Boolean(editingActorId)"
-            placeholder="搜索姓名、拼音账号或 actor_id，可多选"
-            style="width: 100%"
-            @visible-change="(open) => open && (actorSearch = '')"
-          >
-            <el-option
-              v-for="actor in actorOptions"
-              :key="actor.actor_id"
-              :value="actor.actor_id"
-              :label="actorLabel(actor)"
-              :disabled="memberIds.has(actor.actor_id)"
-            >
-              <div class="actor-option">
-                <span>{{ actorLabel(actor) }}</span>
-                <span v-if="actor.username" class="muted">{{ actor.username }}</span>
-                <span class="mono muted">{{ shortId(actor.actor_id) }}</span>
-                <el-tag v-if="memberIds.has(actor.actor_id)" size="small" type="info" effect="plain">
-                  已在项目中
-                </el-tag>
-              </div>
-            </el-option>
-            <template #empty>
-              <div class="actor-empty">
-                <span v-if="!actors.length">系统里还没有可选主体</span>
-                <template v-else>
-                  <span>没有匹配的主体</span>
-                  <el-button size="small" text type="primary" @click="actorSearch = ''">
-                    清空搜索
-                  </el-button>
-                </template>
-              </div>
-            </template>
-          </el-select>
+        <el-form-item :label="editingActorId ? '成员' : '主体'">
+          <span v-if="editingActorId" class="actor-fixed">{{ editingActorName }}</span>
+          <!-- 小团队：不用下拉，直接铺开成复选框；已在项目里的人不出现 -->
+          <div v-else class="actor-picker" v-loading="actorsLoading">
+            <el-input
+              v-model="actorSearch"
+              size="small"
+              clearable
+              placeholder="搜索姓名、拼音账号或 actor_id"
+            />
+            <el-checkbox-group v-model="form.actor_ids" class="actor-picker__list">
+              <el-checkbox
+                v-for="actor in actorOptions"
+                :key="actor.actor_id"
+                :value="actor.actor_id"
+                class="actor-option"
+              >
+                <span class="actor-option__name">{{ actorLabel(actor) }}</span>
+                <span v-if="actor.username" class="actor-option__account">{{ actor.username }}</span>
+                <span class="actor-option__id mono muted">{{ shortId(actor.actor_id) }}</span>
+              </el-checkbox>
+              <p v-if="!actorOptions.length" class="actor-empty">
+                {{ actors.length ? '没有匹配的主体' : '系统里还没有可选主体' }}
+              </p>
+            </el-checkbox-group>
+          </div>
         </el-form-item>
 
         <el-form-item label="角色">
@@ -913,18 +901,48 @@ onBeforeUnmount(() => {
   margin-top: 12px;
 }
 
-.actor-option {
+.actor-picker {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
+  width: 100%;
+  min-height: 40px;
+}
+
+.actor-picker__list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.actor-option {
+  height: auto;
+  margin-right: 0;
+}
+
+.actor-option__account {
+  margin-left: 8px;
+  font-size: var(--sap-font-xs);
+  color: var(--sap-muted);
+}
+
+.actor-option__id {
+  margin-left: 8px;
+}
+
+.actor-fixed {
+  font-weight: 600;
+  color: var(--sap-text);
 }
 
 .actor-empty {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  font-size: 13px;
+  margin: 0;
+  padding: 8px 0;
+  font-size: var(--sap-font-sm);
   color: var(--sap-muted);
 }
 
