@@ -257,10 +257,16 @@ export function projectNavGroups() {
       ],
     },
     { title: '需求', icon: 'Document', items: [{ name: 'requirements', title: '需求工作台' }] },
-    { title: '任务', icon: 'List', items: [{ name: 'tasks', title: '任务工作台' }] },
-    { title: '评审', icon: 'DocumentChecked', items: [{ name: 'reviews', title: '评审工作台' }] },
     {
-      title: '主干',
+      title: '执行',
+      icon: 'List',
+      items: [
+        { name: 'tasks', title: '任务工作台' },
+        { name: 'reviews', title: '评审工作台' },
+      ],
+    },
+    {
+      title: '目标与共识',
       icon: 'Share',
       items: [
         { name: 'trunk', title: '主干地图' },
@@ -269,7 +275,7 @@ export function projectNavGroups() {
       ],
     },
     {
-      title: '契约',
+      title: '方案与设计',
       icon: 'Files',
       items: [
         { name: 'contracts', title: '契约与制品' },
@@ -278,7 +284,7 @@ export function projectNavGroups() {
       ],
     },
     {
-      title: '发布',
+      title: '成果与发布',
       icon: 'Flag',
       items: [
         { name: 'lifecycle', title: '立项与发布' },
@@ -286,6 +292,6 @@ export function projectNavGroups() {
         { name: 'workload', title: '工作负载' },
       ],
     },
-    { title: '团队', icon: 'UserFilled', items: [{ name: 'team', title: '团队' }] },
+    { title: '成员', icon: 'UserFilled', items: [{ name: 'team', title: '团队' }] },
   ];
 }

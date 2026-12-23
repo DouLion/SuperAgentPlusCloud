@@ -15,8 +15,6 @@ const projectId = route.query.project_id;
 const loading = ref(false);
 const data = ref(null);
 const error = ref('');
-const loadDays = ref(14);
-const loadGranularity = ref('day');
 
 const summary = computed(() => data.value?.summary ?? {});
 const actors = computed(() => data.value?.actors ?? []);
@@ -38,37 +36,13 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    data.value = await api.getWorkload({
-      project_id: projectId,
-      days: loadDays.value,
-      granularity: loadGranularity.value,
-    });
+    // 只看成员负载：不再取趋势/指派分析那部分数据
+    data.value = await api.getWorkload({ project_id: projectId });
   } catch (err) {
     error.value = errorMessage(err, '加载工作负载失败');
   } finally {
     loading.value = false;
   }
-}
-
-const trend = computed(() => data.value?.trend ?? []);
-const analytics = computed(() => data.value?.analytics ?? {});
-const trendMax = computed(() => {
-  const values = trend.value.flatMap((day) => [day.assigned, day.claimed, day.submitted, day.reassigned]);
-  return Math.max(1, ...values);
-});
-
-function trendHeight(value) {
-  return `${Math.round((Number(value ?? 0) / trendMax.value) * 100)}%`;
-}
-
-function changeDays(days) {
-  loadDays.value = days;
-  load();
-}
-
-function changeGranularity(value) {
-  loadGranularity.value = value;
-  load();
 }
 
 function openTasks(actorId) {
@@ -93,7 +67,7 @@ onMounted(load);
       <div>
         <h2 class="page-title">工作负载</h2>
         <div class="page-subtitle">
-          谁在处理、谁空闲、哪些指派超时
+          只看成员：谁在处理、谁空闲、谁指派超时
           <span v-if="data" class="muted">　指派 SLA：{{ data.assignment_sla_hours }} 小时</span>
         </div>
       </div>
@@ -132,80 +106,6 @@ onMounted(load);
           <div class="metric-card__label">指派超时</div>
           <div class="metric-card__value">{{ summary.overdue ?? 0 }}</div>
         </div>
-        <div class="metric-card">
-          <div class="metric-card__label">未指派</div>
-          <div class="metric-card__value">{{ summary.unassigned ?? 0 }}</div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel__head">
-          <span class="panel__title">负载趋势</span>
-          <div class="trend-actions">
-            <el-radio-group v-model="loadDays" size="small" @change="changeDays">
-              <el-radio-button :value="7">7 天</el-radio-button>
-              <el-radio-button :value="14">14 天</el-radio-button>
-              <el-radio-button :value="30">30 天</el-radio-button>
-              <el-radio-button :value="90">90 天</el-radio-button>
-            </el-radio-group>
-            <el-radio-group v-model="loadGranularity" size="small" @change="changeGranularity">
-              <el-radio-button value="day">按日</el-radio-button>
-              <el-radio-button value="week">按周</el-radio-button>
-              <el-radio-button value="month">按月</el-radio-button>
-            </el-radio-group>
-          </div>
-        </div>
-        <div class="trend-legend">
-          <span><i class="dot dot--assigned" />指派</span>
-          <span><i class="dot dot--claimed" />认领</span>
-          <span><i class="dot dot--submitted" />提交</span>
-          <span><i class="dot dot--reassigned" />改派</span>
-        </div>
-        <div class="trend-chart">
-          <div v-for="day in trend" :key="day.date" class="trend-col" :title="`${day.date} 指派 ${day.assigned} / 认领 ${day.claimed} / 提交 ${day.submitted} / 改派 ${day.reassigned}`">
-            <div class="trend-bars">
-              <i class="trend-bar trend-bar--assigned" :style="{ height: trendHeight(day.assigned) }" />
-              <i class="trend-bar trend-bar--claimed" :style="{ height: trendHeight(day.claimed) }" />
-              <i class="trend-bar trend-bar--submitted" :style="{ height: trendHeight(day.submitted) }" />
-              <i class="trend-bar trend-bar--reassigned" :style="{ height: trendHeight(day.reassigned) }" />
-            </div>
-            <span class="trend-date">{{ day.label || day.date.slice(5) }}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel__head">
-          <span class="panel__title">指派分析</span>
-          <span class="muted">容量 {{ data.capacity }}（{{ data.capacity_source === 'project' ? '项目配置' : '默认' }}）</span>
-        </div>
-        <div class="metric-grid metric-grid--compact">
-          <div class="metric-card">
-            <div class="metric-card__label">平均认领耗时</div>
-            <div class="metric-card__value">{{ analytics.avg_claim_latency_hours ?? '—' }}<span class="metric-unit">h</span></div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-card__label">指派超时率</div>
-            <div class="metric-card__value">{{ analytics.overdue_rate != null ? `${Math.round(analytics.overdue_rate * 100)}%` : '—' }}</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-card__label">改派次数</div>
-            <div class="metric-card__value">{{ analytics.reassignment_count ?? 0 }}</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-card__label">已指派任务</div>
-            <div class="metric-card__value">{{ analytics.assigned_total ?? 0 }}</div>
-          </div>
-        </div>
-        <div v-if="analytics.top_reassigned && analytics.top_reassigned.length" class="top-reassigned">
-          <div class="top-reassigned__title">改派最多</div>
-          <div v-for="row in analytics.top_reassigned" :key="row.task_id" class="top-reassigned__row">
-            <span>{{ row.purpose || row.task_id }}</span>
-            <span class="muted">{{ row.assignee_name || '未指派' }}</span>
-            <el-tag size="small" type="warning" effect="plain">{{ row.count }} 次</el-tag>
-          </div>
-        </div>
-        <div v-else class="muted">还没有改派记录</div>
       </div>
 
       <div class="panel">
@@ -262,16 +162,6 @@ onMounted(load);
         </el-table>
       </div>
 
-      <div class="panel">
-        <div class="panel__head">
-          <span class="panel__title">未指派任务</span>
-          <el-button size="small" text type="primary" @click="openTasks('')">去任务工作台</el-button>
-        </div>
-        <div class="muted">
-          当前有 {{ summary.unassigned ?? 0 }} 个 open/rework 任务没有负责人。
-          可在任务工作台多选后批量指派，系统会按历史贡献给出建议。
-        </div>
-      </div>
     </template>
   </div>
 </template>
