@@ -95,6 +95,14 @@ const NEXT_STEP = {
   closed: { label: '查看记录', focus: '' },
 };
 
+/**
+ * 状态与所在分组重复时不显示：待评估页里每行都是「已提交」，
+ * 再挂一个标签只是噪音；已结束组有两种状态，才需要标出来。
+ */
+function showStatus(row, group) {
+  return group.statuses.length > 1 || row.status !== group.statuses[0];
+}
+
 const taskCountByRequirement = computed(() => {
   const map = {};
   for (const task of tasks.value) {
@@ -284,7 +292,7 @@ onMounted(load);
         <el-icon><Refresh /></el-icon>
         刷新
       </el-button>
-      <span class="muted">共 {{ totalCount }} 条需求</span>
+      <span class="list-total">共 {{ totalCount }} 条需求</span>
     </div>
 
     <EmptyState v-if="!loading && totalCount === 0" description="该项目还没有需求">
@@ -298,60 +306,62 @@ onMounted(load);
         :name="group.key"
         :label="`${group.label}（${group.rows.length}）`"
       >
-        <EmptyState v-if="group.rows.length === 0" description="该分组暂无需求" :height="'120px'" />
-        <el-card
-          v-for="row in group.rows"
-          :key="row.requirement_id"
-          class="card-gap requirement-card clickable"
-          shadow="never"
-          @click="openDetail(row)"
-        >
-          <div class="card-head">
-            <div class="card-head__main">
-              <div class="requirement-text">{{ row.raw_text }}</div>
-              <IdText :id="row.requirement_id" muted />
+        <EmptyState
+          v-if="group.rows.length === 0"
+          :description="`${group.label}：暂无需求`"
+          :height="'96px'"
+        />
+        <!-- 列表行，不是卡片：一行需求一句话 + 一行灰字元信息，行距 60px 左右 -->
+        <div v-else class="requirement-list">
+          <div
+            v-for="row in group.rows"
+            :key="row.requirement_id"
+            class="requirement-row clickable"
+            @click="openDetail(row)"
+          >
+            <div class="requirement-row__main">
+              <div class="requirement-row__text">{{ row.raw_text }}</div>
+              <div class="requirement-row__meta">
+                <!-- 不传 muted：它用 Element 的浅灰（3.7:1），这里跟随元信息行的次级文字色 -->
+                <IdText :id="row.requirement_id" />
+                <el-tag size="small" effect="plain" :type="REQUIREMENT_KIND_TAG[row.kind] || 'info'">
+                  {{ REQUIREMENT_KIND_TEXT[row.kind] || row.kind }}
+                </el-tag>
+                <span v-if="row.claimed_level || row.final_level">
+                  自报 {{ row.claimed_level || '—' }} · 最终 {{ row.final_level || '—' }}
+                </span>
+                <span
+                  v-if="row.claimed_level && row.final_level && row.claimed_level !== row.final_level"
+                  class="requirement-row__warn"
+                >
+                  等级被调整
+                </span>
+                <span>{{ row.author || '—' }} · {{ formatTime(row.created_at) }}</span>
+                <span v-if="group.key === 'accepted'">· 尚未安排处理</span>
+              </div>
             </div>
-            <StatusTag group="requirement" :value="row.status" />
+            <div class="requirement-row__side">
+              <!-- 状态与所在分组重复时不重复显示 -->
+              <StatusTag v-if="showStatus(row, group)" group="requirement" :value="row.status" />
+              <el-button
+                size="small"
+                text
+                type="primary"
+                @click.stop="openDetail(row, NEXT_STEP[group.key].focus)"
+              >
+                {{ NEXT_STEP[group.key].label }}
+              </el-button>
+              <el-button
+                v-if="group.key !== 'closed'"
+                size="small"
+                text
+                @click.stop="closeRequirement(row)"
+              >
+                关掉
+              </el-button>
+            </div>
           </div>
-
-          <div class="requirement-meta">
-            <el-tag size="small" effect="plain" :type="REQUIREMENT_KIND_TAG[row.kind] || 'info'">
-              {{ REQUIREMENT_KIND_TEXT[row.kind] || row.kind }}
-            </el-tag>
-            <el-tag size="small" effect="plain" :type="row.claimed_level && row.final_level && row.claimed_level !== row.final_level ? 'warning' : 'info'">
-              自报 {{ row.claimed_level || '—' }}
-            </el-tag>
-            <el-tag size="small" effect="plain" type="info">最终 {{ row.final_level || '—' }}</el-tag>
-            <span class="muted">
-              {{ row.author || '—' }} · {{ formatTime(row.created_at) }}
-              <template v-if="group.key === 'accepted'"> · 尚未安排处理</template>
-            </span>
-          </div>
-
-          <div class="card-actions">
-            <el-button
-              size="small"
-              type="primary"
-              plain
-              @click.stop="openDetail(row, NEXT_STEP[group.key].focus)"
-            >
-              {{ NEXT_STEP[group.key].label }}
-            </el-button>
-            <el-button v-if="group.key !== 'closed'" size="small" text @click.stop="closeRequirement(row)">
-              不做，关掉
-            </el-button>
-            <span class="muted">点卡片看完整记录</span>
-          </div>
-
-          <el-alert
-            v-if="row.claimed_level && row.final_level && row.claimed_level !== row.final_level"
-            type="warning"
-            :closable="false"
-            show-icon
-            style="margin-top: 10px"
-            :title="`等级被调整：提交者自报 ${row.claimed_level}，最终 ${row.final_level}`"
-          />
-        </el-card>
+        </div>
       </el-tab-pane>
     </el-tabs>
 
@@ -487,39 +497,67 @@ onMounted(load);
 </template>
 
 <style scoped>
-.requirement-card {
-  transition: border-color 0.15s ease;
+.list-total {
+  font-size: 12px;
+  color: var(--sap-text-secondary);
 }
 
-.requirement-card:hover {
-  border-color: var(--sap-primary);
+.requirement-list {
+  background: var(--sap-bg-card);
+  border: 1px solid var(--sap-border-soft);
+  border-radius: var(--sap-radius);
+  overflow: hidden;
 }
 
-.card-head {
+.requirement-row {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--sap-border-soft);
 }
 
-.requirement-text {
+.requirement-row:first-child {
+  border-top: none;
+}
+
+.requirement-row:hover {
+  background: var(--sap-bg-hover);
+}
+
+.requirement-row__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.requirement-row__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 20px;
+  color: var(--sap-text);
 }
 
-.requirement-meta {
+.requirement-row__meta {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 4px;
   flex-wrap: wrap;
+  font-size: 13px;
+  /* 用次级文字色而不是更浅的 muted：12px 的灰在纸上只有 3.6:1，读不清 */
+  color: var(--sap-text-secondary);
 }
 
-.card-actions {
+.requirement-row__warn {
+  color: var(--sap-warning);
+}
+
+.requirement-row__side {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  flex-wrap: wrap;
+  gap: 4px;
+  flex: none;
 }
 </style>
