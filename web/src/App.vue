@@ -140,15 +140,16 @@ const activeMenu = computed(() => {
   if (path === '/setup') return 'setup';
   if (path === '/manage/members') return 'members';
   if (path === '/manage/llm') return 'llm-models';
-  if (path.includes('/review/')) return `tasks:${route.params.id}`;
-  if (path.includes('/memory')) return `memory:${route.params.id}`;
-  if (path.startsWith('/project/')) {
-    // /project/:id/<section>；overview 对应命名路由 dashboard。
-    const section = path.split('/')[3] || 'overview';
-    const name = section === 'overview' ? 'dashboard' : section;
-    // 项目 ID 在 query 上，不在路径参数里；query 丢了就用本地记住的项目，
-    // 至少让目录高亮与点击都落回同一个项目。
-    return `${name}:${navProjectId.value}`;
+  if (path === '/project' || path.startsWith('/project/')) {
+    // URL 形态是 /project/<域>（项目 ID 在 query 上），不是旧的 /project/:id/<域>，
+    // 所以取第 2 段；取错段会让刷新后高亮落到「项目驾驶舱」。
+    const segments = path.split('/').filter(Boolean);
+    let section = segments[1] || 'overview';
+    // 评审工作台详情 /project/review/:submissionId 归属「评审」域。
+    if (section === 'review') section = 'reviews';
+    if (section === 'overview') section = 'dashboard';
+    // query 丢了就用本地记住的项目，至少让目录高亮与点击都落回同一个项目。
+    return `${section}:${navProjectId.value}`;
   }
   return '';
 });
