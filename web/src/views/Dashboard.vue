@@ -300,7 +300,7 @@ onMounted(load);
           v-for="item in stuckItems"
           :key="`${item.kind}-${item.task_id}-${item.claim_id || ''}`"
           class="queue-item clickable"
-          @click="router.push({ name: 'task-detail', params: { id: projectId, taskId: item.task_id } })"
+              @click="go(router, 'task-detail', { id: projectId, taskId: item.task_id })"
         >
           <div class="queue-item__title">{{ item.detail }}</div>
           <div class="queue-item__meta">

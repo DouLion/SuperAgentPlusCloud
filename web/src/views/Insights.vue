@@ -93,7 +93,8 @@ function onProjectChange(id) {
 
   const name = insightsRouteName();
   if (name && next && next !== ALL_PROJECTS) {
-    router.push({ name, params: { id: next }, query: queryWith(next) });
+    // 项目 ID 只走 query：项目侧路由没有 :id 参数，params 会被 vue-router 丢掉。
+    router.push({ name, query: queryWith(next) });
   } else {
     router.replace({ path: route.path, query: queryWith(next) });
   }

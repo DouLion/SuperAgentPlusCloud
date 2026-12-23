@@ -1,8 +1,32 @@
 // 统一命名路由跳转。项目页的 project_id 走 query（/project/<域>?project_id=）。
 // 详情页额外带 requirementId/taskId/submissionId，同样走 query。
+
+/**
+ * 项目侧保留字：永远不是项目 ID。
+ * 'platform' 是平台侧的名字，不允许被当成项目进项目侧——哪怕项目页会 404，
+ * 也不拿平台侧页面顶替。目录、深链、后端 href 三处都要拦。
+ */
+const RESERVED_PROJECT_IDS = ['platform'];
+
+export function isReservedProjectId(value) {
+  const text = String(value ?? '').trim().toLowerCase();
+  return text !== '' && RESERVED_PROJECT_IDS.includes(text);
+}
+
+/**
+ * project_id 归一化：空、'all' 与保留字都表示「没有项目」。
+ * 保留字必须变空，否则 /project/platform 会被当成一个真实项目渲染。
+ */
+export function normalizeProjectId(value) {
+  const text = String(value ?? '').trim();
+  if (!text || text === 'all') return '';
+  return isReservedProjectId(text) ? '' : text;
+}
+
 export function go(router, name, options = {}) {
   const { id, ...query } = options;
-  return router.push({ name, query: id ? { ...query, project_id: id } : query });
+  const projectId = isReservedProjectId(id) ? '' : id;
+  return router.push({ name, query: projectId ? { ...query, project_id: projectId } : query });
 }
 
 /** 面板基址；后端返回的 href 带这个前缀，router 推送时要去掉。 */
@@ -14,7 +38,11 @@ export function hrefToPath(href) {
   const text = String(href);
   if (!text.startsWith(BASE_PREFIX)) return text;
   const rest = text.slice(BASE_PREFIX.length);
-  return rest.startsWith('/') ? rest : `/${rest}`;
+  const path = rest.startsWith('/') ? rest : `/${rest}`;
+  // 保留字不当项目：/sap-cloud/project/platform/... 一律拒绝，让页面走 404。
+  const segments = path.split('/').filter(Boolean);
+  if (segments[0] === 'project' && isReservedProjectId(segments[1])) return '';
+  return path;
 }
 
 /**

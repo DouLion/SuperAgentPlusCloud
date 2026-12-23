@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus';
 import { api, errorMessage, getToken, setToken } from './api.js';
 import { appState, refreshAiHealth } from './appState.js';
 import { clearCurrentActor, setCurrentActor, useActor } from './actor.js';
-import { projectNavGroups, globalNavGroups, go, shortId8 } from './nav.js';
+import { projectNavGroups, globalNavGroups, go, shortId8, normalizeProjectId } from './nav.js';
 import ActorPicker from './components/ActorPicker.vue';
 import FeedbackDialog from './components/FeedbackDialog.vue';
 
@@ -13,13 +13,14 @@ const route = useRoute();
 const router = useRouter();
 
 const projects = ref([]);
-function normalizeProjectId(value) {
-  const text = String(value || '').trim();
-  return text === 'all' ? '' : text;
-}
 const selectedProjectId = ref(normalizeProjectId(localStorage.getItem('sap.projectId')));
-// 当前是平台侧还是项目侧：URL 带 project_id 就是项目侧
-const inProject = computed(() => Boolean(normalizeProjectId(route.query.project_id)));
+// 当前是平台侧还是项目侧：只看路径。/sap-cloud/project/* 就是项目侧，
+// 即使 project_id 丢了也不切成平台侧目录——项目页可以报错，但不许跳平台。
+const inProject = computed(() => route.path === '/project' || route.path.startsWith('/project/'));
+// 项目侧目录用的项目 ID：URL 上的优先，其次本地记住的项目。
+const navProjectId = computed(
+  () => normalizeProjectId(route.query.project_id) || selectedProjectId.value,
+);
 // 必须用 computed：appState.ai 会被 refreshAiHealth 整体替换，
 // 直接解构会拿到旧对象快照，导致「AI 未配置」永远不更新。
 const ai = computed(() => appState.ai);
@@ -102,7 +103,9 @@ function toggleGroup(group) {
 function isGroupCurrent(group) {
   const menu = activeMenu.value;
   if (group.route && menu === group.route) return true;
-  return (group.items || []).some((item) => item.name === menu);
+  // 项目侧的 menu 是 `${name}:${projectId}`，这里只比路由名。
+  const name = menu.split(':')[0];
+  return (group.items || []).some((item) => item.name === name);
 }
 
 /** 域标题点击：单页域（有 route）直接跳转，分组域展开/折叠。 */
@@ -143,10 +146,18 @@ const activeMenu = computed(() => {
     // /project/:id/<section>；overview 对应命名路由 dashboard。
     const section = path.split('/')[3] || 'overview';
     const name = section === 'overview' ? 'dashboard' : section;
-    return `${name}:${route.params.id}`;
+    // 项目 ID 在 query 上，不在路径参数里；query 丢了就用本地记住的项目，
+    // 至少让目录高亮与点击都落回同一个项目。
+    return `${name}:${navProjectId.value}`;
   }
   return '';
 });
+
+/** 项目侧目录项带上项目 ID，点了才不会丢 project_id、也不会把侧栏切成平台侧目录。 */
+function menuIndex(item) {
+  const id = inProject.value ? navProjectId.value : '';
+  return id ? `${item.name}:${id}` : item.name;
+}
 
 function onMenuSelect(index) {
   const text = String(index);
@@ -447,7 +458,7 @@ function onFeedbackSuccess(payload) {
             <el-menu-item
               v-for="item in group.items"
               :key="item.name"
-              :index="item.name"
+              :index="menuIndex(item)"
             >
               <el-icon v-if="item.icon"><component :is="item.icon" /></el-icon>
               <template #title>{{ item.title }}</template>

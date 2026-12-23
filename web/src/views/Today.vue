@@ -7,7 +7,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage } from '../api.js';
 import { formatTime, statusText, statusType } from '../status.js';
-import { itemTarget, shortId8 } from '../nav.js';
+import { go, itemTarget, shortId8 } from '../nav.js';
 import { copyText } from '../ids.js';
 import EmptyState from '../components/EmptyState.vue';
 import ProjectMetrics from '../components/ProjectMetrics.vue';
@@ -423,7 +423,9 @@ function goProjectWithFilter(id, filterKey) {
 
 /** 项目摘要卡 [进入项目]：项目驾驶舱（AC-CP-L5-1）。 */
 function enterProject(id) {
-  if (id) router.push({ name: 'dashboard', params: { id } });
+  // 项目 ID 必须走 query：路由 /project/overview 没有 :id 参数，
+  // 用 params 会被丢掉，落进「无项目」的项目页（侧栏随即可切成平台侧目录）。
+  if (id) go(router, 'dashboard', { id });
 }
 
 watch(
@@ -462,7 +464,7 @@ function onQuickCreated(created) {
   const taskId = created?.task?.task_id;
   const pid = fallbackProjectId.value;
   if (taskId && pid) {
-    router.push({ name: 'task-detail', params: { id: pid, taskId } });
+    go(router, 'task-detail', { id: pid, taskId });
   }
 }
 </script>

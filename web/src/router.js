@@ -38,6 +38,8 @@ import PlatformToken from './views/PlatformToken.vue';
 import ModelGrants from './views/ModelGrants.vue';
 import IpGuard from './views/IpGuard.vue';
 import Consensus from './views/Consensus.vue';
+import ProjectMissing from './views/ProjectMissing.vue';
+import { isReservedProjectId } from './nav.js';
 
 // URL 契约见 docs/08 §3：页面统一在 /sap-cloud/* 下，项目内部嵌套在 /project/:id/*。
 const routes = [
@@ -60,6 +62,9 @@ const routes = [
   { path: '/inbox', name: 'inbox', component: Inbox, meta: { title: '收件箱' } },
   { path: '/search', name: 'search', component: Search, meta: { title: '全局搜索' } },
   { path: '/agents', name: 'agents', component: Agents, meta: { title: '主体与在线状态' } },
+  // 项目列表：项目侧「返回项目列表」等入口的目标。
+  // 之前只 import 没注册，{ name: 'projects' } 解析失败，点击直接抛异常。
+  { path: '/projects', name: 'projects', component: ProjectList, meta: { title: '项目列表' } },
   // P9 跨项目负载总览：全局页，深链 ?days=14（docs/p9/P9-brief.md §4）。
   { path: '/workload', name: 'workload-overview', component: WorkloadOverview, meta: { title: '跨项目负载' } },
   // P15 立项/发布/运维：项目内生命周期页，不强制闭环（docs/p15/P15-brief.md）。
@@ -108,6 +113,14 @@ const routes = [
   { path: '/project/workload', name: 'workload', component: Workload, meta: { title: '工作负载' } },
   { path: '/project/team', name: 'team', component: Team, meta: { title: '团队' } },
   { path: '/project/timeline', name: 'timeline', component: Timeline, meta: { title: '事件时间线' } },
+  // 项目侧保留字：'platform' 不是项目 ID。这里给一个明确的 404 页，
+  // 既不允许把它当项目渲染，也不拿平台侧页面顶替。
+  {
+    path: '/project/platform',
+    name: 'project-missing',
+    component: ProjectMissing,
+    meta: { title: '项目不存在' },
+  },
   // 旧路径重定向：/project/:id/<section> → /project/<域>?project_id=
   { path: '/project/:id', redirect: (to) => ({ path: '/project/overview', query: { project_id: to.params.id } }) },
   ...[
@@ -139,6 +152,10 @@ router.beforeEach((to) => {
   }
   if (token && to.name === 'login') {
     return { name: 'today' };
+  }
+  // 保留字：任何项目侧入口带 'platform'（路径段或 ?project_id=）都不许当项目渲染。
+  if (isReservedProjectId(to.params?.id) || isReservedProjectId(to.query?.project_id)) {
+    return { name: 'project-missing' };
   }
   return true;
 });

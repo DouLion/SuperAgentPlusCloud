@@ -629,7 +629,8 @@ function backToMemory() {
     /* 隐私模式下 sessionStorage 不可用，忽略 */
   }
   const target = memoryTarget(from || route.query.project_id);
-  go(router, target.name, target.params);
+  // memoryTarget 已经返回完整 location（含 ?project_id=），直接推，别只取 params。
+  router.push(target);
 }
 
 onMounted(async () => {

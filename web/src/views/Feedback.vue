@@ -13,7 +13,7 @@ import { ElMessage } from 'element-plus';
 import { api, errorMessage } from '../api.js';
 import { useActor } from '../actor.js';
 import { formatTime } from '../status.js';
-import { shortId8 } from '../nav.js';
+import { go, shortId8 } from '../nav.js';
 import { copyText } from '../ids.js';
 import EmptyState from '../components/EmptyState.vue';
 import FeedbackDialog from '../components/FeedbackDialog.vue';
@@ -596,7 +596,7 @@ function openRequirement() {
     || convertForm.project_id;
   if (!requirement?.requirement_id || !projectId) return;
   convertVisible.value = false;
-  router.push({ name: 'requirement-detail', params: { id: projectId, requirementId: requirement.requirement_id } });
+  go(router, 'requirement-detail', { id: projectId, requirementId: requirement.requirement_id });
 }
 
 /** 列表行直接转需求：先开抽屉拿到详情，再打开转需求弹窗（详情是转需求的数据源）。 */
