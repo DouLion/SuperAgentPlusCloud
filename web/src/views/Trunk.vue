@@ -63,106 +63,30 @@ const changeForm = reactive({
   created_by: '',
 });
 
-const NODE_W = 208;
-const NODE_H = 56;
-const GAP_X = 20;
-const GAP_Y = 40;
-const PAD = 16;
-
-/** 折叠分支：默认全部展开。 */
-const collapsed = ref(new Set());
-
-function toggleCollapse(key) {
-  const next = new Set(collapsed.value);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
-  collapsed.value = next;
-}
-
-/** 先按 relations 组树，没有父子关系的条目各自成树。 */
-const forest = computed(() => {
-  const nodes = items.value.map((item) => ({
-    key: item.item_id,
-    item,
-    label: `[${TRUNK_KIND_TEXT[item.kind] || item.kind}] ${item.statement}`,
-    children: [],
-  }));
-  const byId = new Map(nodes.map((node) => [node.key, node]));
-  const hasParent = new Set();
-  for (const node of nodes) {
-    for (const relation of node.item.relations || []) {
-      const targetId = typeof relation === 'string' ? null : (relation.item_id ?? relation.itemId);
-      if (!targetId || !byId.has(targetId) || targetId === node.key) continue;
-      byId.get(targetId).children.push(node);
-      hasParent.add(node.key);
-    }
-  }
-  const roots = nodes.filter((node) => !hasParent.has(node.key));
-  return roots.length > 0 ? roots : nodes;
-});
-
 /**
- * 多叉树布局：每个节点宽度等于其子树总宽，父节点居中于子节点之上。
- * 折叠的分支按叶子计算宽度。
+ * 分层列表：按类型分层，每层一个标题 + 该层条目（按时间倒序）。
+ * 原来这里是 SVG 多叉树画布，条目一多就横向拉长、要拖滚动条，改成列表。
  */
-const tree = computed(() => {
-  const roots = forest.value;
-  if (roots.length === 0) return { width: 0, height: 0, nodes: [], edges: [] };
-
-  const root = { key: '__root__', item: null, label: '项目主干', children: roots, synthetic: true };
-  const laid = [];
-  const edges = [];
-
-  function visibleChildren(node) {
-    if (node.synthetic) return node.children;
-    if (collapsed.value.has(node.key)) return [];
-    return node.children;
+const layers = computed(() => {
+  const order = OPTIONS.trunkKinds;
+  const groups = new Map();
+  for (const item of items.value) {
+    const key = item.kind || 'other';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
   }
-
-  function measure(node) {
-    const children = visibleChildren(node);
-    if (children.length === 0) return { node, width: NODE_W, children: [] };
-    const measured = children.map((child) => measure(child));
-    const width = measured.reduce((sum, one) => sum + one.width, 0) + GAP_X * (children.length - 1);
-    return { node, width, children: measured };
-  }
-
-  function place(node, measured, left, depth) {
-    const centerX = left + measured.width / 2;
-    const y = PAD + depth * (NODE_H + GAP_Y);
-    laid.push({ ...node, x: centerX, y, depth });
-    let cursor = left;
-    for (const child of measured.children) {
-      const placed = place(child.node, child, cursor, depth + 1);
-      edges.push({ from: { x: centerX, y: y + NODE_H }, to: { x: placed.x, y: placed.y } });
-      cursor += child.width + GAP_X;
-    }
-    return { x: centerX, y };
-  }
-
-  const measuredRoot = measure(root);
-  place(root, measuredRoot, PAD, 0);
-  const width = measuredRoot.width + PAD * 2;
-  const maxDepth = Math.max(...laid.map((node) => node.depth));
-  const height = PAD * 2 + (maxDepth + 1) * NODE_H + maxDepth * GAP_Y;
-  return { width, height, nodes: laid, edges };
+  return [...groups.entries()]
+    .sort((a, b) => {
+      const ia = order.indexOf(a[0]);
+      const ib = order.indexOf(b[0]);
+      return (ia < 0 ? order.length : ia) - (ib < 0 ? order.length : ib);
+    })
+    .map(([kind, rows]) => ({
+      kind,
+      label: TRUNK_KIND_TEXT[kind] || kind,
+      items: [...rows].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))),
+    }));
 });
-
-function edgePath(edge) {
-  const mid = (edge.from.y + edge.to.y) / 2;
-  return `M ${edge.from.x} ${edge.from.y} C ${edge.from.x} ${mid}, ${edge.to.x} ${mid}, ${edge.to.x} ${edge.to.y}`;
-}
-
-function nodeClass(node) {
-  if (node.synthetic) return 'trunk-node trunk-node--root';
-  if (node.children.length) return 'trunk-node trunk-node--branch';
-  return 'trunk-node';
-}
-
-function nodeKindLabel(node) {
-  if (node.synthetic) return `${items.value.length} 条`;
-  return TRUNK_KIND_TEXT[node.item.kind] || node.item.kind;
-}
 
 /** 右侧：谁引用了它、谁会被它影响。 */
 const references = computed(() => {
@@ -384,26 +308,6 @@ function showGapMark(node) {
   return deepLink.quality === 'gap' && !node.synthetic && gapItemIds.value.has(node.item.item_id);
 }
 
-/** 目标条目在折叠分支里时先展开父链，否则 DOM 里没有该节点可滚动（AC-MD-G1-2）。 */
-function expandAncestors(itemId) {
-  const parentOf = new Map();
-  for (const item of items.value) {
-    for (const relation of item.relations || []) {
-      const targetId = typeof relation === 'string' ? null : (relation.item_id ?? relation.itemId);
-      if (targetId && !parentOf.has(item.item_id)) parentOf.set(item.item_id, targetId);
-    }
-  }
-  const next = new Set(collapsed.value);
-  let cursor = itemId;
-  let guard = 0;
-  while (parentOf.has(cursor) && guard < 64) {
-    cursor = parentOf.get(cursor);
-    next.delete(cursor);
-    guard += 1;
-  }
-  collapsed.value = next;
-}
-
 function clearFlash() {
   if (flashTimer) {
     clearTimeout(flashTimer);
@@ -435,7 +339,6 @@ function applyDeepLink() {
     return;
   }
   selectedItem.value = target;
-  expandAncestors(target.item_id);
   flashItemId.value = target.item_id; // 已在视口内也执行高亮（AC-MD-G4-5）
   const inGap = gapItemIds.value.has(target.item_id);
   deepLinkNotice.value = !inGap && deepLink.quality === 'gap'
@@ -563,56 +466,45 @@ onBeforeUnmount(clearFlash);
     <TrunkQuality :items="qualityItems" />
 
     <div class="trunk-layout">
-      <div class="panel trunk-stage">
+      <div class="panel trunk-layers">
         <div class="panel__head">
-          <span class="panel__title">多叉树</span>
+          <span class="panel__title">主干条目</span>
           <span class="panel__count">{{ items.length }}</span>
         </div>
         <EmptyState v-if="items.length === 0" description="无" :height="'200px'" />
-        <div v-else ref="stageScroll" class="trunk-stage__scroll">
-          <div class="trunk-stage__inner" :style="{ width: `${tree.width}px`, height: `${tree.height}px` }">
-            <svg class="trunk-edges" :width="tree.width" :height="tree.height" aria-hidden="true">
-              <path v-for="(edge, index) in tree.edges" :key="index" :d="edgePath(edge)" />
-            </svg>
+        <div v-else ref="stageScroll" class="trunk-layers__body">
+          <section v-for="layer in layers" :key="layer.kind" class="trunk-layer">
+            <header class="trunk-layer__head">
+              <span class="trunk-layer__title">{{ layer.label }}</span>
+              <span class="trunk-layer__count">{{ layer.items.length }}</span>
+            </header>
             <div
-              v-for="node in tree.nodes"
-              :key="node.key"
-              :class="[
-                nodeClass(node),
-                selectedItem && !node.synthetic && node.item.item_id === selectedItem.item_id ? 'is-selected' : '',
-                flashItemId && !node.synthetic && node.item.item_id === flashItemId ? 'is-deep-link-target' : '',
-                showGapMark(node) ? 'is-gap' : '',
-              ]"
-              :data-item-id="node.synthetic ? undefined : node.item.item_id"
-              :style="{ left: `${node.x - NODE_W / 2}px`, top: `${node.y}px` }"
-              @click="!node.synthetic && onTreeClick(node.item)"
+              v-for="item in layer.items"
+              :key="item.item_id"
+              class="trunk-row clickable"
+              :class="{
+                'is-selected': selectedItem && selectedItem.item_id === item.item_id,
+                'is-deep-link-target': flashItemId === item.item_id,
+                'is-gap': showGapMark({ item, synthetic: false }),
+              }"
+              :data-item-id="item.item_id"
+              @click="onTreeClick(item)"
             >
-              <div class="trunk-node__head">
-                <span class="trunk-node__kind">{{ nodeKindLabel(node) }}</span>
-                <el-tag
-                  v-if="!node.synthetic"
-                  size="small"
-                  :type="node.item.status === 'active' ? 'success' : node.item.status === 'retired' ? 'info' : 'warning'"
-                >
-                  {{ node.item.status === 'active' ? '生效' : node.item.status === 'retired' ? '退役' : '待确认' }}
-                </el-tag>
-                <span
-                  v-if="showGapMark(node)"
-                  class="trunk-node__gap"
-                  title="记忆缺口：缺理由、缺来源或仍为建议态"
-                >缺口</span
-                >
-                <span
-                  v-if="node.children && node.children.length && !node.synthetic"
-                  class="trunk-node__toggle"
-                  @click.stop="toggleCollapse(node.key)"
-                >
-                  {{ collapsed.has(node.key) ? `+${node.children.length}` : '−' }}
-                </span>
-              </div>
-              <div class="trunk-node__text">{{ node.synthetic ? '所有生效与待确认条目' : node.item.statement }}</div>
+              <span class="trunk-row__text">{{ item.statement }}</span>
+              <span
+                v-if="showGapMark({ item, synthetic: false })"
+                class="trunk-row__gap"
+                title="记忆缺口：缺理由、缺来源或仍为建议态"
+              >缺口</span>
+              <el-tag
+                size="small"
+                effect="plain"
+                :type="item.status === 'active' ? 'success' : item.status === 'retired' ? 'info' : 'warning'"
+              >
+                {{ item.status === 'active' ? '生效' : item.status === 'retired' ? '退役' : '待确认' }}
+              </el-tag>
             </div>
-          </div>
+          </section>
         </div>
       </div>
 
@@ -841,70 +733,81 @@ onBeforeUnmount(clearFlash);
   align-items: start;
 }
 
-.trunk-stage {
+.trunk-layers {
   min-height: 420px;
 }
 
-.trunk-stage__scroll {
+.trunk-layers__body {
   overflow: auto;
   max-height: calc(100vh - 260px);
-  padding: 8px 4px 20px;
+  padding: 4px 2px 20px;
 }
 
-.trunk-stage__inner {
-  position: relative;
+.trunk-layer {
+  margin-bottom: 16px;
 }
 
-.trunk-edges {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
+.trunk-layer__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0 6px;
+  border-bottom: 1px solid var(--sap-border-soft);
 }
 
-.trunk-edges path {
-  fill: none;
-  stroke: var(--el-border-color);
-  stroke-width: 1.5;
+.trunk-layer__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sap-text);
 }
 
-.trunk-node {
-  position: absolute;
-  width: 208px;
-  min-height: 56px;
+.trunk-layer__count {
+  font-size: 12px;
+  color: var(--sap-muted);
+}
+
+.trunk-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 8px 10px;
-  box-sizing: border-box;
-  border: 1px solid var(--el-border-color);
-  border-radius: 8px;
-  background: var(--el-bg-color);
-  cursor: pointer;
-  transition: border-color 0.3s, box-shadow 0.3s, background-color 0.3s;
+  border-bottom: 1px solid var(--sap-border-soft);
+  border-left: 2px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.trunk-node:hover {
-  border-color: var(--el-color-primary-light-5);
+.trunk-row:hover {
+  background: var(--sap-bg-hover);
 }
 
-.trunk-node.is-selected {
-  border-color: var(--el-color-primary);
-  box-shadow: 0 0 0 2px var(--el-color-primary-light-7);
+.trunk-row.is-selected {
+  border-left-color: var(--sap-primary);
+  background: var(--sap-primary-soft);
 }
 
-/* 记忆缺口（?quality=gap）：虚线红框 + 淡红底，与深链高亮区分。 */
-.trunk-node.is-gap {
-  border-style: dashed;
-  border-color: var(--el-color-danger-light-5);
+/* 记忆缺口（?quality=gap）：虚线左边框 + 淡红底，与深链高亮区分。 */
+.trunk-row.is-gap {
+  border-left: 2px dashed var(--el-color-danger-light-5);
   background-color: var(--el-color-danger-light-9);
 }
 
 /* 深链定位（?item=）：类名保留 3000ms，移除后由 transition 淡出 300ms。 */
-.trunk-node.is-deep-link-target {
-  border-style: solid;
-  border-color: var(--el-color-warning);
+.trunk-row.is-deep-link-target {
+  border-left: 2px solid var(--el-color-warning);
   background-color: var(--el-color-warning-light-8);
-  box-shadow: 0 0 0 4px var(--el-color-warning-light-6);
+  box-shadow: inset 0 0 0 2px var(--el-color-warning-light-6);
 }
 
-.trunk-node__gap {
+.trunk-row__text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--sap-text);
+}
+
+.trunk-row__gap {
+  flex: none;
   font-size: 11px;
   line-height: 1.2;
   padding: 0 3px;
@@ -940,46 +843,6 @@ onBeforeUnmount(clearFlash);
   align-items: center;
   gap: 6px;
   flex: none;
-}
-
-.trunk-node--root {
-  cursor: default;
-  border-style: dashed;
-  background: var(--el-fill-color-lighter);
-}
-
-.trunk-node--branch {
-  border-color: var(--el-color-primary-light-7);
-}
-
-.trunk-node__head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.trunk-node__kind {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.trunk-node__toggle {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--el-color-primary);
-  border: 1px solid var(--el-border-color);
-  border-radius: 4px;
-  padding: 0 4px;
-}
-
-.trunk-node__text {
-  font-size: 13px;
-  line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .trunk-side {
