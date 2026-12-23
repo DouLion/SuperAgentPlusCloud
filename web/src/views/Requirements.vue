@@ -313,19 +313,19 @@ onMounted(load);
       <div>
         <h2 class="page-title">需求工作台</h2>
       </div>
-      <el-button type="primary" @click="openCreate">
-        <el-icon><Plus /></el-icon>
-        提交需求
-      </el-button>
-    </div>
-
-    <div class="toolbar">
       <el-select v-if="!projectId" v-model="projectId" placeholder="选择项目" style="width: 240px" />
-      <el-button size="small" @click="load">
-        <el-icon><Refresh /></el-icon>
-        刷新
-      </el-button>
-      <span class="list-total">共 {{ totalCount }} 条需求</span>
+      <!-- 标题行右侧一次放完：总数、刷新、提交，不再单独占一行 -->
+      <div class="header-actions">
+        <span class="list-total">共 {{ totalCount }} 条需求</span>
+        <el-button size="small" @click="load">
+          <el-icon><Refresh /></el-icon>
+          刷新
+        </el-button>
+        <el-button type="primary" @click="openCreate">
+          <el-icon><Plus /></el-icon>
+          提交需求
+        </el-button>
+      </div>
     </div>
 
     <EmptyState v-if="!loading && totalCount === 0" description="该项目还没有需求">
@@ -564,6 +564,13 @@ onMounted(load);
 .list-total {
   font-size: 12px;
   color: var(--sap-text-secondary);
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .requirement-table {
