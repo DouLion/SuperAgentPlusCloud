@@ -278,6 +278,27 @@ function onTreeClick(node) {
   selectedItem.value = node;
 }
 
+/** 删除只对待确认条目开放；已生效的走退役，保留历史。 */
+async function removeItem(row) {
+  try {
+    await ElMessageBox.confirm(
+      `删除待确认条目「${row.statement}」？删除后不可恢复。`,
+      '删除主干条目',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+  try {
+    await api.deleteTrunkItem(row.item_id);
+    ElMessage.success('已删除');
+    selectedItem.value = null;
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '删除失败'));
+  }
+}
+
 // ── 记忆深链（docs/p2/P2-spec.md §3 US-MD-G1/G4/G5、§6.7 F40、F44–F48）─────────
 // 只滚动 + 高亮：不改 URL、不写 history；?item= 保留在地址栏，刷新后深链可复现。
 // 高亮统一 3000ms，之后由 transition 淡出 300ms，类名统一 is-deep-link-target。
@@ -525,6 +546,14 @@ onBeforeUnmount(clearFlash);
               @click="openConfirm(selectedItem)"
             >
               确认生效
+            </el-button>
+            <el-button
+              v-if="selectedItem && selectedItem.status === 'proposed'"
+              type="danger"
+              plain
+              @click="removeItem(selectedItem)"
+            >
+              删除
             </el-button>
             <el-button
               v-if="selectedItem && selectedItem.status === 'active'"

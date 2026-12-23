@@ -3,6 +3,7 @@
 import {
   confirmTrunkItem,
   createTrunkItem,
+  deleteTrunkItem,
   getTrunkItem,
   listTrunkItems,
   retireTrunkItem,
@@ -71,6 +72,20 @@ export const ROUTES = [
         status: 200,
         body: { ...retireTrunkItem(db, params.id, body), retired_actor_type: auth.actor_type },
       };
+    },
+  },
+  {
+    // 删除只对待确认条目开放；已生效的走上面的退役。
+    method: 'DELETE',
+    pattern: '/trunk-items/:id',
+    handler: ({ params, db, req }) => {
+      const item = getTrunkItem(db, params.id);
+      if (!item) {
+        return { status: 404, body: { ok: false, error: `主干条目不存在：${params.id}` } };
+      }
+      const auth = assertCan(db, req, 'trunk_item.retire', { project_id: item.project_id });
+      assertProjectRole(db, auth, 'trunk_item.retire', { project_id: item.project_id });
+      return { status: 200, body: deleteTrunkItem(db, params.id) };
     },
   },
 ];

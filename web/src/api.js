@@ -113,6 +113,7 @@ export const api = {
     request('POST', `/trunk-items/${encodeURIComponent(id)}/confirm`, input),
   retireTrunkItem: (id, input) =>
     request('POST', `/trunk-items/${encodeURIComponent(id)}/retire`, input),
+  deleteTrunkItem: (id) => request('DELETE', `/trunk-items/${encodeURIComponent(id)}`),
 
   listRequirements: (query) => request('GET', `/requirements${queryString(query)}`),
   createRequirement: (input) => request('POST', '/requirements', input),

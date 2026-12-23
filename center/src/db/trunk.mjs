@@ -77,6 +77,29 @@ export function getTrunkItem(db, itemId) {
 }
 
 /**
+ * 删除主干条目：只允许删「待确认」的。
+ * 已生效的条目不能删，只能走退役（保留历史与事件）。
+ */
+export function deleteTrunkItem(db, itemId) {
+  const item = getTrunkItem(db, itemId);
+  if (!item) throw codedError('TRUNK_ITEM_NOT_FOUND', `主干条目不存在：${itemId}`, 404);
+  if (item.status !== 'proposed') {
+    throw codedError('TRUNK_ITEM_NOT_PROPOSED', '只有待确认的条目可以删除；已生效的请走退役', 409);
+  }
+  db.prepare('DELETE FROM trunk_items WHERE item_id = ?').run(itemId);
+  appendEvent(db, {
+    project_id: item.project_id,
+    object_type: 'trunk_item',
+    object_id: itemId,
+    event_type: 'trunk_item.deleted',
+    actor: item.created_by ?? null,
+    reason: '删除待确认条目',
+    refs: [],
+  });
+  return { item_id: itemId, deleted: true };
+}
+
+/**
  * 列出主干条目，可按 project_id / status / kind 过滤。
  * @param {object} [query]
  */
