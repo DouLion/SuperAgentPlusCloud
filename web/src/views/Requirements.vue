@@ -13,6 +13,7 @@ import {
 } from '../status.js';
 import StatusTag from '../components/StatusTag.vue';
 import EmptyState from '../components/EmptyState.vue';
+import FilterBar from '../components/FilterBar.vue';
 import IdText from '../components/IdText.vue';
 import { go } from '../nav.js';
 
@@ -31,6 +32,10 @@ const tasks = ref([]);
 const questions = ref([]);
 const loading = ref(false);
 const activeTab = ref('needs_info');
+// 列表过滤：关键词 / 类型 / 提出人，和分组状态一起送到后端
+const filters = reactive({ q: '', kind: '', author: '' });
+// 待决问题默认收起：它不是需求，别占着需求工作台
+const questionPanelOpen = ref('');
 
 const questionDialog = ref(false);
 const questionSubmitting = ref(false);
@@ -190,14 +195,20 @@ async function load() {
   loading.value = true;
   try {
     const group = activeGroup.value;
+    const base = {
+      project_id: projectId,
+      ...(filters.q.trim() ? { q: filters.q.trim() } : {}),
+      ...(filters.kind ? { kind: filters.kind } : {}),
+      ...(filters.author.trim() ? { author: filters.author.trim() } : {}),
+    };
     const [list, summary, taskRows, questionRows] = await Promise.all([
       api.listRequirements({
-        project_id: projectId,
+        ...base,
         status: group.statuses.join(','),
         page: page.value,
         page_size: pageSize.value,
       }),
-      api.listRequirements({ project_id: projectId, summary: 1 }).catch(() => null),
+      api.listRequirements({ ...base, summary: 1 }).catch(() => null),
       api.listTasks({ project_id: projectId }).catch(() => []),
       api.listQuestions({ project_id: projectId }).catch(() => []),
     ]);
@@ -233,6 +244,17 @@ function onTabChange() {
 function onPageSizeChange() {
   page.value = 1;
   load();
+}
+
+/** 过滤条件变化：回到第一页再查。 */
+function onFilterChange() {
+  page.value = 1;
+  load();
+}
+
+function resetFilters() {
+  Object.assign(filters, { q: '', kind: '', author: '' });
+  onFilterChange();
 }
 
 function openQuestionDialog() {
@@ -402,6 +424,46 @@ onMounted(load);
       />
     </el-tabs>
 
+    <FilterBar class="list-filter">
+      <el-input
+        v-model="filters.q"
+        size="small"
+        clearable
+        placeholder="搜索需求原文或标识"
+        style="width: 240px"
+        @keyup.enter="onFilterChange"
+        @clear="onFilterChange"
+      />
+      <el-select
+        v-model="filters.kind"
+        size="small"
+        clearable
+        placeholder="类型"
+        style="width: 140px"
+        @change="onFilterChange"
+      >
+        <el-option
+          v-for="value in OPTIONS.requirementKinds"
+          :key="value"
+          :label="REQUIREMENT_KIND_TEXT[value] || value"
+          :value="value"
+        />
+      </el-select>
+      <el-input
+        v-model="filters.author"
+        size="small"
+        clearable
+        placeholder="提出人"
+        style="width: 160px"
+        @keyup.enter="onFilterChange"
+        @clear="onFilterChange"
+      />
+      <template #actions>
+        <el-button size="small" type="primary" @click="onFilterChange">查询</el-button>
+        <el-button size="small" text @click="resetFilters">重置</el-button>
+      </template>
+    </FilterBar>
+
     <!-- 左列表只放关键信息，右面板放细节：不靠列表一行塞全部字段 -->
     <div class="workbench">
       <section class="workbench__list">
@@ -557,35 +619,40 @@ onMounted(load);
     </div>
     </template>
 
-    <div class="panel" style="margin-top: 16px">
-      <div class="panel__head">
-        <span class="panel__title">待决问题</span>
-        <span class="panel__count">{{ openQuestions.length }}</span>
-      </div>
-      <div class="toolbar">
-        <el-button size="small" type="primary" plain @click="openQuestionDialog">登记待决问题</el-button>
-      </div>
-      <EmptyState v-if="openQuestions.length === 0" description="无" :height="'80px'" />
-      <el-table v-else :data="openQuestions" size="small">
-        <el-table-column prop="text" label="问题" min-width="240" show-overflow-tooltip />
-        <el-table-column label="场景" width="100">
-          <template #default="{ row }">{{ QUESTION_SCENE_TEXT[row.raised_in] || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="提出" width="110">
-          <template #default="{ row }">{{ row.asked_by || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="参与" width="160" show-overflow-tooltip>
-          <template #default="{ row }">{{ (row.participants || []).join('、') || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="240">
-          <template #default="{ row }">
-            <el-button size="small" text type="primary" @click="openQuestionDetail(row)">讨论</el-button>
-            <el-button size="small" text type="primary" @click="answerQuestionRow(row)">填写结论</el-button>
-            <el-button size="small" text @click="dropQuestionRow(row)">作废</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </div>
+    <!-- 待决问题不是需求：会上/沟通里还没定的事，先记下来，讨论后填结论或作废。默认收起。 -->
+    <el-collapse class="question-panel" :model-value="questionPanelOpen" @change="(v) => (questionPanelOpen = v[0] || '')">
+      <el-collapse-item name="questions">
+        <template #title>
+          <span class="panel__title">待决问题（{{ openQuestions.length }}）</span>
+          <span class="muted question-panel__hint">
+            　还没定的事先记在这里，讨论后填结论或作废；它不是需求，不进上面的列表
+          </span>
+        </template>
+        <div class="toolbar">
+          <el-button size="small" type="primary" plain @click="openQuestionDialog">登记待决问题</el-button>
+        </div>
+        <EmptyState v-if="openQuestions.length === 0" description="无" :height="'80px'" />
+        <el-table v-else :data="openQuestions" size="small">
+          <el-table-column prop="text" label="问题" min-width="240" show-overflow-tooltip />
+          <el-table-column label="场景" width="100">
+            <template #default="{ row }">{{ QUESTION_SCENE_TEXT[row.raised_in] || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="提出" width="110">
+            <template #default="{ row }">{{ row.asked_by || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="参与" width="160" show-overflow-tooltip>
+            <template #default="{ row }">{{ (row.participants || []).join('、') || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="240">
+            <template #default="{ row }">
+              <el-button size="small" text type="primary" @click="openQuestionDetail(row)">讨论</el-button>
+              <el-button size="small" text type="primary" @click="answerQuestionRow(row)">填写结论</el-button>
+              <el-button size="small" text @click="dropQuestionRow(row)">作废</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-collapse-item>
+    </el-collapse>
 
     <el-dialog v-model="questionDialog" title="登记待决问题" width="520px">
       <el-form label-width="96px">
@@ -717,6 +784,19 @@ onMounted(load);
 .list-pager {
   margin-top: 12px;
   justify-content: flex-end;
+}
+
+.list-filter {
+  margin-bottom: 12px;
+}
+
+.question-panel {
+  margin-top: 16px;
+  border: none;
+}
+
+.question-panel__hint {
+  font-weight: 400;
 }
 
 /* 左列表 + 右详情：列表只放关键信息，细节在右侧面板看 */

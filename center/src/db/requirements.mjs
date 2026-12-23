@@ -157,6 +157,18 @@ export function listRequirements(db, query = {}) {
     clauses.push('kind = ?');
     params.push(kind);
   }
+  // 关键词：原文或标识命中即可（列表筛选）。
+  const keyword = pick(query, 'q');
+  if (keyword) {
+    clauses.push('(raw_text LIKE ? OR requirement_id LIKE ?)');
+    params.push(`%${keyword}%`, `%${keyword}%`);
+  }
+  // 提出人：模糊匹配，老数据可能空着。
+  const author = pick(query, 'author');
+  if (author) {
+    clauses.push('author LIKE ?');
+    params.push(`%${author}%`);
+  }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
 
