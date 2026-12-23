@@ -87,7 +87,19 @@ const DEFAULT_ROLE_TEMPLATES = [
   { key: 'publisher', label: '发布者', roles: ['publisher'], note: '发布制品' },
 ];
 
-const ACTOR_TYPE_TEXT = { human: '人类', agent: 'Agent', service: '服务', system: '系统' };
+// 角色按「能干什么」呈现：owner/reviewer 这类角色名太绕，直接写能做的事。
+// 提交仍写显式 roles，后端契约与 policy.mjs 的映射不变。
+const ROLE_OPTIONS = [
+  { role: 'owner', label: '管理项目', desc: '改成员与角色、确认决定、改项目设置' },
+  { role: 'direction', label: '管主干', desc: '确认或退役主干条目与变更' },
+  { role: 'reviewer', label: '做评审', desc: '记录评审结论' },
+  { role: 'contributor', label: '做任务', desc: '认领任务、提交成果' },
+  { role: 'publisher', label: '发制品', desc: '发布契约与制品' },
+  { role: 'observer', label: '只读关注', desc: '不执行动作，只看' },
+];
+
+// 主体类型只给非人主体用：人不再显示「人类」（用户反馈：看着诡异）。
+const ACTOR_TYPE_TEXT = { human: '', agent: 'Agent', service: '服务', system: '系统' };
 
 const loading = ref(false);
 const members = ref([]);
@@ -107,7 +119,8 @@ const actorSearch = ref('');
 const dialogVisible = ref(false);
 const saving = ref(false);
 const editingActorId = ref('');
-const form = reactive({ actor_id: '', roles: [], reason: '' });
+// 一次可以添加多个主体：actor_ids 是数组，提交时逐个 upsert。
+const form = reactive({ actor_ids: [], roles: [], reason: '' });
 
 const removing = ref(false);
 const diagActorId = ref('');
@@ -127,7 +140,21 @@ function roleLabel(role) {
 }
 
 function typeText(type) {
-  return ACTOR_TYPE_TEXT[type] || type || '—';
+  if (!type || type === 'human') return '';
+  return ACTOR_TYPE_TEXT[type] || type;
+}
+
+/** 名称 + 非人主体标注：只在非人主体后面加括号，人不加。 */
+function nameWithType(name, type) {
+  const suffix = typeText(type);
+  return suffix ? `${name}（${suffix}）` : name;
+}
+
+/** 下拉项、成员列表统一用：名称（非人主体带括号标注）。 */
+function actorLabel(actor) {
+  if (!actor) return '';
+  const name = actor.display_name || actor.username || actor.actor_id || '';
+  return nameWithType(name, actor.type);
 }
 
 function actionLabel(action) {
@@ -214,23 +241,25 @@ function canRemove(member) {
   return true;
 }
 
-/** 当前勾选的角色是否正好等于某个模板（模板高亮；否则显示“自定义”）。 */
-const matchedTemplate = computed(() => {
-  const picked = [...form.roles].sort().join(',');
-  const hit = roleTemplates.value.find(
-    (tpl) => [...(tpl.roles || [])].sort().join(',') === picked,
-  );
-  return hit ? hit.key : 'custom';
-});
+/**
+ * 搜索匹配姓名 / 拼音账号 / actor_id / 单位。
+ * 输入 li 要能匹配 lijiawang、lixiaokun；输入 renwenjia 要能匹配任文嘉。
+ */
+function actorMatches(actor, keyword) {
+  if (!keyword) return true;
+  return [actor.display_name, actor.username, actor.actor_id, actor.org]
+    .some((value) => String(value || '').toLowerCase().includes(keyword));
+}
 
 const actorOptions = computed(() => {
   const keyword = actorSearch.value.trim().toLowerCase();
-  return actors.value.filter((one) => {
-    if (!keyword) return true;
-    return String(one.display_name || '').toLowerCase().includes(keyword)
-      || String(one.actor_id || '').toLowerCase().includes(keyword);
-  });
+  return actors.value.filter((one) => actorMatches(one, keyword));
 });
+
+/** 用 filter-method 接管过滤：el-select 自带过滤只比 label，拼音账号搜不到。 */
+function onActorSearch(query) {
+  actorSearch.value = String(query || '');
+}
 
 async function loadMembers() {
   loading.value = true;
@@ -290,7 +319,7 @@ async function loadAll() {
 
 function openAdd() {
   editingActorId.value = '';
-  Object.assign(form, { actor_id: '', roles: [], reason: '' });
+  Object.assign(form, { actor_ids: [], roles: [], reason: '' });
   actorSearch.value = '';
   dialogVisible.value = true;
 }
@@ -303,37 +332,50 @@ function openAddWithTemplate(template) {
 function openEdit(member) {
   editingActorId.value = member.actor_id;
   Object.assign(form, {
-    actor_id: member.actor_id,
+    actor_ids: [member.actor_id],
     roles: [...member.roles],
     reason: '',
   });
   dialogVisible.value = true;
 }
 
-function applyTemplate(template) {
-  form.roles = [...(template.roles || [])];
-}
-
 async function submit() {
-  if (!editingActorId.value && !form.actor_id) {
+  const ids = editingActorId.value ? [editingActorId.value] : [...form.actor_ids];
+  if (!ids.length) {
     ElMessage.warning('请选择要添加的主体');
     return;
   }
   if (!form.roles.length) {
-    ElMessage.warning('至少选择一个角色');
+    ElMessage.warning('至少选择一项角色');
     return;
   }
   saving.value = true;
+  const done = [];
+  const failed = [];
   try {
-    const payload = { actor_id: form.actor_id, roles: [...form.roles] };
-    if (form.reason.trim()) payload.reason = form.reason.trim();
-    const result = await api.addMember(projectId.value, payload);
-    const name = actors.value.find((one) => one.actor_id === form.actor_id)?.display_name
-      || form.actor_id;
-    if (result?.unchanged) ElMessage.info('角色未变化');
-    else ElMessage.success(editingActorId.value ? `已更新 ${name} 的角色` : `已添加 ${name}`);
-    dialogVisible.value = false;
-    await loadMembers();
+    for (const actorId of ids) {
+      const name = actorLabel(actors.value.find((one) => one.actor_id === actorId)) || actorId;
+      try {
+        const payload = { actor_id: actorId, roles: [...form.roles] };
+        if (form.reason.trim()) payload.reason = form.reason.trim();
+        const result = await api.addMember(projectId.value, payload);
+        if (result?.unchanged) failed.push(`${name}：角色未变化`);
+        else done.push(name);
+      } catch (err) {
+        failed.push(`${name}：${errorMessage(err, '添加失败')}`);
+      }
+    }
+    if (done.length) {
+      ElMessage.success(editingActorId.value
+        ? `已更新 ${done.join('、')} 的角色`
+        : `已添加 ${done.length} 位成员：${done.join('、')}`);
+    }
+    if (failed.length) ElMessage.warning(`未处理 ${failed.length} 个：${failed.join('；')}`);
+    // 一个都没加成功时保留对话框与已选项，方便改了原因/角色再点一次。
+    if (done.length) {
+      dialogVisible.value = false;
+      await loadMembers();
+    }
   } catch (err) {
     ElMessage.error(errorMessage(err, '保存成员失败'));
   } finally {
@@ -532,15 +574,12 @@ onBeforeUnmount(() => {
         <el-table-column label="主体" min-width="200">
           <template #default="{ row }">
             <div class="member-name">
-              <span>{{ row.display_name }}</span>
+              <span>{{ nameWithType(row.display_name, row.type) }}</span>
               <el-tag v-if="row.is_self" size="small" type="primary" effect="plain">我</el-tag>
               <el-tag v-if="row.is_admin" size="small" type="warning" effect="plain">系统管理员</el-tag>
             </div>
             <IdText :id="row.actor_id" muted />
           </template>
-        </el-table-column>
-        <el-table-column label="类型" width="90">
-          <template #default="{ row }">{{ typeText(row.type) }}</template>
         </el-table-column>
         <el-table-column label="角色" min-width="220">
           <template #default="{ row }">
@@ -594,12 +633,11 @@ onBeforeUnmount(() => {
           <div class="member-card__head">
             <div>
               <div class="member-name">
-                <span>{{ member.display_name }}</span>
+                <span>{{ nameWithType(member.display_name, member.type) }}</span>
                 <el-tag v-if="member.is_self" size="small" type="primary" effect="plain">我</el-tag>
               </div>
               <IdText :id="member.actor_id" muted />
             </div>
-            <el-tag size="small" effect="plain">{{ typeText(member.type) }}</el-tag>
           </div>
           <div class="member-card__roles">
             <el-tag v-for="label in member.role_labels" :key="label" size="small" class="role-tag">
@@ -644,7 +682,7 @@ onBeforeUnmount(() => {
       <el-card v-if="diagMember" shadow="never" class="card-gap diag-card">
         <template #header>
           <div class="diag-head">
-            <span>{{ diagMember.display_name }} · 权限诊断</span>
+            <span>{{ nameWithType(diagMember.display_name, diagMember.type) }} · 权限诊断</span>
             <el-button size="small" text @click="diagActorId = ''">收起</el-button>
           </div>
         </template>
@@ -713,11 +751,15 @@ onBeforeUnmount(() => {
       <el-form label-width="96px">
         <el-form-item label="主体">
           <el-select
-            v-model="form.actor_id"
+            v-model="form.actor_ids"
+            multiple
+            collapse-tags
+            collapse-tags-tooltip
             filterable
+            :filter-method="onActorSearch"
             :loading="actorsLoading"
             :disabled="Boolean(editingActorId)"
-            placeholder="搜索姓名或 actor_id"
+            placeholder="搜索姓名、拼音账号或 actor_id，可多选"
             style="width: 100%"
             @visible-change="(open) => open && (actorSearch = '')"
           >
@@ -725,12 +767,12 @@ onBeforeUnmount(() => {
               v-for="actor in actorOptions"
               :key="actor.actor_id"
               :value="actor.actor_id"
-              :label="`${actor.display_name || actor.actor_id}（${typeText(actor.type)}）`"
+              :label="actorLabel(actor)"
               :disabled="memberIds.has(actor.actor_id)"
             >
               <div class="actor-option">
-                <span>{{ actor.display_name || actor.actor_id }}</span>
-                <el-tag size="small" effect="plain">{{ typeText(actor.type) }}</el-tag>
+                <span>{{ actorLabel(actor) }}</span>
+                <span v-if="actor.username" class="muted">{{ actor.username }}</span>
                 <span class="mono muted">{{ shortId(actor.actor_id) }}</span>
                 <el-tag v-if="memberIds.has(actor.actor_id)" size="small" type="info" effect="plain">
                   已在项目中
@@ -751,28 +793,16 @@ onBeforeUnmount(() => {
           </el-select>
         </el-form-item>
 
-        <el-form-item label="角色模板">
-          <div class="template-picker">
-            <el-button
-              v-for="template in roleTemplates"
-              :key="template.key"
-              size="small"
-              :type="matchedTemplate === template.key ? 'primary' : 'default'"
-              plain
-              @click="applyTemplate(template)"
-            >
-              {{ template.label }}
-            </el-button>
-            <el-tag v-if="matchedTemplate === 'custom' && form.roles.length" size="small" type="info">
-              自定义
-            </el-tag>
-          </div>
-        </el-form-item>
-
         <el-form-item label="角色">
           <el-checkbox-group v-model="form.roles" class="role-picker">
-            <el-checkbox v-for="(label, role) in ROLE_LABELS" :key="role" :value="role">
-              {{ label }}（{{ role }}）
+            <el-checkbox
+              v-for="option in ROLE_OPTIONS"
+              :key="option.role"
+              :value="option.role"
+              class="role-option"
+            >
+              <span class="role-option__label">{{ option.label }}</span>
+              <span class="role-option__desc">{{ option.desc }}</span>
             </el-checkbox>
           </el-checkbox-group>
         </el-form-item>
@@ -898,12 +928,26 @@ onBeforeUnmount(() => {
   color: var(--sap-muted);
 }
 
-.template-picker,
 .role-picker {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
-  flex-wrap: wrap;
+}
+
+.role-option {
+  height: auto;
+  margin-right: 0;
+}
+
+.role-option__label {
+  margin-right: 6px;
+  font-weight: 600;
+}
+
+.role-option__desc {
+  font-size: var(--sap-font-xs);
+  color: var(--sap-muted);
 }
 
 :deep(.is-self-row) {
