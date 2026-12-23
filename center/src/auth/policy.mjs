@@ -143,6 +143,9 @@ export function assertCan(db, req, action, target = {}) {
  */
 export function assertProjectRole(db, auth, action, target = {}) {
   if (roleEnforcement() !== 'on') return { role_check: 'skipped', roles: [] };
+  // 管理员拥有一切权限：不再按项目角色卡（负责人确认）。
+  // 返回 owner 角色，让只看 roles 的调用方也拿到完整权限。
+  if (auth?.actor?.is_admin) return { role_check: 'admin', roles: ['owner'] };
   const projectId = target.project_id ?? null;
   if (!projectId) return { role_check: 'skipped', roles: [] };
   const actorId = accountableActorId(db, auth, target);

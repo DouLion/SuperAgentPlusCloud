@@ -107,6 +107,8 @@ test('角色强制 on：无 reviewer 角色被拒，授予后通过', () => {
   try {
     const project = createProject(db, { name: '角色项目 2' });
     const human = createActor(db, { type: 'human', display_name: '评审人' });
+    // 首个主体默认是管理员；这里要验的是「没有项目角色就被拒」，先摘掉管理员
+    setActorAdmin(db, human.actor_id, false);
     const token = issueCredential(db, human.actor_id, {}).token;
     const auth = assertCan(db, reqWith(token), 'review.record', { project_id: project.project_id });
 
@@ -130,12 +132,37 @@ test('角色强制 on：无 reviewer 角色被拒，授予后通过', () => {
   }
 });
 
+test('角色强制 on：管理员拥有一切权限，不需要项目角色', () => {
+  const dbPath = tempDb('role-admin');
+  const db = openStore(dbPath);
+  try {
+    const project = createProject(db, { name: '管理员项目' });
+    const admin = createActor(db, { type: 'human', display_name: '管理员' });
+    setActorAdmin(db, admin.actor_id, true);
+    const token = issueCredential(db, admin.actor_id, {}).token;
+    // 管理员不是项目成员，也没有任何项目角色
+    assert.deepEqual(projectRoles(db, admin.actor_id, project.project_id), []);
+
+    const auth = assertCan(db, reqWith(token), 'decision.confirm', { project_id: project.project_id });
+    const passed = withEnv({ SAP_ROLE_ENFORCEMENT: 'on' }, () => (
+      assertProjectRole(db, auth, 'decision.confirm', { project_id: project.project_id })
+    ));
+    assert.equal(passed.role_check, 'admin');
+    assert.deepEqual(passed.roles, ['owner']);
+  } finally {
+    db.close();
+    fs.rmSync(dbPath, { force: true });
+  }
+});
+
 test('角色强制 on：Agent 不能靠责任人角色绕过人员专属动作', () => {
   const dbPath = tempDb('role-agent');
   const db = openStore(dbPath);
   try {
     const project = createProject(db, { name: '角色项目 3' });
     const owner = createActor(db, { type: 'human', display_name: '责任人' });
+    // 首个主体默认是管理员；这里要验的是「靠 direction 角色通过」，先摘掉管理员
+    setActorAdmin(db, owner.actor_id, false);
     const agent = createActor(db, {
       type: 'agent', display_name: '编码 Agent', on_behalf_of: owner.actor_id,
       allowed_actions: ['trunk_item.confirm'], project_id: project.project_id,
