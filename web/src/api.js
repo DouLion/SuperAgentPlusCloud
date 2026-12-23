@@ -65,6 +65,18 @@ async function request(method, path, body) {
   }
 
   if (!response.ok) {
+    // token 失效/缺失：清掉本地登录态并回登录页，避免页面反复报「需要登录」
+    if (response.status === 401 && getToken()) {
+      setToken('');
+      try {
+        localStorage.removeItem('sap.identity');
+      } catch {
+        // 隐私模式下不可写，忽略
+      }
+      if (typeof window !== 'undefined' && !window.location.pathname.endsWith('/login')) {
+        window.location.assign('/sap-cloud/login');
+      }
+    }
     const message = data && data.error ? data.error : `HTTP ${response.status}`;
     const error = new Error(message);
     error.status = response.status;

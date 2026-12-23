@@ -123,7 +123,12 @@ export const ROUTES = [
     // 成员管理分页列表：关键词 / 状态 / 类型 / 角色 / 项目 / 授权码状态。
     method: 'GET',
     pattern: '/members',
-    handler: ({ db, url }) => listMembersPaged(db, Object.fromEntries(url.searchParams)),
+    handler: ({ db, url, req }) => {
+      // 管理员能看到明文授权码（随时查看/复制给成员）；其他人只拿脱敏视图
+      const resolved = resolveRequestActor(db, req);
+      const reveal = Boolean(resolved?.actor?.is_admin);
+      return listMembersPaged(db, Object.fromEntries(url.searchParams), { reveal });
+    },
   },
   {
     method: 'POST',

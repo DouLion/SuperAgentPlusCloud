@@ -524,6 +524,7 @@ CREATE TABLE IF NOT EXISTS actor_credentials (
   credential_id TEXT PRIMARY KEY,
   actor_id      TEXT NOT NULL REFERENCES actors (actor_id),
   token_hash    TEXT NOT NULL UNIQUE,
+  token_plain   TEXT,
   label         TEXT,
   expires_at    TEXT,
   revoked_at    TEXT,

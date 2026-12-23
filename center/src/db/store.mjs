@@ -354,6 +354,8 @@ export function migrate(db = openStore()) {
   ensureColumn(db, 'actors', 'password_hash', 'TEXT');
   // 组织归属：北京 / 河南分公司 / 湖南分公司，用于成员页分组查看。
   ensureColumn(db, 'actors', 'org', 'TEXT');
+  // 授权码明文：管理员需要随时查看并复制给成员（内网自用）。
+  ensureColumn(db, 'actor_credentials', 'token_plain', 'TEXT');
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS uq_actors_username ON actors (username) WHERE username IS NOT NULL');
   // LLM 多模型（P16）：旧库补建表；is_default 保证同一时刻只有一个当前模型。
   db.exec(`CREATE TABLE IF NOT EXISTS llm_models (

@@ -55,12 +55,22 @@ try {
   identity.value = null;
 }
 
-/** 授权码脱敏：非管理员只看首位 + *** */
+/** 授权码脱敏：非管理员只看首尾各 4 位，中间用 *** */
 function maskCredential(value) {
   const text = String(value || '');
   if (!text) return '';
   if (isAdmin.value) return text;
-  return `${text.slice(0, 1)}***`;
+  if (text.length <= 12) return `${text.slice(0, 2)}***`;
+  return `${text.slice(0, 4)}***${text.slice(-4)}`;
+}
+
+async function copyCredential(value) {
+  try {
+    await navigator.clipboard.writeText(String(value || ''));
+    ElMessage.success('已复制授权码');
+  } catch {
+    ElMessage.error('复制失败，请手动选择');
+  }
 }
 
 function openEdit(row) {
@@ -433,10 +443,20 @@ onMounted(load);
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="授权码" width="160">
+        <el-table-column label="授权码" width="300">
           <template #default="{ row }">
-            <!-- 统一只暴露 sap_ 凭据，不再显示 cred_ 内部 ID -->
-            <el-tag v-if="row.credential" size="small" type="success" effect="plain">已发码</el-tag>
+            <template v-if="row.credential">
+              <span v-if="isAdmin" class="credential-full">
+                <span class="mono">{{ row.credential.token_plain || row.credential.credential_id }}</span>
+                <el-button
+                  size="small"
+                  text
+                  type="primary"
+                  @click="copyCredential(row.credential.token_plain || row.credential.credential_id)"
+                >复制</el-button>
+              </span>
+              <span v-else class="mono">{{ maskCredential(row.credential.token_plain || row.credential.credential_id) }}</span>
+            </template>
             <span v-else class="muted">未发码</span>
           </template>
         </el-table-column>
@@ -578,6 +598,12 @@ onMounted(load);
   align-items: center;
   gap: 2px;
   white-space: nowrap;
+}
+
+.credential-full {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .filters {

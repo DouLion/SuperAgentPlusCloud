@@ -226,7 +226,7 @@ export function listActors(db, query = {}) {
  * 成员管理分页查询：关键词 / 状态 / 类型 / 角色 / 项目 / 是否有有效授权码。
  * 每行附带当前有效凭证与项目角色，避免前端再逐个查。
  */
-export function listMembersPaged(db, query = {}) {
+export function listMembersPaged(db, query = {}, options = {}) {
   const page = Math.max(1, Number(pick(query, 'page') ?? 1) || 1);
   const pageSize = Math.min(100, Math.max(1, Number(pick(query, 'page_size', 'pageSize') ?? 20) || 20));
   const keyword = String(pick(query, 'keyword', 'q') ?? '').trim();
@@ -277,7 +277,7 @@ export function listMembersPaged(db, query = {}) {
 
   const items = rows.map((row) => {
     const actor = parseActor(row);
-    const credentialRow = db.prepare(`SELECT credential_id, label, last_used_at, created_at
+    const credentialRow = db.prepare(`SELECT credential_id, token_plain, label, last_used_at, created_at
       FROM actor_credentials WHERE actor_id = ? AND revoked_at IS NULL
       ORDER BY created_at DESC LIMIT 1`).get(row.actor_id);
     const memberships = db.prepare(`SELECT pm.project_id, pm.roles, p.name AS project_name
@@ -285,7 +285,12 @@ export function listMembersPaged(db, query = {}) {
       WHERE pm.actor_id = ? ORDER BY pm.added_at ASC`).all(row.actor_id);
     return {
       ...actor,
-      credential: credentialRow ?? null,
+      // 只有管理员能看到明文授权码，其他调用方拿不到 token_plain
+      credential: credentialRow
+        ? (options.reveal
+          ? credentialRow
+          : { ...credentialRow, token_plain: undefined })
+        : null,
       projects: memberships.map((item) => ({
         project_id: item.project_id,
         project_name: item.project_name,
@@ -469,9 +474,9 @@ export function issueCredential(db, actorId, input = {}) {
   const token = `sap_${crypto.randomBytes(24).toString('hex')}`;
   const now = nowIso();
   db.prepare(`INSERT INTO actor_credentials (
-    credential_id, actor_id, token_hash, label, expires_at, revoked_at, last_used_at, created_at
-  ) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)`).run(
-    credentialId, actorId, hashToken(token), pick(input, 'label'),
+    credential_id, actor_id, token_hash, token_plain, label, expires_at, revoked_at, last_used_at, created_at
+  ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?)`).run(
+    credentialId, actorId, hashToken(token), token, pick(input, 'label'),
     pick(input, 'expires_at', 'expiresAt'), now,
   );
   appendDefinitionEvent(db, {
