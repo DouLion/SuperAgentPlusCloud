@@ -20,7 +20,9 @@ function normalizeProjectId(value) {
 const selectedProjectId = ref(normalizeProjectId(localStorage.getItem('sap.projectId')));
 // 当前是平台侧还是项目侧：URL 带 project_id 就是项目侧
 const inProject = computed(() => Boolean(normalizeProjectId(route.query.project_id)));
-const ai = appState.ai;
+// 必须用 computed：appState.ai 会被 refreshAiHealth 整体替换，
+// 直接解构会拿到旧对象快照，导致「AI 未配置」永远不更新。
+const ai = computed(() => appState.ai);
 const aiLoading = ref(false);
 const collapsed = ref(false);
 
@@ -44,7 +46,8 @@ const filteredProjects = computed(() => {
   if (!keyword) return projects.value;
   return projects.value.filter((project) => project.name.toLowerCase().includes(keyword));
 });
-const aiText = computed(() => (ai.configured ? `AI 已配置：${ai.model}` : 'AI 未配置'));
+// ai 是 computed，在 JS 里访问必须带 .value（模板里才会自动解包）
+const aiText = computed(() => (ai.value.configured ? `AI 已配置：${ai.value.model}` : 'AI 未配置'));
 
 const navGroups = computed(() => {
   const id = selectedProjectId.value;
@@ -92,6 +95,16 @@ function toggleGroup(group) {
   groupState.value = { ...groupState.value, [group.title]: next };
 }
 
+/**
+ * 主域是否处于选中态：点主域自己，或点了它下面任何一个子域。
+ * 之前只比对 group.route，导致点「令牌」时「中转站」不高亮。
+ */
+function isGroupCurrent(group) {
+  const menu = activeMenu.value;
+  if (group.route && menu === group.route) return true;
+  return (group.items || []).some((item) => item.name === menu);
+}
+
 /** 域标题点击：单页域（有 route）直接跳转，分组域展开/折叠。 */
 function onGroupClick(group) {
   if (group.route) {
@@ -109,8 +122,8 @@ const activeMenu = computed(() => {
   if (path === '/platform/consensus') return 'consensus';
   if (path === '/platform/members') return 'members';
   if (path === '/platform/llm') return 'llm-models';
-  if (path === '/platform/token') return 'platform-token';
-  if (path === '/platform/model-grants') return 'model-grants';
+  if (path === '/platform/llm-router/grants') return 'relay-grants';
+  if (path === '/platform/llm-router/token') return 'relay-token';
   if (path === '/platform/ip-guard') return 'ip-guard';
   if (path === '/platform/setting') return 'settings';
   if (path === '/projects') return 'projects';
@@ -420,7 +433,7 @@ function onFeedbackSuccess(payload) {
           <div
             v-if="!collapsed"
             class="nav-group"
-            :class="{ 'is-current': group.route && activeMenu === group.route }"
+            :class="{ 'is-current': isGroupCurrent(group) }"
             @click="onGroupClick(group)"
           >
             <el-icon v-if="group.icon" class="nav-group__icon"><component :is="group.icon" /></el-icon>
@@ -430,7 +443,7 @@ function onFeedbackSuccess(payload) {
               <ArrowDown />
             </el-icon>
           </div>
-          <template v-if="collapsed || isGroupOpen(group)">
+          <div v-if="collapsed || isGroupOpen(group)" class="nav-group__children">
             <el-menu-item
               v-for="item in group.items"
               :key="item.name"
@@ -439,7 +452,7 @@ function onFeedbackSuccess(payload) {
               <el-icon v-if="item.icon"><component :is="item.icon" /></el-icon>
               <template #title>{{ item.title }}</template>
             </el-menu-item>
-          </template>
+          </div>
         </template>
 
       </el-menu>
@@ -735,6 +748,34 @@ function onFeedbackSuccess(payload) {
   font-size: 12px;
   color: var(--sap-muted);
   padding-left: 20px;
+}
+
+/* 子域：比主域矮、缩进一档、间距收紧，展开时整块有底色 */
+.app-menu :deep(.el-menu-item) {
+  height: 32px;
+  line-height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding-left: 40px !important;
+  /* 子域比主域（15px）小一号 */
+  font-size: 13px;
+  border-radius: var(--sap-radius);
+}
+
+.app-menu :deep(.el-menu-item.is-active) {
+  background: var(--sap-primary-soft);
+  color: var(--sap-primary);
+  font-weight: 600;
+}
+
+/* 展开的子域块整体给一层底色，和主域拉开 */
+.nav-group__children {
+  background: var(--sap-bg-hover);
+  border-radius: var(--sap-radius);
+  padding: 2px 0;
+  /* 收窄到与主域选中态同宽，不超出它 */
+  /* 比主域再收窄 4px，色块边界更内收 */
+  margin: 0 12px var(--sap-gap);
 }
 
 /* 子域图标比域小一号，避免层级倒置 */

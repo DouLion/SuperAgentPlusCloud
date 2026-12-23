@@ -177,22 +177,14 @@ export function globalNavGroups() {
       items: [],
     },
     {
-      title: '令牌',
-      icon: 'Key',
-      route: 'platform-token',
-      items: [],
-    },
-    {
-      title: '授权',
-      icon: 'Unlock',
-      route: 'model-grants',
-      items: [],
-    },
-    {
-      title: '来源',
+      title: '中转站',
       icon: 'Connection',
-      route: 'ip-guard',
-      items: [],
+      route: 'relay-grants',
+      items: [
+        { name: 'relay-grants', title: '模型授权' },
+        { name: 'relay-token', title: '令牌' },
+        { name: 'ip-guard', title: '来源管控' },
+      ],
     },
     {
       title: '设置',

@@ -50,8 +50,9 @@ const routes = [
   { path: '/platform/consensus', name: 'consensus', component: Consensus, meta: { title: '共识' } },
   { path: '/platform/members', name: 'members', component: Members, meta: { title: '成员' } },
   { path: '/platform/llm', name: 'llm-models', component: LlmModels, meta: { title: '模型' } },
-  { path: '/platform/token', name: 'platform-token', component: PlatformToken, meta: { title: '令牌' } },
-  { path: '/platform/model-grants', name: 'model-grants', component: ModelGrants, meta: { title: '模型授权' } },
+  // 中转站：/grants 管「谁能用哪个模型」，/token 管「凭据与调用统计」
+  { path: '/platform/llm-router/grants', name: 'relay-grants', component: ModelGrants, meta: { title: '模型授权' } },
+  { path: '/platform/llm-router/token', name: 'relay-token', component: PlatformToken, meta: { title: '令牌' } },
   { path: '/platform/ip-guard', name: 'ip-guard', component: IpGuard, meta: { title: '来源管控' } },
   { path: '/platform/setting', name: 'settings', component: Settings, meta: { title: '设置' } },
   // P0 全局页：跨项目聚合，深链直接可用（/today?project_id=prj_x、/search?q=...）。
