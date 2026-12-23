@@ -268,7 +268,8 @@ async function closeRequirement(row) {
     return;
   }
   try {
-    await api.decideRequirement(row.requirement_id, { conclusion: 'rejected', reason });
+    // api.js 里这个方法叫 createDecision（POST /requirements/:id/decision）
+    await api.createDecision(row.requirement_id, { conclusion: 'rejected', reason });
     ElMessage.success('已关闭');
     await load();
   } catch (err) {
