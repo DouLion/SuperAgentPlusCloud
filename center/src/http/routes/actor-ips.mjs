@@ -16,7 +16,7 @@ function isBootstrapOpen(db) {
 }
 
 /**
- * IP 管理动作：当前主体必须是管理员人类。
+ * IP 管理动作：当前主体必须是人员管理员。
  * @returns {{auth: object}|{error: object}}
  */
 function requireAdmin(db, req, action = 'actor.manage') {
@@ -34,7 +34,7 @@ function requireAdmin(db, req, action = 'actor.manage') {
     return {
       error: {
         status: 403,
-        body: { ok: false, code: 'HUMAN_ACTION_REQUIRED', error: `${action} 只能由人类执行` },
+        body: { ok: false, code: 'HUMAN_ACTION_REQUIRED', error: `${action} 只能由人员执行` },
       },
     };
   }

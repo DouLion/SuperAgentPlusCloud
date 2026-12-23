@@ -76,7 +76,7 @@ test('主体：可授予与取消管理员，Agent 不能被设为管理员', ()
     const agent = createActor(db, {
       type: 'agent', display_name: 'Agent', on_behalf_of: human.actor_id,
     });
-    assert.throws(() => setActorAdmin(db, agent.actor_id, true), /管理员必须是人类/);
+    assert.throws(() => setActorAdmin(db, agent.actor_id, true), /管理员必须是人员/);
   } finally {
     db.close();
     fs.rmSync(dbPath, { force: true });
@@ -130,7 +130,7 @@ test('角色强制 on：无 reviewer 角色被拒，授予后通过', () => {
   }
 });
 
-test('角色强制 on：Agent 不能靠责任人角色绕过人类专属动作', () => {
+test('角色强制 on：Agent 不能靠责任人角色绕过人员专属动作', () => {
   const dbPath = tempDb('role-agent');
   const db = openStore(dbPath);
   try {
@@ -143,7 +143,7 @@ test('角色强制 on：Agent 不能靠责任人角色绕过人类专属动作',
     const token = issueCredential(db, agent.actor_id, {}).token;
     addMember(db, project.project_id, { actor_id: owner.actor_id, roles: ['direction'] });
 
-    // 责任人拥有 direction 角色，但动作本身只能由人类执行，Agent 依然被拒。
+    // 责任人拥有 direction 角色，但动作本身只能由人员执行，Agent 依然被拒。
     withEnv({ SAP_ROLE_ENFORCEMENT: 'on' }, () => {
       assert.throws(
         () => assertCan(db, reqWith(token), 'trunk_item.confirm', { project_id: project.project_id }),
@@ -151,7 +151,7 @@ test('角色强制 on：Agent 不能靠责任人角色绕过人类专属动作',
       );
     });
 
-    // 人类本人持有 direction 角色时可通过角色校验。
+    // 人员本人持有 direction 角色时可通过角色校验。
     const ownerToken = issueCredential(db, owner.actor_id, {}).token;
     const auth = assertCan(db, reqWith(ownerToken), 'trunk_item.confirm', { project_id: project.project_id });
     const passed = withEnv({ SAP_ROLE_ENFORCEMENT: 'on' }, () => (

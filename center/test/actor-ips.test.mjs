@@ -26,7 +26,7 @@ let db;
 let server;
 let base;
 
-/** 建一个人类成员。 */
+/** 建一个人员主体。 */
 function member(displayName, org) {
   return createActor(db, { type: 'human', display_name: displayName, org });
 }

@@ -241,7 +241,7 @@ export function reviewPermissionDetail(db, req, { task, submission, actorId } = 
       assertCan(db, req, 'review.record', { project_id: projectId });
     } catch (error) {
       if (error?.code === 'HUMAN_ACTION_REQUIRED') {
-        return detail('not_authenticated', `评审仅限人类主体，当前主体是 ${actor.type}`, requiredRoles, actor.type);
+        return detail('not_authenticated', `评审仅限人员主体，当前主体是 ${actor.type}`, requiredRoles, actor.type);
       }
       return detail('not_authenticated', String(error?.message ?? '鉴权失败'), requiredRoles, actor.type);
     }

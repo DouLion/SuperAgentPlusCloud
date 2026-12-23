@@ -36,7 +36,7 @@ P1-brief 的方向正确（三栏工作台 + 评论 + 记忆面板 + 零依赖 M
 | 角色 | 标识 | 典型场景 | 核心诉求 | 不关心 |
 |---|---|---|---|---|
 | **S 提交者** | `submissions.submitted_by` 对应的 actor（人或 Agent） | 提交被打回，想知道“哪条完成条件没过、证据缺什么” | 一眼看到打回理由与对应完成条件，能补证据再提交 | 权限矩阵、diff 高亮主题 |
-| **V 评审者** | 项目 `reviewer` / `owner` 角色的人类 actor | 10 分钟内判断“这个提交能不能确认通过” | 依据、证据、完成条件三件事在同一屏，结论可引用 | 实时协同、审批流配置 |
+| **V 评审者** | 项目 `reviewer` / `owner` 角色的人员 actor | 10 分钟内判断“这个提交能不能确认通过” | 依据、证据、完成条件三件事在同一屏，结论可引用 | 实时协同、审批流配置 |
 | **A Agent** | `actors.type='agent'` | 提交前自检、读评审结论后返工 | 能读到结构化结论与证据缺口，不能自己确认通过 | 评论排版、动画 |
 
 > 说明：Agent 可以提交、可以评论、可以读评审结论；**不能**写 `reviews`（`review.record` 属 `HUMAN_ONLY`，见 `center/src/auth/policy.mjs:9`）。
@@ -201,7 +201,7 @@ P1-brief 的方向正确（三栏工作台 + 评论 + 记忆面板 + 零依赖 M
 
 | 主体 | 能否评论 | 规则 |
 |---|---|---|
-| 人类 actor（active） | 能 | 不要求项目角色；评论不改变业务状态 |
+| 人员 actor（active） | 能 | 不要求项目角色；评论不改变业务状态 |
 | Agent actor（active） | 能 | 不要求委派；必须写 `author_type='agent'`，UI 显示“建议”标签 |
 | 停用 actor | 不能 | 403 `ACTOR_INACTIVE` |
 | 无 token（legacy） | 能（兼容期） | `author_id` 必填；缺失返回 400 `COMMENT_AUTHOR_REQUIRED` |
@@ -253,7 +253,7 @@ P1-brief 的方向正确（三栏工作台 + 评论 + 记忆面板 + 零依赖 M
 
 ### 4.1 角色
 
-项目负责人（`owner` / `direction` 角色，或任何 active 人类 actor）。
+项目负责人（`owner` / `direction` 角色，或任何 active 人员 actor）。
 
 ### 4.2 故事
 
@@ -334,7 +334,7 @@ P1-brief 的方向正确（三栏工作台 + 评论 + 记忆面板 + 零依赖 M
 | `sap_create_requirement` | 把用户原话登记为需求（草稿） | **写** | 是 | actor active；`status` 只能 `submitted` |
 | `sap_create_task` | 拆解任务草稿 | **写** | 是 | `done_when` 非空；`serves_item_ids` 校验存在 |
 | `sap_submit` | 登记提交（commit_refs + 自测证据） | **写** | 是 | 任务 `claimed`；`commit_refs` 非空 |
-| `sap_review` | 写评审结论 | **写** | 是 | **仅人类**；`review.record` 角色 |
+| `sap_review` | 写评审结论 | **写** | 是 | **仅人员**；`review.record` 角色 |
 | `sap_add_comment` | 追加讨论 | **写** | 是 | actor active；正文 1–4000 |
 | `sap_quick_change` | 低影响快速通道 | **写** | 是 | `kind` 白名单；委派校验 |
 
@@ -351,10 +351,10 @@ P1-brief 的方向正确（三栏工作台 + 评论 + 记忆面板 + 零依赖 M
 |---|---|
 | 主体 | 必须解析出 actor（`SAP_ACTOR_ID` 或 Bearer token）；解析失败 401 `AUTH_REQUIRED` |
 | 委派 | `actors.type='agent'` 且动作需要委派时，走 Center 现有 `assertCan`，无委派 403 `DELEGATION_REQUIRED` |
-| 人类专属 | `review.record` / `decision.confirm` / `trunk_item.confirm` 等 `HUMAN_ONLY` 动作，Agent 一律 403 `HUMAN_ACTION_REQUIRED` |
+| 人员专属 | `review.record` / `decision.confirm` / `trunk_item.confirm` 等 `HUMAN_ONLY` 动作，Agent 一律 403 `HUMAN_ACTION_REQUIRED` |
 | 事件 | 每次写操作在 Center 写 `events`（`event_type`、`object_type`、`object_id`、`actor_id`、`reason`），返回 `event_id` |
 | 幂等 | 支持 `command_id`；重复调用返回首次结果，不重复写事件 |
-| 建议 vs 确认 | Agent 写入的对象 `status` 只能是流程起点；`confirmed_by` 必须是委派人类，不能是 Agent 自己 |
+| 建议 vs 确认 | Agent 写入的对象 `status` 只能是流程起点；`confirmed_by` 必须是委派人员，不能是 Agent 自己 |
 | 错误 | 失败返回 MCP `isError: true` + `{ code, error, http_status }`，中文原因 |
 
 ### 5.4 调用链

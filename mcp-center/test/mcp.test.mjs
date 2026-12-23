@@ -211,7 +211,7 @@ function createMockCenter() {
         });
         return;
       }
-      // 人类专属：agent 主体。
+      // 人员专属：agent 主体。
       const actorMatch = /^\/actors\/([^/]+)$/.exec(apiPath);
       if (actorMatch) {
         const actorId = decodeURIComponent(actorMatch[1]);
@@ -705,7 +705,7 @@ test('sap_submit 走任务提交路由', async () => {
   assert.ok(call.headers['x-sap-command-id']);
 });
 
-test('sap_review 人类主体可写入', async () => {
+test('sap_review 人员主体可写入', async () => {
   const payload = toolJson(await callTool('sap_review', {
     submission_id: SUBMISSION_ID,
     reviewer_id: 'act_reviewer',

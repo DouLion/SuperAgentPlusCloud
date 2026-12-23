@@ -1,4 +1,4 @@
-// 能力路由（P4）：人类可为任意主体设置能力；Agent 只能声明自己的。
+// 能力路由（P4）：人员可为任意主体设置能力；Agent 只能声明自己的。
 // 能力只影响推荐排序，不产生任何授权。
 
 import { getActor } from '../../db/actors.mjs';
@@ -20,7 +20,7 @@ function requireCapabilityWriter(db, req, targetActorId) {
   if (!resolved) throw codedError('AUTH_INVALID', '凭据无效、已撤销或已过期', 401);
   const { actor } = resolved;
   if (actor.type !== 'human' && actor.actor_id !== targetActorId) {
-    throw codedError('HUMAN_ACTION_REQUIRED', '只有人类或主体本人可以设置能力', 403);
+    throw codedError('HUMAN_ACTION_REQUIRED', '只有人员或主体本人可以设置能力', 403);
   }
   return actor;
 }

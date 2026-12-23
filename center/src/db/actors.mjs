@@ -308,7 +308,7 @@ export function listMembersPaged(db, query = {}, options = {}) {
 /**
  * 新建主体。
  * - human / service：直接创建。
- * - agent：必须同时给出 on_behalf_of（人类责任人），事务内一并建立委派；缺失则 AGENT_OWNER_REQUIRED。
+ * - agent：必须同时给出 on_behalf_of（人员责任人），事务内一并建立委派；缺失则 AGENT_OWNER_REQUIRED。
  */
 export function createActor(db, input = {}) {
   const type = required(input, 'type');
@@ -349,10 +349,10 @@ export function createActor(db, input = {}) {
   if (type === 'agent') {
     const ownerId = pick(input, 'on_behalf_of', 'onBehalfOf');
     if (!ownerId) {
-      throw codedError('AGENT_OWNER_REQUIRED', 'Agent 必须绑定人类责任人：请提供 on_behalf_of', 400);
+      throw codedError('AGENT_OWNER_REQUIRED', 'Agent 必须绑定人员责任人：请提供 on_behalf_of', 400);
     }
     const owner = getActor(db, ownerId);
-    if (!owner) throw codedError('AGENT_OWNER_REQUIRED', `人类责任人不存在：${ownerId}`, 400);
+    if (!owner) throw codedError('AGENT_OWNER_REQUIRED', `人员责任人不存在：${ownerId}`, 400);
     if (owner.type !== 'human') {
       throw codedError('AGENT_OWNER_REQUIRED', `责任人必须是 human：${ownerId}`, 400);
     }
@@ -404,7 +404,7 @@ export function setActorAdmin(db, actorId, isAdmin, patch = {}) {
   const actor = getActor(db, actorId);
   if (!actor) throw Object.assign(new Error(`主体不存在：${actorId}`), { status: 404 });
   if (actor.type !== 'human' && isAdmin) {
-    throw codedError('ADMIN_MUST_BE_HUMAN', '管理员必须是人类主体', 400);
+    throw codedError('ADMIN_MUST_BE_HUMAN', '管理员必须是人员主体', 400);
   }
   const now = nowIso();
   db.prepare('UPDATE actors SET is_admin = ? WHERE actor_id = ?').run(isAdmin ? 1 : 0, actorId);
@@ -603,7 +603,7 @@ function createDelegationCore(db, input = {}) {
   return getDelegation(db, delegationId);
 }
 
-/** 新建委派（Agent 代表人类）。 */
+/** 新建委派（Agent 代表人员）。 */
 export function createDelegation(db, input = {}) {
   return createDelegationCore(db, input);
 }

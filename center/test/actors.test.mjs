@@ -1,4 +1,4 @@
-// P1 身份与授权测试：主体、凭据、委派、人类专属动作与 legacy 兼容。
+// P1 身份与授权测试：主体、凭据、委派、人员专属动作与 legacy 兼容。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -62,7 +62,7 @@ test.after(() => {
   db.close();
 });
 
-test('主体：先建人类；Agent 缺人类责任人被拒绝', () => {
+test('主体：先建人员；Agent 缺人员责任人被拒绝', () => {
   const human = createActor(db, { type: 'human', display_name: '张三', created_by: 'bootstrap' });
   assert.equal(human.type, 'human');
 
@@ -131,7 +131,7 @@ test('策略：Agent 无委派拒绝，有委派放行，撤销后再次拒绝',
   );
 });
 
-test('人类专属动作：Agent token 403，人类 token 通过并写入快照', async () => {
+test('人员专属动作：Agent token 403，人员 token 通过并写入快照', async () => {
   const human = createActor(db, { type: 'human', display_name: `赵六-${Date.now()}` });
   const humanToken = issueCredential(db, human.actor_id, {}).token;
   const agent = createActor(db, {
@@ -150,7 +150,7 @@ test('人类专属动作：Agent token 403，人类 token 通过并写入快照'
   assert.equal((await agentRes.json()).code, 'HUMAN_ACTION_REQUIRED');
 
   const humanRes = await post(`/requirements/${requirement.requirement_id}/decision`, {
-    conclusion: 'accepted', final_level: 'L2', reason: '人类决定',
+    conclusion: 'accepted', final_level: 'L2', reason: '人员决定',
   }, humanToken);
   assert.equal(humanRes.status, 201);
   const decision = await humanRes.json();
@@ -225,14 +225,14 @@ test('HTTP：引导期可创建首位主体，之后仅管理员可管理身份'
   assert.equal(denied.status, 403);
   assert.equal((await denied.json()).code, 'HUMAN_ACTION_REQUIRED');
 
-  // 非管理员人类：带 token 也不行。
+  // 非人员管理员：带 token 也不行。
   const plain = createActor(db, { type: 'human', display_name: `普通成员-${Date.now()}`, is_admin: false });
   const plainToken = issueCredential(db, plain.actor_id, {}).token;
   const notAdmin = await post('/actors', { type: 'service', display_name: '非管理员创建' }, plainToken);
   assert.equal(notAdmin.status, 403);
   assert.equal((await notAdmin.json()).code, 'ADMIN_REQUIRED');
 
-  // 管理员人类：可以创建主体。
+  // 人员管理员：可以创建主体。
   const admin = createActor(db, { type: 'human', display_name: `管理员-${Date.now()}`, is_admin: true });
   const token = issueCredential(db, admin.actor_id, {}).token;
   const created = await post('/actors', { type: 'service', display_name: 'CI 回调' }, token);

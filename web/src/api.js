@@ -5,7 +5,7 @@ const BASE = (import.meta.env.VITE_CENTER_URL || '').replace(/\/+$/, '');
 const API_PREFIX = '/sap-cloud/api';
 const TOKEN_KEY = 'sap.token';
 
-/** 读取面板保存的访问令牌（用于需要人类签署/身份管理的动作）。 */
+/** 读取面板保存的访问令牌（用于需要人员签署/身份管理的动作）。 */
 export function getToken() {
   try {
     return localStorage.getItem(TOKEN_KEY) || '';

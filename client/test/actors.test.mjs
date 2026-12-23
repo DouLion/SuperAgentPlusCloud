@@ -24,7 +24,7 @@ function fakeCenter() {
 
       if (url.pathname === '/sap-cloud/api/actors' && req.method === 'POST') {
         if (!body.on_behalf_of && body.type === 'agent') {
-          return json(400, { error: 'Agent 必须绑定人类责任人', code: 'AGENT_OWNER_REQUIRED' });
+          return json(400, { error: 'Agent 必须绑定人员责任人', code: 'AGENT_OWNER_REQUIRED' });
         }
         return json(201, { actor_id: 'act_1', type: body.type, display_name: body.display_name, status: 'active' });
       }

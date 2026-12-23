@@ -1,5 +1,5 @@
 // 身份与授权 HTTP 路由（P1 基础 + D 枝：管理员、生命周期、凭据列表）。
-// 管理动作：引导期放行；此后仅管理员人类可执行。
+// 管理动作：引导期放行；此后仅人员管理员可执行。
 
 import {
   addMember,
@@ -52,7 +52,7 @@ function isBootstrapOpen(db) {
 }
 
 /**
- * 身份管理动作：当前主体必须是管理员人类。
+ * 身份管理动作：当前主体必须是人员管理员。
  * @returns {{error: object}|{auth: object}}
  */
 function requireAdmin(db, req, action = 'actor.manage') {
@@ -70,7 +70,7 @@ function requireAdmin(db, req, action = 'actor.manage') {
     return {
       error: {
         status: 403,
-        body: { ok: false, code: 'HUMAN_ACTION_REQUIRED', error: `${action} 只能由人类执行` },
+        body: { ok: false, code: 'HUMAN_ACTION_REQUIRED', error: `${action} 只能由人员执行` },
       },
     };
   }
@@ -108,7 +108,7 @@ function memberManageGuard(db, req, projectId) {
   }
   const viewer = resolved.actor;
   if (viewer.type !== 'human') {
-    return { status: 403, body: { ok: false, code: 'HUMAN_ACTION_REQUIRED', error: '项目成员管理只能由人类执行' } };
+    return { status: 403, body: { ok: false, code: 'HUMAN_ACTION_REQUIRED', error: '项目成员管理只能由人员执行' } };
   }
   if (viewer.is_admin) return { auth: resolved };
   const roles = projectRoles(db, viewer.actor_id, projectId);

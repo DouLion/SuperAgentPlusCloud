@@ -116,7 +116,7 @@ test('service 凭据可摄入 commit 事实；重复 external_id 幂等', async 
   assert.equal(again.fact.fact_id, created.fact.fact_id);
 });
 
-test('人类凭据不能走 integrations 接口', async () => {
+test('人员凭据不能走 integrations 接口', async () => {
   const response = await post('/integrations/git/facts', {
     project_id: project.project_id, kind: 'commit', external_id: 'human-1', payload: { commit_sha: 'h1', ref: 'main' },
   }, humanToken);

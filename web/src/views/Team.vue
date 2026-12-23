@@ -98,7 +98,7 @@ const ROLE_OPTIONS = [
   { role: 'observer', label: '只读关注', desc: '不执行动作，只看' },
 ];
 
-// 主体类型只给非人主体用：人不再显示「人类」（用户反馈：看着诡异）。
+// 人不再标注主体类型；只有非人主体才在名称后面加括号（用户反馈：标注类型很诡异）。
 const ACTOR_TYPE_TEXT = { human: '', agent: 'Agent', service: '服务', system: '系统' };
 
 const loading = ref(false);

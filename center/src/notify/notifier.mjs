@@ -30,7 +30,7 @@ function uniqueActors(db, ids = []) {
   return result;
 }
 
-/** 按 kind 推导默认收件人；agent 同时提醒其人类责任人。 */
+/** 按 kind 推导默认收件人；agent 同时提醒其人员责任人。 */
 export function resolveRecipients(db, { kind, project_id: projectId, exclude = [], claim = null }) {
   let ids = [];
   if (kind === 'task_available') {
@@ -45,7 +45,7 @@ export function resolveRecipients(db, { kind, project_id: projectId, exclude = [
     ids = [claim.actor_id ?? claim.worker_id];
   }
 
-  // Agent 的通知同时抄送人类责任人：责任人不能因为「没看到」而免责。
+  // Agent 的通知同时抄送人员责任人：责任人不能因为「没看到」而免责。
   const withOwners = [];
   for (const id of ids) {
     withOwners.push(id);

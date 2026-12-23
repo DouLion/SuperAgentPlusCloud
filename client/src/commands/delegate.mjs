@@ -28,7 +28,7 @@ export async function run(argv, io = {}) {
     if (sub === 'add') {
       const body = {
         agent_actor_id: requireFlag(flags, 'agent', '<actor_id>'),
-        on_behalf_of: requireFlag(flags, 'owner', '<人类 actor_id>'),
+        on_behalf_of: requireFlag(flags, 'owner', '<人员 actor_id>'),
         project_id: optionalFlag(flags, 'project'),
         valid_until: optionalFlag(flags, 'until'),
       };

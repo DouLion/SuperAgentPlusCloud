@@ -442,7 +442,7 @@ const INSERT_DECISION = `INSERT INTO decisions (
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /**
- * 记录人类确认的决定，并按结论同步需求状态。
+ * 记录人员确认的决定，并按结论同步需求状态。
  * 规则：accepted/relevelled 必须有 final_level（L0..L4）；relevelled 必须有 reason。
  * @returns {object} 完整决定行
  */

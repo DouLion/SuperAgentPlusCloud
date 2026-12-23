@@ -44,7 +44,7 @@ function compareActors(a, b) {
 
 const typeText = computed(() => actorTypeText(actor.value));
 
-// 只显示名字，不显示「人类」标签和内部 ID
+// 只显示名字，不显示「人员」标签和内部 ID
 const label = computed(() => {
   if (actor.value) return actor.value.display_name || actor.value.actor_id;
   if (actorId.value) return shortId(actorId.value);

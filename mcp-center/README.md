@@ -76,7 +76,7 @@ node mcp-center/server.mjs
 | `sap_create_requirement` | `{ project_id, raw_text, kind?, author?, status?='submitted', command_id? }` | `POST /requirements`（`status` 只允许 `submitted`） |
 | `sap_create_task` | `{ project_id, purpose, done_when[], requirement_id?, serves_item_ids?, related_question_id?, scope?, non_scope?, role_hint?, created_by?, command_id? }` | `POST /tasks`（`serves_item_ids` 逐个校验存在） |
 | `sap_submit` | `{ task_id, claim_id?, commit_refs[], summary, submitted_by?, fencing_token?, external_fact_ids?, submitted_at?, command_id? }` | `POST /tasks/:task_id/submissions` |
-| `sap_review` | `{ submission_id, reviewer_id, conclusion, criterion_results[], reason?, command_id? }` | `POST /submissions/:id/review`（**仅人类**） |
+| `sap_review` | `{ submission_id, reviewer_id, conclusion, criterion_results[], reason?, command_id? }` | `POST /submissions/:id/review`（**仅人员**） |
 | `sap_add_comment` | `{ submission_id, body, author_id?, command_id? }` | `POST /submissions/:id/comments`（正文 1–4000） |
 | `sap_quick_change` | `{ project_id, title, kind, done_when[], description?, actor_id?, serves_item_ids?, scope?, non_scope?, command_id? }` | `POST /quick-changes`（`kind` ∈ bug/optimization/feature/other） |
 | `sap_create_feedback` | `{ kind, title, project_id?, actor_id?, body?, expected?, actual?, steps?, page_url?, browser?, app_version?, severity?, source?, tags?, attachments?, command_id? }` | `POST /feedback`（`kind` ∈ bug/feature/improvement/question/praise；`source` 默认 `mcp`；标题 ≤200、正文 ≤8000、步骤 ≤4000） |
@@ -89,7 +89,7 @@ node mcp-center/server.mjs
 
 `sap_create_feedback` 是例外：`actor_id` 可空（Center 允许匿名反馈），但仍必须有 `SAP_TOKEN`；有 `SAP_ACTOR_ID` 时自动带入。
 
-### `sap_review` 的人类专属保护
+### `sap_review` 的人员专属保护
 
 Agent 不能写评审结论。MCP 先 `GET /actors/:id` 判断主体类型：
 

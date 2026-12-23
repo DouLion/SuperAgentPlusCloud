@@ -283,7 +283,7 @@ onMounted(load);
         <div v-for="actor in onlineActors" :key="actor.actor_id" class="queue-item">
           <div class="queue-item__title">{{ actor.display_name }}</div>
           <div class="queue-item__meta">
-            <el-tag size="small" effect="plain">{{ actor.type === 'human' ? '人类' : actor.type === 'agent' ? 'Agent' : '服务' }}</el-tag>
+            <el-tag size="small" effect="plain">{{ actor.type === 'human' ? '人员' : actor.type === 'agent' ? 'Agent' : '服务' }}</el-tag>
             <span class="muted">活跃认领 {{ actor.active_claims }}</span>
             <span v-if="actor.last_used_at" class="muted">{{ formatTime(actor.last_used_at) }}</span>
           </div>

@@ -1,5 +1,5 @@
 // sap actor：主体、凭据管理（P1）。
-// 首次引导：系统没有任何主体时可直接创建；之后需要人类 token。
+// 首次引导：系统没有任何主体时可直接创建；之后需要人员 token。
 
 import { api } from '../api.mjs';
 import { parseArgs, requireFlag, optionalFlag } from '../args.mjs';
@@ -28,7 +28,7 @@ export async function run(argv, io = {}) {
         display_name: requireFlag(flags, 'name', '<名称>'),
         created_by: optionalFlag(flags, 'by'),
       };
-      if (type === 'agent') body.on_behalf_of = requireFlag(flags, 'owner', '<人类 actor_id>');
+      if (type === 'agent') body.on_behalf_of = requireFlag(flags, 'owner', '<人员 actor_id>');
       if (flags.project) body.project_id = optionalFlag(flags, 'project');
       if (flags.actions) body.allowed_actions = flags.actions.split(',').map((item) => item.trim()).filter(Boolean);
       print(out, await api.createActor(body));

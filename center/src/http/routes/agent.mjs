@@ -33,7 +33,7 @@ export function requireAgentActor(db, req, projectId = null) {
 
   const { actor } = resolved;
   if (actor.type === 'human') {
-    throw codedError('AGENT_ENDPOINT_HUMAN', '人类主体请使用普通接口，agent/* 仅供 Agent 与服务账号', 400);
+    throw codedError('AGENT_ENDPOINT_HUMAN', '人员主体请使用普通接口，agent/* 仅供 Agent 与服务账号', 400);
   }
 
   let delegation = null;

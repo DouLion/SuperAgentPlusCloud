@@ -40,7 +40,7 @@ P0-brief 的方向正确，但 API 契约存在 **7 类缺口**，不补齐会�
 | **R2 小团队负责人** | 2–8 人，2–5 个项目并行 | 谁卡住了、什么待评审、什么影响没处置 | 实时协同、评论 |
 | **R3 Agent / 评审者** | Agent 代执行、人做评审；或人评审他人提交 | 身份明确、只出草稿、可被引用的深链 | 审批流配置 |
 
-> 说明：R3 的“Agent”指 `actors.type='agent'` 的主体；“评审者”指人类评审。两者共用 Inbox 的待评审分组，但写入权限不同。
+> 说明：R3 的“Agent”指 `actors.type='agent'` 的主体；“评审者”指人员评审。两者共用 Inbox 的待评审分组，但写入权限不同。
 
 ---
 
@@ -194,14 +194,14 @@ P0-brief 的方向正确，但 API 契约存在 **7 类缺口**，不补齐会�
 
 **验收标准**
 - AC-A1-1：顶栏 Agent 主体显示“coder-agent（Agent · 代表 张三）”。
-- AC-A1-2：创建的需求 `author`、评估 `assessor_id`、决定 `confirmed_by` 均写入该 actor 或委派人类，不写 `legacy`。
+- AC-A1-2：创建的需求 `author`、评估 `assessor_id`、决定 `confirmed_by` 均写入该 actor 或委派人员，不写 `legacy`。
 - AC-A1-3：无委派时 Agent 的写操作被拒绝，错误码 `DELEGATION_REQUIRED`。
 
 #### US-A2｜只出草稿
 **故事**：Agent 通过 Quick Change 创建的对象带来源标记，评估与决定字段标注“人工确认”。
 
 **验收标准**
-- AC-A2-1：Agent 创建的 Quick Change，`decision.confirmed_by` 必须是委派人类（`delegations.on_behalf_of`），不能是 Agent 自己。
+- AC-A2-1：Agent 创建的 Quick Change，`decision.confirmed_by` 必须是委派人员（`delegations.on_behalf_of`），不能是 Agent 自己。
 - AC-A2-2：需求状态为 `submitted`，不是 `accepted`；UI 显示“待确认”标签。
 - AC-A2-3：AI 建议与已确认内容视觉分离（虚线/浅色/“建议”标签 vs 实线/“已确认”）。
 - AC-A2-4：Today 的 `needs_you` 若含 AI 建议，必须带 `meta.source='ai_suggestion'` 并在 UI 标注“建议”。
@@ -432,7 +432,7 @@ P0-brief 的方向正确，但 API 契约存在 **7 类缺口**，不补齐会�
 **规则**
 
 - 数据源：`GET /actors?status=active`，按 `type` 排序（human → agent → service）。
-- Agent 显示委派关系：`delegations.on_behalf_of` 对应的人类名。
+- Agent 显示委派关系：`delegations.on_behalf_of` 对应的人员名。
 - 选择后写 `localStorage.sap.actorId`，并触发全局刷新（Today/Inbox 重新拉取）。
 - 无 actor：顶栏显示“未选择主体”，点击展开只有“去创建主体”。
 - 切换 actor 时若有未保存表单，弹二次确认“切换主体将丢失未保存内容？”。
@@ -830,7 +830,7 @@ counts 与 items.total 必须来自同一查询条件；不一致视为缺陷。
 
 | 反模式 | 后果 | 替代 |
 |---|---|---|
-| Agent 直接写 `decision.confirmed_by` 为自己 | 建议变已确认 | 必须写委派人类 |
+| Agent 直接写 `decision.confirmed_by` 为自己 | 建议变已确认 | 必须写委派人员 |
 | Agent 调 Quick Change 跳过委派校验 | 越权创建 | 403 `DELEGATION_REQUIRED` |
 | Today 把 AI 建议混入 `needs_you` 不标注 | 用户误当结论 | `meta.source='ai_suggestion'` + “建议”标签 |
 | 把 `assessment.proposed_action` 当决定 | 跳过人工确认 | 决定必须单独写 `decisions` |

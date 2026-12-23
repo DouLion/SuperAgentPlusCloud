@@ -233,7 +233,7 @@ test('Review Context：can_review_detail 覆盖六种 code', () => {
   const inactiveByToken = buildReviewContext(db, submissionId, { req: authedReq(disabledToken) });
   assert.equal(inactiveByToken.can_review_detail.code, 'actor_inactive');
 
-  // 3) not_project_member：开启角色强制后，无项目角色的人类主体
+  // 3) not_project_member：开启角色强制后，无项目角色的人员主体
   const outsider = createActor(db, { type: 'human', display_name: ` outsider-${tag()}`.trim() });
   const outsiderToken = issueCredential(db, outsider.actor_id, { label: 'test' }).token;
   const previousRoleEnforcement = process.env.SAP_ROLE_ENFORCEMENT;

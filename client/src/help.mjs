@@ -68,7 +68,7 @@ export const PLANNED_COMMANDS = [
   {
     name: 'decide',
     usage: 'sap decide --requirement <req_id> --conclusion <accepted|relevelled|needs_info|rejected|deferred> [--level L0..L4] [--reason ...] [--by <名字>]',
-    desc: '对人类决定进行确认（接受/改级/追问/拒绝/暂缓）',
+    desc: '对人员决定进行确认（接受/改级/追问/拒绝/暂缓）',
     implemented: true,
   },
   {
@@ -182,13 +182,13 @@ export const PLANNED_COMMANDS = [
   {
     name: 'actor',
     usage: 'sap actor create|list|show|disable|token|revoke-token ...',
-    desc: 'P1 主体与凭据：human / agent / service；agent 必须绑定人类责任人',
+    desc: 'P1 主体与凭据：human / agent / service；agent 必须绑定人员责任人',
     implemented: true,
   },
   {
     name: 'delegate',
     usage: 'sap delegate add|list|revoke ...',
-    desc: 'P1 委派：Agent 代表人类行动，可限项目与动作，可撤销',
+    desc: 'P1 委派：Agent 代表人员行动，可限项目与动作，可撤销',
     implemented: true,
   },
   {
@@ -320,7 +320,7 @@ export function buildHelp(centerUrl = DEFAULT_CENTER_URL) {
     '',
     `Center 地址：${centerUrl}（环境变量 CENTER_URL 可覆盖）`,
     '',
-    '鉴权：设置 SAP_TOKEN 或追加 --token <token>（人类专属动作必须使用 human 凭据）。',
+    '鉴权：设置 SAP_TOKEN 或追加 --token <token>（人员专属动作必须使用 human 凭据）。',
     '幂等：写操作自动带 command_id；超时后用 sap command result --id <id> 查结果。',
     '',
     '可用命令：',

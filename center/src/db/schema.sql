@@ -443,7 +443,7 @@ CREATE INDEX IF NOT EXISTS idx_artifacts_project_name_version
   ON artifacts (project_id, name, version);
 
 -- 身份与授权（P1）------------------------------------------------------------
--- 主体：人类 / Agent / 服务账号。Agent 必须通过 delegations 绑定人类责任人。
+-- 主体：人员 / Agent / 服务账号。Agent 必须通过 delegations 绑定人员责任人。
 CREATE TABLE IF NOT EXISTS actors (
   actor_id     TEXT PRIMARY KEY,
   type         TEXT NOT NULL CHECK (type IN ('human', 'agent', 'service')),
@@ -534,7 +534,7 @@ CREATE TABLE IF NOT EXISTS actor_credentials (
 
 CREATE INDEX IF NOT EXISTS idx_credentials_actor ON actor_credentials (actor_id);
 
--- 委派：Agent 代表某个人类行动，可限项目、限动作、可撤销。
+-- 委派：Agent 代表某个人员行动，可限项目、限动作、可撤销。
 CREATE TABLE IF NOT EXISTS delegations (
   delegation_id   TEXT PRIMARY KEY,
   agent_actor_id  TEXT NOT NULL REFERENCES actors (actor_id),

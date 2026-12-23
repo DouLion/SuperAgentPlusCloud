@@ -1,4 +1,4 @@
-// Center HTTP 路由：提交与评审（T7 归置；P1 接入人类专属授权）。
+// Center HTTP 路由：提交与评审（T7 归置；P1 接入人员专属授权）。
 
 import {
   createReview,

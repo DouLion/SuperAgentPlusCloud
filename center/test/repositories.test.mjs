@@ -177,7 +177,7 @@ test('HTTP：仓库列表、提交查询与事实上报', async () => {
     assert.equal(listed.length, 1);
     assert.equal(listed[0].commit_count, 0);
 
-    // 人类不能直接调 integrations；用无凭据兼容模式验证仓库维度查询。
+    // 人员不能直接调 integrations；用无凭据兼容模式验证仓库维度查询。
     const fact = createFact(db, {
       project_id: project.project_id, source: 'git', kind: 'commit', external_id: 'http-sha',
       repository_id: repo.repository_id, payload: { commit_sha: 'http-sha', ref: 'main', message: 'init' },

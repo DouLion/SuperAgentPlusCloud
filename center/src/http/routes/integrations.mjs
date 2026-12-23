@@ -8,7 +8,7 @@ import { codedError } from '../../db/json.mjs';
 
 /**
  * 适配器主体：必须是 service 或 agent。
- * 人类请走普通接口，避免把人的判断混进「系统事实」。
+ * 人员请走普通接口，避免把人的判断混进「系统事实」。
  */
 function requireIntegrationActor(db, req, projectId = null) {
   const token = bearerToken(req);
@@ -20,7 +20,7 @@ function requireIntegrationActor(db, req, projectId = null) {
   if (actor.type === 'human') {
     throw codedError(
       'INTEGRATION_ENDPOINT_HUMAN',
-      '人类主体请使用普通接口；integrations/* 只接收系统事实',
+      '人员主体请使用普通接口；integrations/* 只接收系统事实',
       400,
     );
   }

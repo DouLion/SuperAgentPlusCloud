@@ -1,4 +1,4 @@
-// sap decide：记录被授权者对需求的人类确认（接受/改级/追问/拒绝/暂缓）。
+// sap decide：记录被授权者对需求的人员确认（接受/改级/追问/拒绝/暂缓）。
 
 import { api } from '../api.mjs';
 import { parseArgs, requireFlag, optionalFlag } from '../args.mjs';

@@ -15,7 +15,7 @@ export const PROJECT_MANIFEST_FILE = 'sap.project.json';
 export const PROJECT_INIT_COMMAND =
   'npm run init:project -- --dir <项目目录> --name <项目名> --id <Center项目ID> --repo <仓库路径>';
 
-const ACTOR_TYPE_TEXT = { human: '人类', agent: 'Agent', system: '系统' };
+const ACTOR_TYPE_TEXT = { human: '人员', agent: 'Agent', system: '系统' };
 const ACTOR_TYPE_RANK = { human: 0, agent: 1, service: 2 };
 
 function readStoredActorId() {

@@ -223,7 +223,7 @@ onMounted(load);
             </template>
           </el-table-column>
           <el-table-column label="类型" width="90">
-            <template #default="{ row }">{{ row.type === 'agent' ? 'Agent' : '人类' }}</template>
+            <template #default="{ row }">{{ row.type === 'agent' ? 'Agent' : '人员' }}</template>
           </el-table-column>
           <el-table-column label="已指派" width="90" prop="assigned_open" />
           <el-table-column label="处理中" width="90" prop="claimed" />

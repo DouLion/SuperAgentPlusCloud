@@ -47,7 +47,7 @@ async function copyManifest() {
 
 // 评审 SLA（P3 §7）：项目选择器 + review_sla_hours（整数 1–720，留空 = 默认 24）。
 // 保存只发 PATCH /projects/:id，body 仅含 review_sla_hours；失败保留输入。
-// 权限降级：P3 只按「主体存在 + 人类」判断可编辑，完整 owner/direction 由后端 403 兜底。
+// 权限降级：P3 只按「主体存在 + 人员」判断可编辑，完整 owner/direction 由后端 403 兜底。
 const SLA_DEFAULT_HOURS = 24;
 const SLA_MIN_HOURS = 1;
 const SLA_MAX_HOURS = 720;
@@ -89,7 +89,7 @@ const slaReadOnlyReason = computed(() => {
     return '当前主体不可用（可能已停用）：评审时限只读，只有项目负责人（owner / direction）可以修改。';
   }
   if (actorType.value !== 'human') {
-    return `当前主体类型为${actorTypeText(actor.value) || actorType.value}：只有人类负责人可以修改评审时限（只读）。`;
+    return `当前主体类型为${actorTypeText(actor.value) || actorType.value}：只有人员主体可以修改评审时限（只读）。`;
   }
   return '';
 });

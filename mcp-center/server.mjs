@@ -844,13 +844,13 @@ const TOOLS = [
     name: 'sap_review',
     description:
       '写评审结论。confirm 必须逐条覆盖任务完成条件且全部 pass；reject 必须给 reason。'
-      + '仅人类可执行：agent 主体一律 403 HUMAN_ACTION_REQUIRED，绝不把 agent 写成评审人/确认人。需要 SAP_TOKEN 与人类主体。',
+      + '仅人员可执行：agent 主体一律 403 HUMAN_ACTION_REQUIRED，绝不把 agent 写成评审人/确认人。需要 SAP_TOKEN 与人员主体。',
     write: true,
     inputSchema: {
       type: 'object',
       properties: {
         submission_id: { type: 'string', description: '提交 ID（sub_…），必填' },
-        reviewer_id: { type: 'string', description: '评审者 ID（人类），必填' },
+        reviewer_id: { type: 'string', description: '评审者 ID（人员），必填' },
         conclusion: { type: 'string', enum: REVIEW_CONCLUSIONS, description: '评审结论，必填' },
         criterion_results: {
           type: 'array',
@@ -874,7 +874,7 @@ const TOOLS = [
       if (!Array.isArray(criterionResults)) {
         throw new ToolArgumentError('缺少必填参数：criterion_results（数组）');
       }
-      // 人类专属：先查主体类型，agent 直接拒绝，不把请求发给 Center 写成确认。
+      // 人员专属：先查主体类型，agent 直接拒绝，不把请求发给 Center 写成确认。
       await assertHumanActor(actor, ctx);
       if (reviewerId !== actor) await assertHumanActor(reviewerId, ctx);
       const submissionId = requireString(args, 'submission_id');
@@ -1089,7 +1089,7 @@ async function assertTrunkItemsExist(ids, ctx) {
   );
 }
 
-/** 人类专属动作：agent 主体一律 403 HUMAN_ACTION_REQUIRED。 */
+/** 人员专属动作：agent 主体一律 403 HUMAN_ACTION_REQUIRED。 */
 async function assertHumanActor(actorId, ctx) {
   let actor = null;
   try {
@@ -1106,7 +1106,7 @@ async function assertHumanActor(actorId, ctx) {
   if (actor && actor.type === 'agent') {
     throw new ToolFailure({
       code: 'HUMAN_ACTION_REQUIRED',
-      error: `评审记录只能由人类执行：主体 ${actorId} 是 agent，不能写成评审人/确认人`,
+      error: `评审记录只能由人员执行：主体 ${actorId} 是 agent，不能写成评审人/确认人`,
       httpStatus: 403,
     });
   }

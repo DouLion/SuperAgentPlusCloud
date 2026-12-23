@@ -5,7 +5,7 @@ import { authMode, roleEnforcement } from '../config.mjs';
 import { activeDelegationFor, findActorByToken, getActor } from '../db/actors.mjs';
 import { decodeJson, codedError } from '../db/json.mjs';
 
-/** 只能由人类执行的动作：Agent 与服务账号一律拒绝。 */
+/** 只能由人员执行的动作：Agent 与服务账号一律拒绝。 */
 export const HUMAN_ONLY = new Set([
   'decision.confirm',
   'review.record',
@@ -58,7 +58,7 @@ export const PROJECT_ROLE_ACTIONS = {
   publisher: ['artifact.publish'],
 };
 
-/** 某主体（人类，或 Agent 的人类责任人）在项目中的角色列表。 */
+/** 某主体（人员，或 Agent 的人员责任人）在项目中的角色列表。 */
 export function projectRoles(db, actorId, projectId) {
   if (!actorId || !projectId) return [];
   const row = db.prepare('SELECT roles FROM project_members WHERE project_id = ? AND actor_id = ?')
@@ -72,7 +72,7 @@ export function rolesAllow(roles, action) {
 }
 
 /**
- * 计算动作对应的责任人：人类本人；Agent 取其委派的人类责任人。
+ * 计算动作对应的责任人：人员本人；Agent 取其委派的人员责任人。
  */
 function accountableActorId(db, auth, target) {
   if (!auth.actor) return null;
@@ -117,7 +117,7 @@ export function assertCan(db, req, action, target = {}) {
 
   if (HUMAN_ONLY.has(action)) {
     if (actor.type !== 'human') {
-      throw codedError('HUMAN_ACTION_REQUIRED', `动作 ${action} 只能由人类执行，当前主体是 ${actor.type}`, 403);
+      throw codedError('HUMAN_ACTION_REQUIRED', `动作 ${action} 只能由人员执行，当前主体是 ${actor.type}`, 403);
     }
     return { ...base, role_check: 'skipped' };
   }

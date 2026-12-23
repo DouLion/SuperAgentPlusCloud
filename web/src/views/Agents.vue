@@ -16,7 +16,7 @@ import { PRESENCE_TEXT, PRESENCE_TYPE, STUCK_KIND_TEXT } from '../agents-meta.js
 
 const ALL_PROJECTS = 'all';
 const STUCK_ORDER = ['lease_expiring', 'heartbeat_stale', 'review_overdue'];
-const ACTOR_TYPE_TEXT = { human: '人类', agent: 'Agent', service: '服务' };
+const ACTOR_TYPE_TEXT = { human: '人员', agent: 'Agent', service: '服务' };
 
 const route = useRoute();
 const router = useRouter();
@@ -285,7 +285,7 @@ async function submitCreate() {
     return;
   }
   if (createForm.type === 'agent' && !createForm.on_behalf_of) {
-    ElMessage.warning('Agent 必须选择人类责任人');
+    ElMessage.warning('Agent 必须选择人员责任人');
     return;
   }
   creating.value = true;
@@ -689,7 +689,7 @@ onMounted(() => {
             type="warning"
             show-icon
             :closable="false"
-            title="未保存令牌：管理动作需要人类令牌"
+            title="未保存令牌：管理动作需要人员令牌"
             style="margin-bottom: 12px"
           />
           <el-card shadow="never">
@@ -778,7 +778,7 @@ onMounted(() => {
               <el-table-column label="Agent" min-width="150">
                 <template #default="{ row }">{{ actorName(row.agent_actor_id) }}</template>
               </el-table-column>
-              <el-table-column label="人类责任人" min-width="150">
+              <el-table-column label="人员责任人" min-width="150">
                 <template #default="{ row }">{{ actorName(row.on_behalf_of) }}</template>
               </el-table-column>
               <el-table-column label="项目" min-width="140">
@@ -840,7 +840,7 @@ onMounted(() => {
       <el-form :model="createForm" label-width="110px">
         <el-form-item label="类型">
           <el-radio-group v-model="createForm.type">
-            <el-radio-button label="human">人类</el-radio-button>
+            <el-radio-button label="human">人员</el-radio-button>
             <el-radio-button label="agent">Agent</el-radio-button>
             <el-radio-button label="service">服务</el-radio-button>
           </el-radio-group>
@@ -848,8 +848,8 @@ onMounted(() => {
         <el-form-item label="显示名" required>
           <el-input v-model="createForm.display_name" placeholder="例如：张三 / 前端 Agent" />
         </el-form-item>
-        <el-form-item v-if="createForm.type === 'agent'" label="人类责任人" required>
-          <el-select v-model="createForm.on_behalf_of" placeholder="选择人类责任人" style="width: 100%">
+        <el-form-item v-if="createForm.type === 'agent'" label="人员责任人" required>
+          <el-select v-model="createForm.on_behalf_of" placeholder="选择人员责任人" style="width: 100%">
             <el-option
               v-for="human in humanActors"
               :key="human.actor_id"
@@ -857,7 +857,7 @@ onMounted(() => {
               :value="human.actor_id"
             />
           </el-select>
-          <div class="muted" style="margin-top: 4px">Agent 必须绑定人类责任人，否则不能创建。</div>
+          <div class="muted" style="margin-top: 4px">Agent 必须绑定人员责任人，否则不能创建。</div>
         </el-form-item>
         <el-form-item label="创建人">
           <el-input v-model="createForm.created_by" placeholder="可选，记录在事件里" />
