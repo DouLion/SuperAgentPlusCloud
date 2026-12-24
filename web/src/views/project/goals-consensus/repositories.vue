@@ -14,6 +14,10 @@ const PROVIDER_TEXT = { github: 'GitHub', gitlab: 'GitLab', gitee: 'Gitee', azur
 
 const loading = ref(false);
 const repositories = ref([]);
+// 分页：默认 10 条一页（AGENTS §4.4）
+const page = ref(1);
+const pageSize = ref(10);
+const total = ref(0);
 const selected = ref(null);
 const facts = ref([]);
 const factLoading = ref(false);
@@ -50,10 +54,22 @@ async function submitSync() {
   }
 }
 
+/** 每页条数变化：回到第一页再查。 */
+function onPageSizeChange() {
+  page.value = 1;
+  loadRepositories();
+}
+
 async function loadRepositories(keepId) {
   loading.value = true;
   try {
-    repositories.value = await api.listRepositories(projectId, { summary: '1' });
+    const result = await api.listRepositories(projectId, {
+      summary: '1',
+      page: page.value,
+      page_size: pageSize.value,
+    });
+    repositories.value = Array.isArray(result) ? result : result.items;
+    total.value = Array.isArray(result) ? repositories.value.length : result.total;
     const target = repositories.value.find((one) => one.repository_id === (keepId ?? selected.value?.repository_id))
       || repositories.value[0]
       || null;
@@ -190,6 +206,17 @@ onMounted(() => loadRepositories());
           </el-table-column>
         </el-table>
 
+        <el-pagination
+          v-model:current-page="page"
+          v-model:page-size="pageSize"
+          :total="total"
+          :page-sizes="[10, 20, 50, 100]"
+          layout="total, sizes, prev, pager, next"
+          class="list-pager"
+          @current-change="loadRepositories()"
+          @size-change="onPageSizeChange"
+        />
+
         <EmptyState v-if="!loading && repositories.length === 0" description="无">
           <el-button type="primary" plain @click="openDialog">登记示例仓库</el-button>
         </EmptyState>
@@ -281,3 +308,10 @@ onMounted(() => loadRepositories());
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.list-pager {
+  margin-top: 12px;
+  justify-content: flex-end;
+}
+</style>

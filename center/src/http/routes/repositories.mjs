@@ -32,8 +32,18 @@ export const ROUTES = [
     pattern: '/projects/:id/repositories',
     handler: ({ db, params, url }) => {
       const withSummary = ['1', 'true'].includes(String(url.searchParams.get('summary') ?? ''));
-      const rows = listRepositories(db, { project_id: params.id, status: url.searchParams.get('status') ?? undefined });
-      return withSummary ? rows.map((row) => repositorySummary(db, row.repository_id) ?? row) : rows;
+      const query = { project_id: params.id };
+      for (const key of ['status', 'page', 'page_size']) {
+        const value = url.searchParams.get(key);
+        if (value) query[key] = value;
+      }
+      const rows = listRepositories(db, query);
+      if (!withSummary) return rows;
+      // 分页时只给当前页补摘要，不整表扫
+      if (Array.isArray(rows)) {
+        return rows.map((row) => repositorySummary(db, row.repository_id) ?? row);
+      }
+      return { ...rows, items: rows.items.map((row) => repositorySummary(db, row.repository_id) ?? row) };
     },
   },
   {
