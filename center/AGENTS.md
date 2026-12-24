@@ -55,6 +55,6 @@ npm test
 
 - 禁止引入任何第三方依赖，禁止 `npm install`。
 - 禁止修改 `docs/` 下文档。
-- 禁止执行 `git add` / `git commit` / `git push`（由负责人统一提交）。
+- 提交推送走 gh，**不要**执行 `git add` / `git commit` / `git push`：`node scripts/gh-git.mjs -m "做了什么：为什么"`（先 `--dry-run` 看差异）。
 - 禁止静默覆盖历史：旧记录保留状态与事件，新结论写新行。
 - 禁止把 AI 建议直接写成已确认状态；建议与确认必须分字段/分记录。

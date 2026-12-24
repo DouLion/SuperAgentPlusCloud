@@ -23,15 +23,15 @@ ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库自行按�
 
 | 主题 | `data-theme` | 定位 |
 |---|---|---|
-| **浅宣纸**（默认） | `paper` | 日常使用，暖色调、低饱和、长时间看不累 |
-| **高对比度** | `contrast` | 投影、强光环境、视力障碍用户 |
+| **护眼**（默认） | `paper` | 日常使用，暖色调、低饱和、长时间看不累 |
+| **醒目** | `contrast` | 投影、强光环境、视力障碍用户 |
 
 切换入口在**顶栏**（`web/src/theme.js` 的 `toggleTheme`，选择记 `localStorage['sap.theme']`）。
 新增主题只能加在这里，不允许在组件里另起一套颜色。
 
 所有颜色/间距/字号/圆角必须来自 `src/styles.css` 的变量，**禁止在组件里写裸值**。
 
-### 2.1 浅宣纸（默认）
+### 2.1 护眼（默认）
 
 ```css
 :root,
@@ -81,7 +81,7 @@ ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库自行按�
 }
 ```
 
-### 2.2 高对比度
+### 2.2 醒目
 
 ```css
 [data-theme="contrast"] {
@@ -108,6 +108,11 @@ ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库自行按�
   --sap-bg-card: #ffffff;
   --sap-bg-hover: #f0f0f0;
   --sap-bg-inset: #f0f0f0;
+
+  /* 醒目模式不能有宣纸残留：这几个档位不跟着 --paper-* 走，必须显式覆盖 */
+  --sap-bg-soft: #f0f0f0;
+  --sap-bg-canvas: #e6e6e6;
+  --sap-bg-main: #ffffff;
 
   --sap-text: #000000;
   --sap-text-2: #1a1a1a;
@@ -418,7 +423,7 @@ URL                                     文件
 - 不在页面重复表达同一信息。
 - 不在页面显示内部 ID / UUID。
 - 错误信息必须带中文表述，不能只给错误码。
-- **改完自行提交并推送**：一批改完、build 通过后直接 commit + push，不等负责人说。
+- **改完自行提交并推送**：一批改完、build 通过后直接 `node scripts/gh-git.mjs -m "做了什么：为什么"`，不等负责人说。提交推送一律走 gh，不用 `git add` / `git commit` / `git push`。
 - **改完自行 build**：改完代码直接 `npm --prefix web run build`，不等负责人说。
 
 ## 12. 验证

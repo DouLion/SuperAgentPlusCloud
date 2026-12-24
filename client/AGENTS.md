@@ -44,5 +44,5 @@ npm test
 - 禁止引入第三方依赖，禁止 `npm install`。
 - 禁止接入任何编码 CLI（如 Claude Code、Codex 等），Client 只与 Center 交互。
 - 禁止修改 `docs/` 下文档。
-- 禁止执行 `git add` / `git commit` / `git push`。
+- 提交推送走 gh，**不要**执行 `git add` / `git commit` / `git push`：`node scripts/gh-git.mjs -m "做了什么：为什么"`。
 - 禁止把服务端下发的“建议”当作已确认结论展示，UI 文案需区分建议与确认。
