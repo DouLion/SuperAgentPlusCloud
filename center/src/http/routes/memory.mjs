@@ -77,7 +77,7 @@ export const ROUTES = [
     handler: ({ url, db }) => listLayerItems(db, {
       layer: url.searchParams.get('layer') ?? '',
       project_id: url.searchParams.get('project_id') ?? url.searchParams.get('projectId') ?? null,
-      limit: url.searchParams.get('limit') ?? 50,
+      limit: url.searchParams.get('limit') ?? 200,
     }),
   },
   {
