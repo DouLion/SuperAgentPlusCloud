@@ -15,7 +15,7 @@
 | 状态 | 模块级 `reactive` + 组件内 `ref` | 不引入 Pinia；共享状态只放 `actor.js` / `appState.js` |
 | 请求 | 原生 `fetch`，封装在 `api.js` | 不引入 axios；禁止在 `api.js` 外 `fetch` |
 
-**不引入**：ECharts、Three.js、D3、任何地图/图表库、CSS 框架。确需引入时先说明理由、体积、锁版本方案，等负责人确认。
+**按需使用**：ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库不作预先排除，按页面需要评估后引入。引入时说明用途、体积与版本锁定方式（锁具体版本，不跟最新版）。
 
 ## 2. 设计令牌
 
