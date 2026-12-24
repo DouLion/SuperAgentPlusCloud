@@ -5,7 +5,7 @@ import PageShell from '../../../components/PageShell.vue';
 </script>
 
 <template>
-  <PageShell title="L3 项目决策记忆" subtitle="EntireContext 决定、理由、被否方案、证据、outcome">
+  <PageShell title="L3 项目决策记忆">
     <MemoryLayerPanel layer="decision" scope="platform" />
   </PageShell>
 </template>

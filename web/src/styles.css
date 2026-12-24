@@ -325,7 +325,8 @@ body {
   border: 1px solid var(--sap-border-soft);
   border-radius: var(--sap-radius);
   padding: 12px 14px;
-  margin-bottom: 12px;
+  /* 面板之间统一 8px（AGENTS §2.4），不写其他值 */
+  margin-bottom: var(--sap-gap);
 }
 
 .panel__head {

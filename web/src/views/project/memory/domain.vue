@@ -9,10 +9,7 @@ const route = useRoute();
 <template>
   <div class="page">
     <div class="page-header">
-      <div>
-        <h2 class="page-title">L4 领域知识</h2>
-        <div class="page-subtitle">行业背景、业务概念、业务规则、领域术语、硬约束</div>
-      </div>
+      <h2 class="page-title">L4 领域知识</h2>
     </div>
     <MemoryLayerPanel
       layer="domain"

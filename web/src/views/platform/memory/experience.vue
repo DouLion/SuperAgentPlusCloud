@@ -5,7 +5,7 @@ import PageShell from '../../../components/PageShell.vue';
 </script>
 
 <template>
-  <PageShell title="L6 项目经验" subtitle="项目内教训、复盘结论、踩坑记录、可复用模式">
+  <PageShell title="L6 项目经验">
     <MemoryLayerPanel layer="experience" scope="platform" />
   </PageShell>
 </template>

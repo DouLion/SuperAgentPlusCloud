@@ -5,7 +5,7 @@ import PageShell from '../../../components/PageShell.vue';
 </script>
 
 <template>
-  <PageShell title="L5 项目权威记录" subtitle="主干、约定、契约、任务、已确认决定">
+  <PageShell title="L5 项目权威记录">
     <MemoryLayerPanel layer="authority" scope="platform" />
   </PageShell>
 </template>

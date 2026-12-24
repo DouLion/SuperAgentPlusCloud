@@ -9,10 +9,7 @@ const route = useRoute();
 <template>
   <div class="page">
     <div class="page-header">
-      <div>
-        <h2 class="page-title">L7 跨项目共享记忆</h2>
-        <div class="page-subtitle">团队约定模板、可复用模式、跨项目教训</div>
-      </div>
+      <h2 class="page-title">L7 跨项目共享记忆</h2>
     </div>
     <MemoryLayerPanel
       layer="shared"

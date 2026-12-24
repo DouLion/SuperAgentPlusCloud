@@ -9,10 +9,7 @@ const route = useRoute();
 <template>
   <div class="page">
     <div class="page-header">
-      <div>
-        <h2 class="page-title">L2 项目协作记忆</h2>
-        <div class="page-subtitle">MPAC 意图、冲突、文件状态、参与者</div>
-      </div>
+      <h2 class="page-title">L2 项目协作记忆</h2>
     </div>
     <MemoryLayerPanel
       layer="coordination"

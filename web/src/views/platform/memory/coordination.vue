@@ -5,7 +5,7 @@ import PageShell from '../../../components/PageShell.vue';
 </script>
 
 <template>
-  <PageShell title="L2 项目协作记忆" subtitle="MPAC 意图、冲突、文件状态、参与者">
+  <PageShell title="L2 项目协作记忆">
     <MemoryLayerPanel layer="coordination" scope="platform" />
   </PageShell>
 </template>

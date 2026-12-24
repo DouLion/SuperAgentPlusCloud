@@ -9,10 +9,7 @@ const route = useRoute();
 <template>
   <div class="page">
     <div class="page-header">
-      <div>
-        <h2 class="page-title">L5 项目权威记录</h2>
-        <div class="page-subtitle">主干、约定、契约、任务、已确认决定</div>
-      </div>
+      <h2 class="page-title">L5 项目权威记录</h2>
     </div>
     <MemoryLayerPanel
       layer="authority"

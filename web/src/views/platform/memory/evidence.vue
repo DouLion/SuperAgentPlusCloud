@@ -5,7 +5,7 @@ import PageShell from '../../../components/PageShell.vue';
 </script>
 
 <template>
-  <PageShell title="L8 证据层" subtitle="代码、测试、Git、文档、日志">
+  <PageShell title="L8 证据层">
     <MemoryLayerPanel layer="evidence" scope="platform" />
   </PageShell>
 </template>

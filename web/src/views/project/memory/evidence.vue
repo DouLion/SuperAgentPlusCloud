@@ -9,10 +9,7 @@ const route = useRoute();
 <template>
   <div class="page">
     <div class="page-header">
-      <div>
-        <h2 class="page-title">L8 证据层</h2>
-        <div class="page-subtitle">代码、测试、Git、文档、日志</div>
-      </div>
+      <h2 class="page-title">L8 证据层</h2>
     </div>
     <MemoryLayerPanel
       layer="evidence"

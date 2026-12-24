@@ -168,7 +168,6 @@ onMounted(load);
           {{ layer.cross_project ? '跨项目' : '仅本项目' }}
         </el-tag>
       </template>
-      <div class="muted">{{ layer.description }}</div>
     </el-alert>
 
     <div v-if="layer" class="panel">
@@ -177,63 +176,83 @@ onMounted(load);
         <span class="panel__count">
           {{ isExternal ? '外部存储：Center 只登记规则，不代写' : 'Center 持有：可直接管理' }}
         </span>
+        <el-button
+          v-if="manageable && scope === 'project'"
+          size="small"
+          text
+          type="primary"
+          @click="openPolicy"
+        >
+          设置策略
+        </el-button>
       </div>
-      <el-row :gutter="16">
-        <el-col :xs="24" :md="8">
-          <div class="fact">
-            <div class="fact__label">放什么</div>
-            <div>{{ layer.description || '—' }}</div>
-          </div>
-          <div class="fact">
-            <div class="fact__label">写入</div>
-            <div>{{ layer.write?.when || '—' }}</div>
-            <div class="muted">{{ layer.write?.mechanism || '—' }}</div>
-            <div class="muted">写入方：{{ ownerText(layer.write?.owner) }}</div>
-          </div>
-        </el-col>
-        <el-col :xs="24" :md="8">
-          <div class="fact">
-            <div class="fact__label">读取</div>
-            <div>{{ layer.read?.when || '—' }}</div>
-            <div class="muted">范围：{{ scopeText(layer.read?.scope) }}</div>
-            <div class="muted">预算：{{ limitText(layer.read?.limit) }}</div>
-          </div>
-          <div class="fact">
-            <div class="fact__label">失效</div>
-            <div>{{ layer.retention || '—' }}</div>
-            <div class="muted">失败：{{ failureText(layer.failure_mode) }}</div>
-          </div>
-        </el-col>
-        <el-col :xs="24" :md="8">
-          <div class="fact">
-            <div class="fact__label">{{ scope === 'project' ? '本项目存量' : '跨项目存量' }}</div>
-            <div class="fact__value">{{ manageable ? (stats?.count ?? 0) : '外部' }}</div>
-            <div v-if="stats?.last_updated" class="muted">最后更新 {{ formatTime(stats.last_updated) }}</div>
-            <div v-if="stats?.gaps" class="muted">缺口 {{ stats.gaps }} 处</div>
-            <div v-if="stats?.parts?.length" class="muted">
-              {{ stats.parts.map((one) => `${one.label} ${one.count}`).join(' · ') }}
-            </div>
-          </div>
-          <div v-if="manageable && scope === 'project'" class="fact">
-            <div class="fact__label">保留策略</div>
-            <div>{{ stats?.retention || '—' }}</div>
-            <div class="muted">
-              {{ stats?.retention_source === 'project' ? '本项目覆盖' : 'registry 默认' }}
-              <span v-if="stats?.archive_after_days"> · 超 {{ stats.archive_after_days }} 天可归档</span>
-            </div>
-            <el-button size="small" text type="primary" @click="openPolicy">设置策略</el-button>
-          </div>
-        </el-col>
-      </el-row>
+      <el-descriptions :column="3" size="small" border>
+        <el-descriptions-item label="放什么">{{ layer.description || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="写入">{{ layer.write?.when || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="写入机制">{{ layer.write?.mechanism || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="写入方">{{ ownerText(layer.write?.owner) }}</el-descriptions-item>
+        <el-descriptions-item label="何时读">{{ layer.read?.when || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="读取范围">{{ scopeText(layer.read?.scope) }}</el-descriptions-item>
+        <el-descriptions-item label="读取预算">{{ limitText(layer.read?.limit) }}</el-descriptions-item>
+        <el-descriptions-item label="失效">{{ layer.retention || '—' }}</el-descriptions-item>
+        <el-descriptions-item label="失败模式">{{ failureText(layer.failure_mode) }}</el-descriptions-item>
+        <el-descriptions-item :label="scope === 'project' ? '本项目存量' : '跨项目存量'">
+          <span v-if="manageable">{{ stats?.count ?? 0 }}</span>
+          <span v-else class="muted">外部</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="最后更新">
+          <span v-if="stats?.last_updated">{{ formatTime(stats.last_updated) }}</span>
+          <span v-else class="muted">—</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="缺口">
+          <span v-if="stats?.gaps">{{ stats.gaps }} 处</span>
+          <span v-else class="muted">0</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="构成" :span="2">
+          <span v-if="stats?.parts?.length">
+            {{ stats.parts.map((one) => `${one.label} ${one.count}`).join(' · ') }}
+          </span>
+          <span v-else class="muted">—</span>
+        </el-descriptions-item>
+        <el-descriptions-item label="保留策略">
+          <span v-if="manageable">
+            {{ stats?.retention || '—' }}
+            <span class="muted">{{ stats?.retention_source === 'project' ? '（本项目覆盖）' : '（registry 默认）' }}</span>
+            <span v-if="stats?.archive_after_days" class="muted"> · 超 {{ stats.archive_after_days }} 天可归档</span>
+          </span>
+          <span v-else class="muted">—</span>
+        </el-descriptions-item>
+      </el-descriptions>
     </div>
 
     <div class="panel">
       <div class="panel__head">
-        <span class="panel__title">这一层的内容（{{ total }}）</span>
-        <span class="panel__count">显示前 {{ items.length }} 条</span>
+        <span class="panel__title">{{ queryResult ? '检索结果' : '这一层的内容' }}（{{ queryResult ? queryResult.total : total }}）</span>
+        <span class="panel__count">
+          {{ queryResult ? '只搜这一层' : `显示前 ${items.length} 条` }}
+        </span>
+        <div class="panel__tools">
+          <el-input
+            v-model="queryText"
+            clearable
+            size="small"
+            placeholder="在这一层里查"
+            style="width: 220px"
+            @keyup.enter="runQuery"
+            @clear="runQuery"
+          />
+          <el-button size="small" type="primary" :loading="querying" @click="runQuery">查询</el-button>
+        </div>
       </div>
-      <EmptyState v-if="!items.length" :description="isExternal ? '这一层不在 Center 里（外部存储）' : '这一层还没有内容'" :height="'140px'" />
-      <el-table v-else :data="items" size="small" border>
+      <EmptyState
+        v-if="!(queryResult ? queryResult.items.length : items.length)"
+        :description="queryResult
+          ? '这一层里没有匹配的内容'
+          : (isExternal ? '这一层在外部存储里（EntireContext / MPAC / Git），Center 只登记规则' : '这一层还没有内容')"
+        :height="'96px'"
+        :image-size="40"
+      />
+      <el-table v-else :data="queryResult ? queryResult.items : items" size="small" border>
         <el-table-column label="类型" width="110">
           <template #default="{ row }">{{ row.type_label }}</template>
         </el-table-column>
@@ -258,40 +277,6 @@ onMounted(load);
           </template>
         </el-table-column>
       </el-table>
-    </div>
-
-    <div class="panel">
-      <div class="panel__head">
-        <span class="panel__title">在这一层里查</span>
-        <span class="panel__count">只搜这一层，不混其他层</span>
-      </div>
-      <div class="toolbar">
-        <el-input
-          v-model="queryText"
-          clearable
-          placeholder="关键词"
-          style="width: 320px"
-          @keyup.enter="runQuery"
-          @clear="runQuery"
-        />
-        <el-button size="small" type="primary" :loading="querying" @click="runQuery">查询</el-button>
-      </div>
-      <EmptyState v-if="!queryResult" description="输入关键词，只在这一层里找" :height="'90px'" />
-      <el-table v-else-if="queryResult.items.length" :data="queryResult.items" size="small" border>
-        <el-table-column label="类型" width="110">
-          <template #default="{ row }">{{ row.type_label }}</template>
-        </el-table-column>
-        <el-table-column label="内容" min-width="360">
-          <template #default="{ row }">
-            <div>{{ row.title }}</div>
-            <div class="muted">{{ row.snippet }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column label="更新" width="150">
-          <template #default="{ row }">{{ formatTime(row.updated_at) }}</template>
-        </el-table-column>
-      </el-table>
-      <EmptyState v-else description="这一层里没有匹配的内容" :height="'90px'" />
     </div>
 
     <el-dialog v-model="policyDialog" title="设置保留策略" width="520px">
@@ -322,18 +307,9 @@ onMounted(load);
 </template>
 
 <style scoped>
-.fact {
-  margin-bottom: 16px;
-}
-
-.fact__label {
-  font-size: 12px;
-  color: var(--sap-muted);
-  margin-bottom: 4px;
-}
-
-.fact__value {
-  font-size: 20px;
-  font-weight: 600;
+.panel__tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sap-gap);
 }
 </style>

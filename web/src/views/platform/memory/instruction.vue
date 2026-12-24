@@ -5,7 +5,7 @@ import PageShell from '../../../components/PageShell.vue';
 </script>
 
 <template>
-  <PageShell title="L0 指令入口" subtitle="AGENTS.md 与目录约定：稳定边界、命令、记忆规则">
+  <PageShell title="L0 指令入口">
     <MemoryLayerPanel layer="instruction" scope="platform" />
   </PageShell>
 </template>

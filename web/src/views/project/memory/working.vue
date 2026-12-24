@@ -9,10 +9,7 @@ const route = useRoute();
 <template>
   <div class="page">
     <div class="page-header">
-      <div>
-        <h2 class="page-title">L1 会话工作记忆</h2>
-        <div class="page-subtitle">当前目标、不做范围、已改文件、待决问题</div>
-      </div>
+      <h2 class="page-title">L1 会话工作记忆</h2>
     </div>
     <MemoryLayerPanel
       layer="working"

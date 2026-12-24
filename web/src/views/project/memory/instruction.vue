@@ -9,10 +9,7 @@ const route = useRoute();
 <template>
   <div class="page">
     <div class="page-header">
-      <div>
-        <h2 class="page-title">L0 指令入口</h2>
-        <div class="page-subtitle">AGENTS.md 与目录约定：稳定边界、命令、记忆规则</div>
-      </div>
+      <h2 class="page-title">L0 指令入口</h2>
     </div>
     <MemoryLayerPanel
       layer="instruction"

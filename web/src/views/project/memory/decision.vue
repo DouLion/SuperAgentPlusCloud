@@ -9,10 +9,7 @@ const route = useRoute();
 <template>
   <div class="page">
     <div class="page-header">
-      <div>
-        <h2 class="page-title">L3 项目决策记忆</h2>
-        <div class="page-subtitle">EntireContext 决定、理由、被否方案、证据、outcome</div>
-      </div>
+      <h2 class="page-title">L3 项目决策记忆</h2>
     </div>
     <MemoryLayerPanel
       layer="decision"

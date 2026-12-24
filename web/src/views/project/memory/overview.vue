@@ -517,7 +517,7 @@ onMounted(load);
   <div class="page" v-loading="loading">
     <div class="page-header">
       <div>
-        <h2 class="page-title">记忆健康</h2>
+        <h2 class="page-title">记忆总览</h2>
         <div class="page-subtitle">
           <span v-if="projectId" class="mono" :title="projectId">{{ shortId8(projectId) }}</span>
           <span v-if="profile"> · profile {{ profile }}</span>
@@ -558,17 +558,6 @@ onMounted(load);
       <template #default>
         <el-button size="small" text type="primary" @click="load">重试</el-button>
       </template>
-    </el-alert>
-
-    <el-alert v-if="registry" type="info" show-icon :closable="false" class="card-gap">
-      <template #title>
-        层数、名称、顺序由 <span class="mono">docs/memory-layers.json</span> 决定：当前 profile
-        <strong>{{ profile }}</strong> 共 <strong>{{ layerCount }}</strong> 层（registry 驱动，可 5 / 7 / 9 层）。
-      </template>
-      <div class="muted">
-        来源：Center <span class="mono">GET /sap-cloud/api/memory/layers</span>；本页只读，不写 Center，也不调用
-        EntireContext / MPAC。
-      </div>
     </el-alert>
 
     <el-alert

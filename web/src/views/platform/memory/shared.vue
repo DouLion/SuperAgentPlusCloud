@@ -5,7 +5,7 @@ import PageShell from '../../../components/PageShell.vue';
 </script>
 
 <template>
-  <PageShell title="L7 跨项目共享记忆" subtitle="团队约定模板、可复用模式、跨项目教训">
+  <PageShell title="L7 跨项目共享记忆">
     <MemoryLayerPanel layer="shared" scope="platform" />
   </PageShell>
 </template>

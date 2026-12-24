@@ -9,10 +9,7 @@ const route = useRoute();
 <template>
   <div class="page">
     <div class="page-header">
-      <div>
-        <h2 class="page-title">L6 项目经验</h2>
-        <div class="page-subtitle">项目内教训、复盘结论、踩坑记录、可复用模式</div>
-      </div>
+      <h2 class="page-title">L6 项目经验</h2>
     </div>
     <MemoryLayerPanel
       layer="experience"
