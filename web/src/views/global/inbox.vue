@@ -10,6 +10,7 @@ import { formatTime } from '../../status.js';
 import { itemTarget, shortId8 } from '../../nav.js';
 import { copyText } from '../../ids.js';
 import EmptyState from '../../components/EmptyState.vue';
+import { loadProjectOptions } from '../../project-list.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -255,11 +256,7 @@ async function load() {
 }
 
 async function loadProjects() {
-  try {
-    projects.value = await api.listProjects();
-  } catch {
-    projects.value = [];
-  }
+  projects.value = await loadProjectOptions();
 }
 
 /** 切换项目筛选：'全部项目' 也写进 URL（?project_id=all），保证深链可分享。 */

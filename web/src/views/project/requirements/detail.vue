@@ -20,6 +20,7 @@ import SuggestionCard from '../../../components/SuggestionCard.vue';
 import EmptyState from '../../../components/EmptyState.vue';
 import IdText from '../../../components/IdText.vue';
 import { go, memoryTarget } from '../../../nav.js';
+import { useMemoryReturn } from '../../../memory-link.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -550,7 +551,6 @@ watch(
 // 只滚动 + 高亮：不改 URL、不写 history；非法值忽略并 console.warn（F42）。
 // 高亮统一 3000ms，之后由 transition 淡出 300ms，类名统一 is-deep-link-target。
 const HIGHLIGHT_MS = 3000;
-const MEMORY_RETURN_KEY = 'sap.memoryReturn';
 const FOCUS_LABELS = {
   original: '原始表达区块',
   assessment: '人工评估区块',
@@ -618,32 +618,8 @@ function relocalize() {
   applyFocus();
 }
 
-// ── 返回记忆健康（AC-MD-G5-2 / G5-4）───────────────────────────────────────
-function readMemoryReturn() {
-  try {
-    return sessionStorage.getItem(MEMORY_RETURN_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-/** 来源是记忆页时才显示：sessionStorage 标记 / ?from=memory / 浏览器历史。 */
-const showMemoryReturn = computed(() => (
-  String(route.query.from ?? '') === 'memory'
-  || Boolean(readMemoryReturn())
-  || String(window.history.state?.back ?? '').includes('/memory')
-));
-
-function backToMemory() {
-  const from = readMemoryReturn();
-  try {
-    sessionStorage.removeItem(MEMORY_RETURN_KEY); // 返回后清除（AC-MD-G5-4）
-  } catch {
-    /* 隐私模式下 sessionStorage 不可用，忽略 */
-  }
-  const target = memoryTarget(from || projectId);
-  go(router, target.name, target.params);
-}
+// ── 返回记忆健康（AC-MD-G5-2 / G5-4）：逻辑抽到 memory-link.js，三处共用 ──────
+const { showMemoryReturn, backToMemory } = useMemoryReturn(route, router, projectId);
 
 onMounted(async () => {
   if (!requirementId) {

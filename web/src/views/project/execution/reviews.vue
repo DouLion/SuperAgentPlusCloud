@@ -23,6 +23,7 @@ import { go, hrefToPath, shortId8 } from '../../../nav.js';
 import { copyText } from '../../../ids.js';
 import EmptyState from '../../../components/EmptyState.vue';
 import IdText from '../../../components/IdText.vue';
+import { loadProjectOptions } from '../../../project-list.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -417,13 +418,7 @@ async function loadActors() {
 }
 
 async function loadProjects() {
-  try {
-    projects.value = (await api.listProjects()) || [];
-  } catch {
-    projects.value = [];
-  } finally {
-    projectsLoaded.value = true;
-  }
+  projects.value = await loadProjectOptions();
 }
 
 /** 筛选即 URL：深链 ?status=&submitter=&sort= 可直接分享与刷新。 */

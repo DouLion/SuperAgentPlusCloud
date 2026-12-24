@@ -17,6 +17,7 @@ import { go, shortId8 } from '../../nav.js';
 import { copyText } from '../../ids.js';
 import EmptyState from '../../components/EmptyState.vue';
 import FeedbackDialog from '../../components/FeedbackDialog.vue';
+import { loadProjectOptions } from '../../project-list.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -345,14 +346,7 @@ async function loadStats() {
 }
 
 async function loadProjects() {
-  try {
-    const result = await api.listProjects();
-    projects.value = Array.isArray(result) ? result : result?.items || [];
-  } catch {
-    projects.value = [];
-  } finally {
-    projectsLoaded.value = true;
-  }
+  projects.value = await loadProjectOptions();
 }
 
 // ── 筛选操作 ───────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ import { api, errorMessage } from '../../api.js';
 import { itemTarget, shortId8 } from '../../nav.js';
 import { copyText } from '../../ids.js';
 import EmptyState from '../../components/EmptyState.vue';
+import { loadProjectOptions } from '../../project-list.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -101,11 +102,7 @@ async function copyId(id) {
 }
 
 async function loadProjects() {
-  try {
-    projects.value = await api.listProjects();
-  } catch {
-    projects.value = [];
-  }
+  projects.value = await loadProjectOptions();
 }
 
 /** reset=true 表示新查询（清空旧结果）；false 表示加载更多。 */

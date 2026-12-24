@@ -12,6 +12,7 @@ import { copyText } from '../../ids.js';
 import EmptyState from '../../components/EmptyState.vue';
 import ProjectMetrics from '../../components/ProjectMetrics.vue';
 import QuickChangeDialog from '../../components/QuickChangeDialog.vue';
+import { loadProjectOptions } from '../../project-list.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -346,11 +347,7 @@ function clearFilter() {
 }
 
 async function loadProjects() {
-  try {
-    projects.value = await api.listProjects();
-  } catch {
-    projects.value = [];
-  }
+  projects.value = await loadProjectOptions();
 }
 
 async function load() {
