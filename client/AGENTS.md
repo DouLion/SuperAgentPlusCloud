@@ -43,7 +43,5 @@ npm test
 ## 禁止事项
 
 - 第三方依赖：默认不引入；确需引入时先评估必要性、体积并锁定版本（与根 `AGENTS.md` 一致）。
-- 禁止接入任何编码 CLI（如 Claude Code、Codex 等），Client 只与 Center 交互。
-- 禁止修改 `docs/` 下文档。
-- 提交推送走 gh，**不要**执行 `git add` / `git commit` / `git push`：`node scripts/gh-git.mjs -m "做了什么：为什么"`。
+- 提交推送：`gh auth setup-git` 配好鉴权后（一次性），用 `git add` + `git commit` + `git push`。
 - 禁止把服务端下发的“建议”当作已确认结论展示，UI 文案需区分建议与确认。

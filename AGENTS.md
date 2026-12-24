@@ -217,10 +217,9 @@
 
 - 只声明实际验证过的结果，写清执行过的检查与剩余缺口。
 - 交付证据包括改动文件、可复现命令、测试结果，以及与决定/任务 ID 的关联。
-- **改完自行提交并推送**：一个逻辑单元改完、验证通过后，直接 `node scripts/gh-git.mjs -m "做了什么：为什么"`，不需要等负责人说「提交」。
-  - **提交推送一律走 gh**（GitHub Git Data API），不要用 `git add` / `git commit` / `git push`；`gh` 本身没有 commit/push 子命令，`scripts/gh-git.mjs` 就是补这一块的。
-  - 先 `--dry-run` 看差异，确认只包含本次改动；commit message 写清做了什么、为什么。
-  - 推完用 `gh api repos/DouLion/SuperAgentPlusCloud/branches/master --jq .commit.sha` 核对远端。
+- **改完自行提交并推送**：gh 只管鉴权，提交推送本身还是 git。
+  - 一次性准备：`gh auth setup-git`——把 gh 配成 git 的凭据助手，之后 `git push` 自动用 gh 的 token，不用再存密码。
+  - 每个逻辑单元改完、验证通过后：`git add` + `git commit` + `git push`，不需要等负责人说「提交」。commit message 写清做了什么、为什么。
 - **改完自行重启 Center**：动了 `center/` 或配置后，直接重启 Center 进程让改动生效，不需要等负责人说「重启」。前端只改 `web/dist` 不用重启，但要重新 build。
 
 ## 项目补充（负责人维护）

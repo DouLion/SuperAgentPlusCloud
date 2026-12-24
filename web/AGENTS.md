@@ -423,7 +423,7 @@ URL                                     文件
 - 不在页面重复表达同一信息。
 - 不在页面显示内部 ID / UUID。
 - 错误信息必须带中文表述，不能只给错误码。
-- **改完自行提交并推送**：一批改完、build 通过后直接 `node scripts/gh-git.mjs -m "做了什么：为什么"`，不等负责人说。提交推送一律走 gh，不用 `git add` / `git commit` / `git push`。
+- **改完自行提交并推送**：`gh auth setup-git` 配好鉴权后（一次性），用 `git add` + `git commit` + `git push`，不等负责人说。
 - **改完自行 build**：改完代码直接 `npm --prefix web run build`，不等负责人说。
 
 ## 12. 验证
