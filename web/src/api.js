@@ -311,6 +311,7 @@ export const api = {
   // 记忆管理面：分层总览 / 缺口处理 / 保留策略 / 导出与归档。
   getMemoryOverview: (query) => request('GET', `/memory/overview${queryString(query)}`),
   searchMemory: (query) => request('GET', `/memory/search${queryString(query)}`),
+  getMemoryLayerItems: (query) => request('GET', `/memory/layer-items${queryString(query)}`),
   platformMemoryOverview: () => request('GET', '/memory/platform-overview'),
   getMemoryPolicy: (query) => request('GET', `/memory/policy${queryString(query)}`),
   setMemoryPolicy: (input) => request('PUT', '/memory/policy', input),

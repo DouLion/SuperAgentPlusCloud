@@ -15,6 +15,7 @@ import {
   exportMemory,
   fillMemoryGap,
   getMemoryPolicy,
+  listLayerItems,
   searchMemory,
   setMemoryPolicy,
   supersedeMemoryItem,
@@ -68,6 +69,16 @@ export const ROUTES = [
     method: 'GET',
     pattern: '/memory/platform-overview',
     handler: ({ db }) => buildPlatformMemoryOverview(db),
+  },
+  {
+    // 单层内容清单：记忆域按层分子域（domain / decision / authority / …）时用。
+    method: 'GET',
+    pattern: '/memory/layer-items',
+    handler: ({ url, db }) => listLayerItems(db, {
+      layer: url.searchParams.get('layer') ?? '',
+      project_id: url.searchParams.get('project_id') ?? url.searchParams.get('projectId') ?? null,
+      limit: url.searchParams.get('limit') ?? 50,
+    }),
   },
   {
     method: 'GET',

@@ -243,7 +243,15 @@ export function globalNavGroups() {
       icon: 'Collection',
       items: [
         { name: 'platform-memory-overview', path: 'overview', title: '总览' },
-        { name: 'platform-memory-layers', path: 'layers', title: '记忆分层' },
+        { name: 'platform-memory-instruction', path: 'instruction', title: 'L0 指令入口' },
+        { name: 'platform-memory-working', path: 'working', title: 'L1 会话工作记忆' },
+        { name: 'platform-memory-coordination', path: 'coordination', title: 'L2 项目协作记忆' },
+        { name: 'platform-memory-decision', path: 'decision', title: 'L3 项目决策记忆' },
+        { name: 'platform-memory-domain', path: 'domain', title: 'L4 领域知识' },
+        { name: 'platform-memory-authority', path: 'authority', title: 'L5 项目权威记录' },
+        { name: 'platform-memory-experience', path: 'experience', title: 'L6 项目经验' },
+        { name: 'platform-memory-shared', path: 'shared', title: 'L7 跨项目共享记忆' },
+        { name: 'platform-memory-evidence', path: 'evidence', title: 'L8 证据层' },
       ],
     },
   ];
@@ -321,7 +329,15 @@ export function projectNavGroups() {
       icon: 'Collection',
       items: [
         { name: 'memory', path: 'overview', title: '总览' },
-        { name: 'memory-layers', path: 'layers', title: '记忆分层' },
+        { name: 'memory-instruction', path: 'instruction', title: 'L0 指令入口' },
+        { name: 'memory-working', path: 'working', title: 'L1 会话工作记忆' },
+        { name: 'memory-coordination', path: 'coordination', title: 'L2 项目协作记忆' },
+        { name: 'memory-decision', path: 'decision', title: 'L3 项目决策记忆' },
+        { name: 'memory-domain', path: 'domain', title: 'L4 领域知识' },
+        { name: 'memory-authority', path: 'authority', title: 'L5 项目权威记录' },
+        { name: 'memory-experience', path: 'experience', title: 'L6 项目经验' },
+        { name: 'memory-shared', path: 'shared', title: 'L7 跨项目共享记忆' },
+        { name: 'memory-evidence', path: 'evidence', title: 'L8 证据层' },
       ],
     },
     {

@@ -599,3 +599,190 @@ export function buildPlatformMemoryOverview(db) {
     },
   };
 }
+
+/** 单层的内容清单：记忆域按层分子域时，每个子域列自己那一层的东西。 */
+export function listLayerItems(db, input = {}) {
+  const layerId = String(pick(input, 'layer', 'layer_id') ?? '').trim();
+  const projectId = pick(input, 'project_id', 'projectId') ?? null;
+  const limit = Math.min(Number(pick(input, 'limit') ?? 50) || 50, 200);
+  const projectSql = projectId ? ' AND project_id = ?' : '';
+  const projectParams = projectId ? [projectId] : [];
+  const items = [];
+
+  const add = (rows, mapper) => {
+    for (const row of rows) items.push(mapper(row));
+  };
+
+  if (layerId === 'domain') {
+    add(
+      db.prepare(
+        `SELECT * FROM materials WHERE 1 = 1${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'material', type_label: '材料', id: row.material_id, title: row.title,
+        snippet: String(row.content || '').slice(0, 200), status: '',
+        project_id: row.project_id, updated_at: row.created_at,
+        href: `/sap-cloud/project/design/materials?project_id=${row.project_id}`,
+      }),
+    );
+    add(
+      db.prepare(
+        `SELECT * FROM trunk_items
+         WHERE kind IN ('business_rule', 'capability')${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'trunk_item', type_label: '领域主干', id: row.item_id, title: row.statement,
+        snippet: String(row.rationale || '').slice(0, 200), status: row.status,
+        project_id: row.project_id, updated_at: row.created_at,
+        href: `/sap-cloud/project/goals-consensus/consensus?project_id=${row.project_id}`,
+      }),
+    );
+  }
+
+  if (layerId === 'authority') {
+    add(
+      db.prepare(
+        `SELECT * FROM trunk_items WHERE 1 = 1${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'trunk_item', type_label: '主干条目', id: row.item_id, title: row.statement,
+        snippet: String(row.rationale || '').slice(0, 200), status: row.status,
+        project_id: row.project_id, updated_at: row.created_at,
+        href: `/sap-cloud/project/goals-consensus/trunk?project_id=${row.project_id}`,
+      }),
+    );
+    add(
+      db.prepare(
+        `SELECT * FROM requirements WHERE 1 = 1${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'requirement', type_label: '需求', id: row.requirement_id, title: row.raw_text,
+        snippet: String(row.claimed_reason || '').slice(0, 200), status: row.status,
+        project_id: row.project_id, updated_at: row.created_at,
+        href: `/sap-cloud/project/requirements/detail/${row.requirement_id}?project_id=${row.project_id}`,
+      }),
+    );
+    add(
+      db.prepare(
+        `SELECT d.*, r.project_id AS project_id FROM decisions d
+         JOIN requirements r ON r.requirement_id = d.requirement_id
+         WHERE 1 = 1${projectSql ? ' AND r.project_id = ?' : ''}
+         ORDER BY d.created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'decision', type_label: '决定', id: row.decision_id, title: row.conclusion,
+        snippet: String(row.reason || '').slice(0, 200), status: '',
+        project_id: row.project_id, updated_at: row.created_at,
+        href: `/sap-cloud/project/requirements/queue?project_id=${row.project_id}`,
+      }),
+    );
+    add(
+      db.prepare(
+        `SELECT * FROM tasks WHERE 1 = 1${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'task', type_label: '任务', id: row.task_id, title: row.purpose,
+        snippet: String(row.done_when || '').slice(0, 200), status: row.status,
+        project_id: row.project_id, updated_at: row.updated_at || row.created_at,
+        href: `/sap-cloud/project/execution/task-detail/${row.task_id}?project_id=${row.project_id}`,
+      }),
+    );
+    add(
+      db.prepare(
+        `SELECT * FROM artifacts WHERE 1 = 1${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'artifact', type_label: '制品', id: row.artifact_id, title: row.name,
+        snippet: `${row.type} v${row.version}`, status: row.status,
+        project_id: row.project_id, updated_at: row.created_at,
+        href: `/sap-cloud/project/design/contracts?project_id=${row.project_id}`,
+      }),
+    );
+    add(
+      db.prepare(
+        `SELECT * FROM convention_packs WHERE 1 = 1${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'convention_pack', type_label: '约定包', id: row.pack_id, title: row.name,
+        snippet: String(row.description || '').slice(0, 200), status: row.status,
+        project_id: row.project_id, updated_at: row.created_at,
+        href: `/sap-cloud/project/design/contracts?project_id=${row.project_id}`,
+      }),
+    );
+  }
+
+  if (layerId === 'experience') {
+    add(
+      db.prepare(
+        `SELECT * FROM feedback_items WHERE 1 = 1${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'feedback', type_label: '反馈', id: row.feedback_id, title: row.title,
+        snippet: String(row.body || '').slice(0, 200), status: row.status,
+        project_id: row.project_id, updated_at: row.updated_at || row.created_at,
+        href: `/sap-cloud/feedback?project_id=${row.project_id}`,
+      }),
+    );
+  }
+
+  if (layerId === 'shared') {
+    add(
+      db.prepare(
+        `SELECT * FROM convention_packs WHERE scope = 'team'${projectSql ? ' AND project_id = ?' : ''}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'convention_pack', type_label: '团队约定', id: row.pack_id, title: row.name,
+        snippet: String(row.description || '').slice(0, 200), status: row.status,
+        project_id: row.project_id, updated_at: row.created_at,
+        href: '/sap-cloud/platform/consensus',
+      }),
+    );
+  }
+
+  if (layerId === 'evidence') {
+    add(
+      db.prepare(
+        `SELECT * FROM events WHERE 1 = 1${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'event', type_label: '事件', id: row.event_id, title: row.event_type,
+        snippet: `${row.object_type ?? ''} ${row.object_id ?? ''}`.trim(), status: '',
+        project_id: row.project_id, updated_at: row.created_at,
+        href: `/sap-cloud/project/overview/timeline?project_id=${row.project_id}`,
+      }),
+    );
+    add(
+      db.prepare(
+        `SELECT * FROM project_repositories WHERE 1 = 1${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'repository', type_label: '代码仓库', id: row.repository_id, title: row.name,
+        snippet: String(row.url || row.local_path || '').slice(0, 200), status: row.status,
+        project_id: row.project_id, updated_at: row.created_at,
+        href: `/sap-cloud/project/goals-consensus/repositories?project_id=${row.project_id}`,
+      }),
+    );
+  }
+
+  const sorted = items.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  const registryLayer = (readMemoryRegistry().layers || []).find((one) => one.id === layerId) ?? null;
+  return {
+    layer: layerId,
+    label: registryLayer?.label ?? layerId,
+    storage: registryLayer?.storage ?? '',
+    definition: registryLayer ?? null,
+    total: sorted.length,
+    items: sorted.slice(0, limit),
+  };
+}

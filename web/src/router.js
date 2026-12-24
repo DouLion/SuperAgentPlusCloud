@@ -21,9 +21,25 @@ import Materials from './views/project/design/materials.vue';
 import Diagrams from './views/project/design/diagrams.vue';
 import Lifecycle from './views/project/delivery/lifecycle.vue';
 import MemoryOverview from './views/project/memory/overview.vue';
-import MemoryLayers from './views/project/memory/layers.vue';
 import PlatformMemoryOverview from './views/platform/memory/overview.vue';
-import PlatformMemoryLayers from './views/platform/memory/layers.vue';
+import ProjectMemoryInstruction from './views/project/memory/instruction.vue';
+import PlatformMemoryInstruction from './views/platform/memory/instruction.vue';
+import ProjectMemoryWorking from './views/project/memory/working.vue';
+import PlatformMemoryWorking from './views/platform/memory/working.vue';
+import ProjectMemoryCoordination from './views/project/memory/coordination.vue';
+import PlatformMemoryCoordination from './views/platform/memory/coordination.vue';
+import ProjectMemoryDecision from './views/project/memory/decision.vue';
+import PlatformMemoryDecision from './views/platform/memory/decision.vue';
+import ProjectMemoryDomain from './views/project/memory/domain.vue';
+import PlatformMemoryDomain from './views/platform/memory/domain.vue';
+import ProjectMemoryAuthority from './views/project/memory/authority.vue';
+import PlatformMemoryAuthority from './views/platform/memory/authority.vue';
+import ProjectMemoryExperience from './views/project/memory/experience.vue';
+import PlatformMemoryExperience from './views/platform/memory/experience.vue';
+import ProjectMemoryShared from './views/project/memory/shared.vue';
+import PlatformMemoryShared from './views/platform/memory/shared.vue';
+import ProjectMemoryEvidence from './views/project/memory/evidence.vue';
+import PlatformMemoryEvidence from './views/platform/memory/evidence.vue';
 import Workload from './views/project/delivery/workload.vue';
 import Team from './views/project/members/team.vue';
 
@@ -66,19 +82,17 @@ const routes = [
   { path: '/platform/relay/token', name: 'relay-token', component: PlatformToken, meta: { title: '令牌' } },
   { path: '/platform/relay/ip-guard', name: 'ip-guard', component: IpGuard, meta: { title: '来源管控' } },
   { path: '/platform/setting', name: 'settings', component: Settings, meta: { title: '设置' } },
-  // 记忆（平台侧）：跨项目记忆总览 + 分层定义
-  {
-    path: '/platform/memory/overview',
-    name: 'platform-memory-overview',
-    component: PlatformMemoryOverview,
-    meta: { title: '记忆总览' },
-  },
-  {
-    path: '/platform/memory/layers',
-    name: 'platform-memory-layers',
-    component: PlatformMemoryLayers,
-    meta: { title: '记忆分层' },
-  },
+  // 记忆（平台侧）：跨项目总览 + 九层各一个子域
+  { path: '/platform/memory/overview', name: 'platform-memory-overview', component: PlatformMemoryOverview, meta: { title: '记忆总览' } },
+  { path: '/platform/memory/instruction', name: 'platform-memory-instruction', component: PlatformMemoryInstruction, meta: { title: 'L0 指令入口' } },
+  { path: '/platform/memory/working', name: 'platform-memory-working', component: PlatformMemoryWorking, meta: { title: 'L1 会话工作记忆' } },
+  { path: '/platform/memory/coordination', name: 'platform-memory-coordination', component: PlatformMemoryCoordination, meta: { title: 'L2 项目协作记忆' } },
+  { path: '/platform/memory/decision', name: 'platform-memory-decision', component: PlatformMemoryDecision, meta: { title: 'L3 项目决策记忆' } },
+  { path: '/platform/memory/domain', name: 'platform-memory-domain', component: PlatformMemoryDomain, meta: { title: 'L4 领域知识' } },
+  { path: '/platform/memory/authority', name: 'platform-memory-authority', component: PlatformMemoryAuthority, meta: { title: 'L5 项目权威记录' } },
+  { path: '/platform/memory/experience', name: 'platform-memory-experience', component: PlatformMemoryExperience, meta: { title: 'L6 项目经验' } },
+  { path: '/platform/memory/shared', name: 'platform-memory-shared', component: PlatformMemoryShared, meta: { title: 'L7 跨项目共享记忆' } },
+  { path: '/platform/memory/evidence', name: 'platform-memory-evidence', component: PlatformMemoryEvidence, meta: { title: 'L8 证据层' } },
 
   // ── 全局页：跨项目，深链直接可用 ────────────────────────────────────────
   { path: '/today', name: 'today', component: Today, meta: { title: '今日待办' } },
@@ -134,19 +148,17 @@ const routes = [
 
   // 成果与发布
   { path: '/project/delivery/lifecycle', name: 'lifecycle', component: Lifecycle, meta: { title: '立项与发布' } },
-  // 记忆（项目侧）：总览（统计 + 检索 + 缺口治理）/ 分层（九层定义与策略）
-  {
-    path: '/project/memory/overview',
-    name: 'memory',
-    component: MemoryOverview,
-    meta: { title: '记忆总览' },
-  },
-  {
-    path: '/project/memory/layers',
-    name: 'memory-layers',
-    component: MemoryLayers,
-    meta: { title: '记忆分层' },
-  },
+  // 记忆（项目侧）：总览 + 九层各一个子域
+  { path: '/project/memory/overview', name: 'memory', component: MemoryOverview, meta: { title: '记忆总览' } },
+  { path: '/project/memory/instruction', name: 'memory-instruction', component: ProjectMemoryInstruction, meta: { title: 'L0 指令入口' } },
+  { path: '/project/memory/working', name: 'memory-working', component: ProjectMemoryWorking, meta: { title: 'L1 会话工作记忆' } },
+  { path: '/project/memory/coordination', name: 'memory-coordination', component: ProjectMemoryCoordination, meta: { title: 'L2 项目协作记忆' } },
+  { path: '/project/memory/decision', name: 'memory-decision', component: ProjectMemoryDecision, meta: { title: 'L3 项目决策记忆' } },
+  { path: '/project/memory/domain', name: 'memory-domain', component: ProjectMemoryDomain, meta: { title: 'L4 领域知识' } },
+  { path: '/project/memory/authority', name: 'memory-authority', component: ProjectMemoryAuthority, meta: { title: 'L5 项目权威记录' } },
+  { path: '/project/memory/experience', name: 'memory-experience', component: ProjectMemoryExperience, meta: { title: 'L6 项目经验' } },
+  { path: '/project/memory/shared', name: 'memory-shared', component: ProjectMemoryShared, meta: { title: 'L7 跨项目共享记忆' } },
+  { path: '/project/memory/evidence', name: 'memory-evidence', component: ProjectMemoryEvidence, meta: { title: 'L8 证据层' } },
   { path: '/project/delivery/workload', name: 'workload', component: Workload, meta: { title: '工作负载' } },
 
   // 成员

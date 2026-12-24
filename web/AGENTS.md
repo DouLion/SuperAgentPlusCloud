@@ -339,8 +339,23 @@ URL                                     文件
 - 一个域拆成两个 → 新增目录与路由（同一组件可用 `props` 区分，如 `Trunk.vue` 的 `scope`），`nav.js` 同步加子域。
 - 旧路径必须保留重定向（`router.js` 末尾的 redirect 表），不允许旧链接直接 404。
 
-当前项目侧域（`path`）：`overview`、`requirements`、`execution`、`goals-consensus`、`design`、`delivery`、`members`。
-当前平台侧域：`overview`、`timeline`、`consensus`、`members`、`llm`、`relay`、`setting`。
+当前项目侧域（`path`）：`overview`、`requirements`、`execution`、`goals-consensus`、`design`、`delivery`、`memory`、`members`。
+当前平台侧域：`overview`、`timeline`、`consensus`、`members`、`llm`、`relay`、`memory`、`setting`。
+
+### 6.3 记忆域的子域 = 记忆分层（两侧一致）
+
+「记忆」域的子域按**记忆分层的层 id** 命名，不按「总览 / 分层」这类功能名：
+
+```text
+/project/memory/overview      记忆总览（统计 + 检索 + 缺口治理）
+/project/memory/<layer>       单层：instruction / working / coordination / decision /
+/platform/memory/overview     跨项目总览（统计 + 全局检索）
+/platform/memory/<layer>      单层（跨项目视角）
+```
+
+- 层 id 只有 9 个，由 `docs/memory-layers.json` 决定；**不要在代码里硬编码层数**，层定义一律读 `GET /memory/layers`。
+- 单层页面是薄壳：`views/<侧>/memory/<layer>.vue` 只挂 `components/MemoryLayerPanel.vue`（传 `layer` + `scope`），逻辑不复制九份。
+- 单层页要能回答三件事：这一层的**契约**（放什么/谁写/何时读/边界/失效）、这一层的**内容清单**（`GET /memory/layer-items`）、这一层的**检索**（`GET /memory/search?layer=`）。
 
 ## 7. 导航
 
