@@ -15,5 +15,9 @@ center/config.json
 # Temporary artifacts
 .tmp/
 
+# Docker 部署：代码与数据留在宿主机，这两个目录是挂载点
+data/
+agent/
+
 # 设计技能的工作目录（方向单、截图、报告）
 .taste-skill/

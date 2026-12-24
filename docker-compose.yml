@@ -1,5 +1,13 @@
-# SuperAgentPlusCloud 编排：Center 服务，SQLite 数据落在命名卷 center-data。
-# 用法：docker compose up -d --build   →   http://127.0.0.1:8787/sap-cloud/
+# SuperAgentPlusCloud 编排。
+#
+# **镜像只提供运行环境，代码与数据都留在宿主机**（bind mount）。
+# 改代码不用重新构建镜像，重启容器即可；数据在 ./data 里，随时能备份/迁移。
+#
+# 用法：
+#   npm --prefix web run build     # 先在宿主机构建前端
+#   docker compose up -d --build   # 起容器
+#   docker compose logs -f center  # 看日志
+#
 # 校验：docker compose config
 
 name: superagentplus-cloud
@@ -21,13 +29,21 @@ services:
       SAP_CENTER_HOST: "0.0.0.0"
       SAP_CENTER_DB: /data/center.db
       SAP_WEB_DIST: /app/web/dist
+      # agent 写脚本的地方（可写），不要指向只读的代码目录
+      SAP_AGENT_ROOT: /opt/agent
       # 需要限制访问来源时打开（默认 optional：无 token 走 legacy）。
       # SAP_AUTH_MODE: required
     volumes:
-      # SQLite 数据库与备份：/data
-      - center-data:/data
-      # agent 自己装的东西：/opt/agent（容器重建不丢）
-      - agent-tools:/opt/agent
+      # ── 代码：宿主机 → 容器（改完重启容器即可，不用重新构建镜像）──
+      - ./package.json:/app/package.json
+      - ./center:/app/center
+      - ./client:/app/client
+      - ./mcp-center:/app/mcp-center
+      - ./web/dist:/app/web/dist
+      # ── 数据：宿主机 → 容器（备份/迁移直接拷目录）──
+      - ./data:/data
+      # ── agent 的工作目录：脚本、临时产物 ──
+      - ./agent:/opt/agent
     healthcheck:
       test:
         - CMD
@@ -43,7 +59,3 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-
-volumes:
-  center-data:
-  agent-tools:
