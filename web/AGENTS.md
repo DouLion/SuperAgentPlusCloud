@@ -26,6 +26,9 @@ ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库自行按�
 | **浅宣纸**（默认） | `paper` | 日常使用，暖色调、低饱和、长时间看不累 |
 | **高对比度** | `contrast` | 投影、强光环境、视力障碍用户 |
 
+切换入口在**顶栏**（`web/src/theme.js` 的 `toggleTheme`，选择记 `localStorage['sap.theme']`）。
+新增主题只能加在这里，不允许在组件里另起一套颜色。
+
 所有颜色/间距/字号/圆角必须来自 `src/styles.css` 的变量，**禁止在组件里写裸值**。
 
 ### 2.1 浅宣纸（默认）
@@ -33,29 +36,48 @@ ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库自行按�
 ```css
 :root,
 [data-theme="paper"] {
-  /* 背景：宣纸底色，卡片略提白 */
-  --sap-bg: #f5f1e8;
-  --sap-bg-card: #fcfaf4;
-  --sap-bg-hover: #f0ebdf;
+  /* 背景色阶：明度差 4%–8%，靠色差分层 */
+  --paper-base: #f5f1ea;      /* 页面主背景 */
+  --paper-low: #f4f4f0;       /* 侧栏、顶栏、次级面板 */
+  --paper-lowest: #fdfbf6;    /* 卡片、浮层、右侧详情面板 */
+  --paper-inset: #faf7f1;     /* 输入框、凹陷区 */
+  --paper-hover: #f8f4ec;     /* 悬停态 */
 
-  /* 文字：暖黑，不用纯黑 */
-  --sap-text: #2e2a24;
-  --sap-text-2: #5c554a;
-  --sap-text-3: #8a8175;
+  /* 墨色文字阶 */
+  --ink-1: #2e2a24;           /* 主文字 */
+  --ink-2: #5b5247;           /* 次要文字 */
+  --ink-3: #8a8273;           /* 辅助 / 提示 */
+  --ink-4: #b3aa9b;           /* 极弱（禁用态） */
 
-  /* 边框：暖灰 */
-  --sap-border: #e0d9c8;
-  --sap-border-soft: #ece6d8;
+  /* 点彩强调色：只用于交互反馈与关键状态 */
+  --accent-celadon: #6f7e6a;  /* 青瓷绿：主操作、选中、聚焦 */
+  --accent-celadon-hover: #5b6a56;
+  --accent-celadon-bg: #e9eee5;
+  --accent-ochre: #a07a5b;    /* 赭石：次强调、链接 */
+  --accent-cinnabar: #a8412e; /* 朱砂：仅 logo 或极特殊状态 */
 
-  /* 品牌：墨绿，与宣纸同色系 */
-  --sap-primary: #4a6d5c;
-  --sap-primary-hover: #3d5b4c;
-  --sap-primary-soft: #e6ede8;
-
-  /* 状态 */
-  --sap-success: #5a7d4f;
-  --sap-warning: #b07d3a;
-  --sap-danger: #b0524a;
+  /* 兼容层：--sap-* 映射到上面（组件统一用 --sap-*） */
+  --sap-bg: var(--paper-low);
+  --sap-bg-main: var(--paper-base);
+  --sap-bg-card: var(--paper-lowest);
+  --sap-bg-soft: #f0ece2;
+  --sap-bg-inset: var(--paper-inset);
+  --sap-bg-hover: var(--paper-hover);
+  --sap-bg-canvas: #ece5d6;
+  --sap-text: var(--ink-1);
+  --sap-text-2: var(--ink-2);
+  --sap-muted: var(--ink-3);
+  --sap-text-3: var(--ink-3);
+  --sap-text-4: var(--ink-4);
+  --sap-border: #e8e2d4;
+  --sap-border-soft: #f1ece2;
+  --sap-primary: var(--accent-celadon);
+  --sap-primary-hover: var(--accent-celadon-hover);
+  --sap-primary-soft: var(--accent-celadon-bg);
+  --sap-link: var(--accent-ochre);
+  --sap-success: #6b7f5e;
+  --sap-warning: var(--accent-ochre);
+  --sap-danger: var(--accent-cinnabar);
 }
 ```
 
@@ -63,13 +85,34 @@ ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库自行按�
 
 ```css
 [data-theme="contrast"] {
+  /* 背景色阶：全部拉白，靠明度与边框对比，不做低饱和点彩 */
+  --paper-base: #ffffff;
+  --paper-low: #ffffff;
+  --paper-lowest: #ffffff;
+  --paper-inset: #f0f0f0;
+  --paper-hover: #f0f0f0;
+
+  --ink-1: #000000;
+  --ink-2: #1a1a1a;
+  --ink-3: #333333;
+  --ink-4: #4d4d4d;
+
+  /* 强调色直接取主色，不玩点彩 */
+  --accent-celadon: #0033cc;
+  --accent-celadon-hover: #002299;
+  --accent-celadon-bg: #e6ecff;
+  --accent-ochre: #0033cc;
+  --accent-cinnabar: #cc0000;
+
   --sap-bg: #ffffff;
   --sap-bg-card: #ffffff;
   --sap-bg-hover: #f0f0f0;
+  --sap-bg-inset: #f0f0f0;
 
   --sap-text: #000000;
   --sap-text-2: #1a1a1a;
   --sap-text-3: #333333;
+  --sap-text-4: #4d4d4d;
 
   --sap-border: #1a1a1a;
   --sap-border-soft: #4d4d4d;
@@ -77,6 +120,7 @@ ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库自行按�
   --sap-primary: #0033cc;
   --sap-primary-hover: #002299;
   --sap-primary-soft: #e6ecff;
+  --sap-link: #0033cc;
 
   --sap-success: #006600;
   --sap-warning: #8a5a00;
@@ -84,7 +128,18 @@ ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库自行按�
 }
 ```
 
-### 2.3 间距：统一 8px
+### 2.3 层次靠背景色差，不靠边界线
+
+宣纸色系的层次由**背景色差 + 间距**建立，边界线只是兜底：
+
+- **四层背景色差**：画布（面板缝隙）`--sap-bg-canvas` → 侧栏/顶栏 `--paper-low` → 内容区 `--paper-base` → 卡片/浮层 `--paper-lowest`。明度差控制在 4%–8%。
+- **静态面板不挂阴影**：面板、卡片、表格用背景色差浮起，不用重边框、不用阴影。
+- **只有浮动层挂柔和阴影**：下拉、弹窗、气泡、消息盒用 `0 2px 8px rgba(46,42,36,.06)`。
+- **表格**：行线用 `--sap-border-soft`（最淡一档），表头软底 `--sap-bg-soft`，行悬停 `--paper-hover`，表体透明融进面板。
+- **输入类**：凹陷底 `--sap-bg-inset`，聚焦用青瓷外发光 `0 0 0 2px rgba(111,126,106,.2)`，不靠边框变色。
+- **强调色克制**：青瓷绿只给主操作/选中/聚焦，赭石给次强调/链接，朱砂一个页面最多 1–2 处。
+
+### 2.4 间距：统一 8px
 
 ```css
 :root {
@@ -310,7 +365,7 @@ URL                                     文件
 
 - 所有请求走 `api.js` 的 `request()`，自动加 `/sap-cloud/api` 前缀与 Bearer token。
 - origin 来自 `import.meta.env.VITE_CENTER_URL`，默认空（同源），不写死地址。
-- 本地存储键：`sap.token`、`sap.actorId`、`sap.identity`、`sap.projectId`、`sap.nav.groupState`、`sap.login.remember`。
+- 本地存储键：`sap.token`、`sap.actorId`、`sap.identity`、`sap.projectId`、`sap.nav.groupState`、`sap.login.remember`、`sap.theme`。
 - 登录后必须同时设 token 与当前主体（`setCurrentActor`）。
 - 错误统一用 `errorMessage(err, 兜底文案)`。
 
