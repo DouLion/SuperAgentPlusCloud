@@ -25,6 +25,8 @@ services:
     gpus: all
     ports:
       - "8787:8787"
+      # 容器内 vLLM（Qwen3-ASR）默认监听 8000 → 宿主机 8786
+      - "8786:8000"
     environment:
       # 启动只认这三个变量（SAP_ 前缀避免和别的环境撞名）；其余配置在数据库 settings 表里。
       SAP_CENTER_PORT: "8787"

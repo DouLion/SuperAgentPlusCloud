@@ -16,4 +16,9 @@ if [ -d "$KEYS_SRC" ]; then
   chmod 644 "$KEYS_DST"/*.pub "$KEYS_DST"/known_hosts 2>/dev/null || true
 fi
 
+# vLLM（Qwen3-ASR）服务：安装过就随容器启动自动拉起（/data 是挂载的，脚本存在）
+if [ -f /data/start_qwen3asr.sh ]; then
+  bash /data/start_qwen3asr.sh >/dev/null 2>&1 &
+fi
+
 exec "$@"

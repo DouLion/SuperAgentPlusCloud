@@ -29,9 +29,10 @@ RUN apt-get update \
        curl ca-certificates gnupg apt-transport-https \
        iputils-ping netcat-openbsd dnsutils \
        git openssh-client \
+       build-essential \
        default-mysql-client postgresql-client \
        unixodbc unixodbc-dev \
-       python3 python3-pip python3-venv \
+       python3 python3-pip python3-venv python3-dev \
   && rm -rf /var/lib/apt/lists/*
 
 RUN pip3 install --no-cache-dir --break-system-packages \
