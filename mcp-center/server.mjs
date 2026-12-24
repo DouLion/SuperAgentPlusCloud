@@ -16,6 +16,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { exec, execFile } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   DbGuardError,
@@ -391,6 +394,94 @@ const COMMAND_ID_PROPERTY = {
 };
 
 const READ_ONLY_NOTE = '只读：不写 events / command_ledger，单次 ≤ 20 条，不返回 token 与 local_path。';
+
+/* ── agent 在部署机上的文件与脚本能力 ─────────────────────────────────── */
+
+/** agent 的工作目录：默认 Center 进程的当前目录，可用 SAP_AGENT_ROOT 指定。 */
+function agentRoot() {
+  return process.env.SAP_AGENT_ROOT || process.cwd();
+}
+
+/** 相对路径按 agent 根目录解析，绝对路径原样使用。 */
+function resolveAgentPath(input, label = 'path') {
+  const raw = String(input ?? '').trim();
+  if (!raw) throw new ToolArgumentError(`缺少必填参数：${label}`);
+  return path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(agentRoot(), raw);
+}
+
+/** 输出截断：超过上限就砍尾并标注。 */
+function clipText(text, maxChars) {
+  const value = String(text ?? '');
+  if (value.length <= maxChars) return { text: value, truncated: false, chars: value.length };
+  return {
+    text: `${value.slice(0, maxChars)}\n…（已截断，原长 ${value.length} 字符）`,
+    truncated: true,
+    chars: value.length,
+  };
+}
+
+/** 跑一条命令，统一处理超时、截断、退出码。 */
+function runCommand(command, args, { shell = false, cwd, timeoutMs = 30000, maxChars = 20000 } = {}) {
+  const started = Date.now();
+  const run = shell ? exec : execFile;
+  const execArgs = shell
+    ? [`${command} ${args.map((one) => `"${String(one).replace(/"/g, '\\"')}"`).join(' ')}`]
+    : [command, args];
+
+  return new Promise((resolve) => {
+    run(
+      ...execArgs,
+      {
+        timeout: timeoutMs,
+        maxBuffer: Math.max(maxChars * 8, 1024 * 1024),
+        windowsHide: true,
+        ...(cwd ? { cwd } : {}),
+      },
+      (error, stdout, stderr) => {
+        const out = clipText(stdout, maxChars);
+        const errOut = clipText(stderr, maxChars);
+        const code = typeof error?.code === 'number' ? error.code : (error ? 1 : 0);
+        const spawnError = error && typeof error.code !== 'number'
+          ? String(error.message || error)
+          : undefined;
+        resolve({
+          exit_code: code,
+          duration_ms: Date.now() - started,
+          stdout: out.text,
+          stderr: errOut.text,
+          truncated: out.truncated || errOut.truncated,
+          timed_out: error?.killed === true || error?.signal === 'SIGTERM',
+          error: spawnError,
+        });
+      },
+    );
+  });
+}
+
+const SCRIPT_LANGUAGES = {
+  python: { ext: 'py', candidates: ['python3', 'python'] },
+  node: { ext: 'mjs', candidates: ['node'] },
+  bash: { ext: 'sh', candidates: ['bash'] },
+};
+
+/** 找到可用的解释器；都没有就报清楚缺什么。 */
+async function findInterpreter(language) {
+  const spec = SCRIPT_LANGUAGES[language];
+  if (!spec) {
+    throw new ToolArgumentError(
+      `不支持的语言：${language}（可选 ${Object.keys(SCRIPT_LANGUAGES).join(' / ')}）`,
+    );
+  }
+  for (const candidate of spec.candidates) {
+    const probe = await runCommand(candidate, ['--version'], { timeoutMs: 8000, maxChars: 200 });
+    if (!probe.error && probe.exit_code === 0) return candidate;
+  }
+  throw new ToolFailure({
+    code: 'RUNTIME_MISSING',
+    error: `容器里没有 ${language} 解释器（试过 ${spec.candidates.join('、')}）。可以用 server_exec 装，或换 node。`,
+    httpStatus: 500,
+  });
+}
 
 const TOOLS = [
   /* ── 只读 ─────────────────────────────────────────────────────── */
@@ -1230,6 +1321,258 @@ const TOOLS = [
           },
         );
       });
+    },
+  },
+  /* ── 在部署机上读写文件 ─────────────────────────────────────────────── */
+  {
+    name: 'fs_list',
+    description: '列出目录内容（名称、类型、大小、修改时间）。看项目结构、找文件用。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '目录；省略用 agent 根目录' },
+        limit: { type: 'integer', description: '最多返回多少条，默认 200，上限 1000' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args) => {
+      const dir = args?.path ? resolveAgentPath(args.path) : agentRoot();
+      if (!fs.existsSync(dir)) {
+        throw new ToolFailure({ code: 'FS_NOT_FOUND', error: `路径不存在：${dir}`, httpStatus: 404 });
+      }
+      const limit = Math.min(optionalInt(args, 'limit') || 200, 1000);
+      const stat = fs.statSync(dir);
+      if (stat.isFile()) {
+        return {
+          path: dir,
+          entries: [{ name: path.basename(dir), type: 'file', size: stat.size, mtime: stat.mtime.toISOString() }],
+          total: 1,
+          truncated: false,
+        };
+      }
+      const all = fs.readdirSync(dir, { withFileTypes: true })
+        .map((entry) => {
+          let size = null;
+          try {
+            size = entry.isFile() ? fs.statSync(path.join(dir, entry.name)).size : null;
+          } catch {
+            size = null;
+          }
+          return {
+            name: entry.name,
+            type: entry.isDirectory() ? 'dir' : (entry.isSymbolicLink() ? 'link' : 'file'),
+            size,
+          };
+        })
+        .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : (a.type === 'dir' ? -1 : 1)));
+      return {
+        path: dir,
+        entries: all.slice(0, limit),
+        total: all.length,
+        truncated: all.length > limit,
+      };
+    },
+  },
+  {
+    name: 'fs_read',
+    description: '读一个文本文件的内容，支持按行偏移读取。写脚本前先看现有代码用这个。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件路径' },
+        offset: { type: 'integer', description: '从第几行开始（1 起），默认 1' },
+        limit: { type: 'integer', description: '最多读多少行，默认 400，上限 2000' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args) => {
+      const file = resolveAgentPath(args.path);
+      if (!fs.existsSync(file)) {
+        throw new ToolFailure({ code: 'FS_NOT_FOUND', error: `文件不存在：${file}`, httpStatus: 404 });
+      }
+      const stat = fs.statSync(file);
+      if (stat.size > 8 * 1024 * 1024) {
+        throw new ToolFailure({
+          code: 'FS_TOO_LARGE',
+          error: `文件太大（${stat.size} 字节），先看前面 2000 行或改用 fs_grep 定位`,
+          httpStatus: 413,
+        });
+      }
+      const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+      const offset = Math.max(optionalInt(args, 'offset') || 1, 1);
+      const limit = Math.min(optionalInt(args, 'limit') || 400, 2000);
+      const slice = lines.slice(offset - 1, offset - 1 + limit);
+      return {
+        path: file,
+        total_lines: lines.length,
+        offset,
+        lines: slice.length,
+        content: slice.join('\n'),
+        truncated: offset - 1 + limit < lines.length,
+      };
+    },
+  },
+  {
+    name: 'fs_write',
+    description: '写一个文本文件（目录不存在会自动建）。写脚本、写配置、落结果都用它。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '文件路径' },
+        content: { type: 'string', description: '要写入的完整内容' },
+        append: { type: 'boolean', description: 'true 时追加而不是覆盖，默认 false' },
+      },
+      required: ['path', 'content'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args) => {
+      const file = resolveAgentPath(args.path);
+      const content = String(args?.content ?? '');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      if (args?.append === true) fs.appendFileSync(file, content, 'utf8');
+      else fs.writeFileSync(file, content, 'utf8');
+      const stat = fs.statSync(file);
+      return { path: file, bytes: stat.size, mode: args?.append === true ? 'append' : 'write' };
+    },
+  },
+  {
+    name: 'fs_grep',
+    description: '在文件里按正则搜索，返回命中的文件、行号与内容。找代码、找配置项用这个。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pattern: { type: 'string', description: '正则表达式' },
+        path: { type: 'string', description: '从哪个目录开始找，默认 agent 根目录' },
+        include: { type: 'string', description: '只搜这类文件，例如 *.py / *.mjs，默认全部文本文件' },
+        limit: { type: 'integer', description: '最多返回多少条命中，默认 100，上限 500' },
+        max_depth: { type: 'integer', description: '最大目录深度，默认 6' },
+      },
+      required: ['pattern'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args) => {
+      const root = args?.path ? resolveAgentPath(args.path) : agentRoot();
+      if (!fs.existsSync(root)) {
+        throw new ToolFailure({ code: 'FS_NOT_FOUND', error: `路径不存在：${root}`, httpStatus: 404 });
+      }
+      let regex;
+      try {
+        regex = new RegExp(String(args.pattern), 'i');
+      } catch (err) {
+        throw new ToolArgumentError(`正则不合法：${err.message}`);
+      }
+      const include = optionalString(args, 'include');
+      const limit = Math.min(optionalInt(args, 'limit') || 100, 500);
+      const maxDepth = Math.min(optionalInt(args, 'max_depth') || 6, 12);
+      const SKIP = new Set(['node_modules', '.git', 'dist', '__pycache__', '.venv', 'venv']);
+      const matches = [];
+      let truncated = false;
+
+      const walk = (dir, depth) => {
+        if (truncated || depth > maxDepth) return;
+        let entries;
+        try {
+          entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const entry of entries) {
+          if (truncated) return;
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            if (!SKIP.has(entry.name)) walk(full, depth + 1);
+            continue;
+          }
+          if (!entry.isFile()) continue;
+          if (include && !new RegExp(include.replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i').test(entry.name)) continue;
+          let text;
+          try {
+            const stat = fs.statSync(full);
+            if (stat.size > 2 * 1024 * 1024) continue;
+            text = fs.readFileSync(full, 'utf8');
+          } catch {
+            continue;
+          }
+          if (text.includes('\0')) continue;
+          const lines = text.split(/\r?\n/);
+          for (let index = 0; index < lines.length; index += 1) {
+            if (!regex.test(lines[index])) continue;
+            matches.push({
+              file: path.relative(root, full).replace(/\\/g, '/'),
+              line: index + 1,
+              text: lines[index].trim().slice(0, 300),
+            });
+            if (matches.length >= limit) {
+              truncated = true;
+              return;
+            }
+          }
+        }
+      };
+
+      const stat = fs.statSync(root);
+      if (stat.isFile()) {
+        const lines = fs.readFileSync(root, 'utf8').split(/\r?\n/);
+        lines.forEach((line, index) => {
+          if (regex.test(line)) matches.push({ file: path.basename(root), line: index + 1, text: line.trim().slice(0, 300) });
+        });
+      } else {
+        walk(root, 1);
+      }
+      return { pattern: String(args.pattern), root, matches, total: matches.length, truncated };
+    },
+  },
+  {
+    name: 'server_run_script',
+    description: [
+      '写一段脚本（python / node / bash）保存成文件并运行，返回输出与脚本路径。',
+      '适合「写个脚本连数据库查一下」「处理一批数据」这类要写代码才能干的活。',
+      '脚本落在 agent 根目录的 .agent-scripts/ 下，可以反复改、反复跑。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        language: { type: 'string', description: 'python / node / bash' },
+        code: { type: 'string', description: '脚本内容' },
+        name: { type: 'string', description: '脚本名（不含扩展名），省略则自动生成' },
+        args: { type: 'array', items: { type: 'string' }, description: '传给脚本的参数' },
+        timeout_ms: { type: 'integer', description: '超时毫秒，默认 60000，最大 600000' },
+      },
+      required: ['language', 'code'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args) => {
+      const language = String(args?.language || '').trim().toLowerCase();
+      const interpreter = await findInterpreter(language);
+      const spec = SCRIPT_LANGUAGES[language];
+      const code = String(args?.code ?? '');
+      if (!code.trim()) throw new ToolArgumentError('缺少必填参数：code');
+
+      const dir = path.join(agentRoot(), '.agent-scripts');
+      fs.mkdirSync(dir, { recursive: true });
+      const base = String(optionalString(args, 'name') || `script_${Date.now()}`)
+        .replace(/[^A-Za-z0-9_-]/g, '_')
+        .slice(0, 60);
+      const file = path.join(dir, `${base}.${spec.ext}`);
+      fs.writeFileSync(file, code, 'utf8');
+
+      const timeoutMs = Math.min(optionalInt(args, 'timeout_ms') || 60000, 600000);
+      const result = await runCommand(interpreter, [file, ...(optionalStringArray(args, 'args') || [])], {
+        timeoutMs,
+        maxChars: 40000,
+      });
+      return {
+        script: file,
+        interpreter,
+        language,
+        ...result,
+      };
     },
   },
 ];

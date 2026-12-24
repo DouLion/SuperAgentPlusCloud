@@ -71,6 +71,11 @@ export const MCP_READ_ONLY_TOOL_NAMES = new Set([
   'sap_db_schema',
   'sap_db_query',
   'server_exec',
+  'fs_list',
+  'fs_read',
+  'fs_write',
+  'fs_grep',
+  'server_run_script',
 ]);
 
 /** 需要强制带上项目作用域的工具（防止模型传别的项目）。 */

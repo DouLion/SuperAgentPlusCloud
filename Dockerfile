@@ -36,16 +36,12 @@ RUN apt-get update \
        iputils-ping netcat-openbsd dnsutils \
        default-mysql-client postgresql-client \
        unixodbc unixodbc-dev \
+       python3 python3-pip python3-venv \
   && rm -rf /var/lib/apt/lists/*
 
-# SQL Server 客户端（sqlcmd）：走微软源。装不上不影响镜像构建，agent 运行期也能自己装。
-RUN set -eux; \
-    curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg; \
-    echo "deb [arch=amd64,arm64,armhf signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/debian/12/prod bookworm main" > /etc/apt/sources.list.d/mssql-release.list; \
-    apt-get update; \
-    ACCEPT_EULA=Y apt-get install -y --no-install-recommends mssql-tools2; \
-    rm -rf /var/lib/apt/lists/*; \
-    ln -sf /opt/mssql-tools2/bin/sqlcmd /usr/local/bin/sqlcmd || true
+# Python 数据库驱动：agent 用 server_run_script 写脚本连库，不依赖各家的 CLI 客户端。
+RUN pip3 install --no-cache-dir --break-system-packages \
+      pymssql pymysql psycopg2-binary sqlalchemy pandas openpyxl
 
 # 根 package.json 提供 `npm run center` 脚本；Center/Client 均为零依赖，无需 npm install。
 COPY package.json ./

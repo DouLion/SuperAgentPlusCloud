@@ -173,6 +173,10 @@ function requirementHref(requirementId, projectId) {
   return `/sap-cloud/project/requirements/detail/${requirementId}?project_id=${projectId}`;
 }
 
+function projectHref(subPath, projectId) {
+  return `/sap-cloud/project/${subPath}?project_id=${projectId}`;
+}
+
 /**
  * 汇总与一条需求有关的记忆：优先精确关联（需求/决定/评估/任务/认领/提交/评审/制品/反馈），
  * 再按需求原文关键词补领域材料、经验与团队约定。每条都带 layer:id 引用。
@@ -1144,6 +1148,16 @@ export function resolveCitationSource(db, ref, projectId) {
     if (!row) return null;
     return make('authority', 'requirement', '需求', id, row.raw_text, row.status, row.created_at,
       requirementHref(id, projectId));
+  }
+  // 数据源也是真实对象（模型查过它就会想引用），归到领域层
+  if (id.startsWith('dsrc_')) {
+    const row = db.prepare(
+      'SELECT * FROM project_data_sources WHERE source_id = ? AND project_id = ?',
+    ).get(id, projectId);
+    if (!row) return null;
+    return make('domain', 'data_source', '数据源', id,
+      row.description || row.name, row.enabled ? 'enabled' : 'disabled', row.updated_at,
+      projectHref('design/data-sources', projectId));
   }
   if (id.startsWith('task_')) {
     const row = db.prepare('SELECT * FROM tasks WHERE task_id = ? AND project_id = ?').get(id, projectId);
