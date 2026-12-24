@@ -12,10 +12,10 @@
 | 构建 | Vite 7 | 产物 `web/dist/`，由 Center 托管 |
 | 路由 | vue-router 4，history 模式 | 集中注册，每页必须有 `meta.title` |
 | UI | Element Plus 2 + `@element-plus/icons-vue` | 图标全局注册 |
-| 状态 | 模块级 `reactive` + 组件内 `ref` | 不引入 Pinia；共享状态只放 `actor.js` / `appState.js` |
+| 状态 | 模块级 `reactive` + 组件内 `ref` | 需要全局状态时自行按需引入 Pinia，共享状态也可继续放 `actor.js` / `appState.js` |
 | 请求 | 原生 `fetch`，封装在 `api.js` | 不引入 axios；禁止在 `api.js` 外 `fetch` |
 
-**按需使用**：ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库不作预先排除，按页面需要评估后引入。引入时说明用途、体积与版本锁定方式（锁具体版本，不跟最新版）。
+ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库自行按需引用。
 
 ## 2. 设计令牌
 
