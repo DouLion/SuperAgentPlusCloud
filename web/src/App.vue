@@ -109,14 +109,20 @@ function isGroupCurrent(group) {
   return (group.items || []).some((item) => item.name === name);
 }
 
-/** 域标题点击：单页域（有 route）直接跳转，分组域展开/折叠。 */
-function onGroupClick(group) {
-  if (group.route) {
-    router.push({ name: group.route });
-    return;
+  /** 域标题点击：单页域（有 route）直接跳转，分组域展开/折叠。 */
+  function onGroupClick(group) {
+    if (group.route) {
+      router.push({ name: group.route });
+      return;
+    }
+    // 收起状态点域：先把侧栏展开并打开这个域，否则点了看不到子域
+    if (collapsed.value) {
+      collapsed.value = false;
+      if (!isGroupOpen(group)) toggleGroup(group);
+      return;
+    }
+    toggleGroup(group);
   }
-  toggleGroup(group);
-}
 
 /** 当前项目下哪个分组被点亮。 */
 const activeMenu = computed(() => {
@@ -441,20 +447,25 @@ function onFeedbackSuccess(payload) {
       >
         <!-- 侧栏只显示当前侧的主域：平台侧 4 个 / 项目侧 8 个 -->
         <template v-for="group in visibleGroups" :key="group.title">
-          <div
-            v-if="!collapsed"
-            class="nav-group"
-            :class="{ 'is-current': isGroupCurrent(group) }"
-            @click="onGroupClick(group)"
-          >
-            <el-icon v-if="group.icon" class="nav-group__icon"><component :is="group.icon" /></el-icon>
-            <span class="nav-group__title">{{ group.title }}</span>
-            <span v-if="group.items.length" class="nav-group__count">{{ group.items.length }}</span>
-            <el-icon v-if="group.items.length" class="nav-group__arrow" :class="{ 'is-open': isGroupOpen(group) }">
-              <ArrowDown />
-            </el-icon>
-          </div>
-          <div v-if="collapsed || isGroupOpen(group)" class="nav-group__children">
+          <!-- 收起时域标题也要留着（只显图标）：否则侧栏只剩一排没字的空盒子 -->
+          <el-tooltip :disabled="!collapsed" :content="group.title" placement="right">
+            <div
+              class="nav-group"
+              :class="{ 'is-current': isGroupCurrent(group), 'is-collapsed': collapsed }"
+              @click="onGroupClick(group)"
+            >
+              <el-icon v-if="group.icon" class="nav-group__icon"><component :is="group.icon" /></el-icon>
+              <template v-if="!collapsed">
+                <span class="nav-group__title">{{ group.title }}</span>
+                <span v-if="group.items.length" class="nav-group__count">{{ group.items.length }}</span>
+                <el-icon v-if="group.items.length" class="nav-group__arrow" :class="{ 'is-open': isGroupOpen(group) }">
+                  <ArrowDown />
+                </el-icon>
+              </template>
+            </div>
+          </el-tooltip>
+          <!-- 收起时不渲染子域：el-menu 收起后子域只剩空盒子，还一路把所有域的子域都列出来 -->
+          <div v-if="!collapsed && isGroupOpen(group)" class="nav-group__children">
             <el-menu-item
               v-for="item in group.items"
               :key="item.name"
@@ -684,6 +695,13 @@ function onFeedbackSuccess(payload) {
   flex: 0 0 auto;
   /* 域是更高层级，图标比子域大一号，层级一眼能看出来 */
   font-size: 15px;
+}
+
+/* 收起状态：域标题只剩图标，居中显示 */
+.nav-group.is-collapsed {
+  justify-content: center;
+  margin: 6px 0 0;
+  padding: 7px 0;
 }
 
 .nav-group__title {
