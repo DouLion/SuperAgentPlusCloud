@@ -10,6 +10,7 @@ import { getActor } from './actors.mjs';
 import { normalizeDoneWhen } from './checklist.mjs';
 import { isSafePath } from '../boundary/match.mjs';
 import { paginate } from './pagination.mjs';
+import { projectRoles } from '../auth/policy.mjs';
 import {
   camel,
   codedError,
@@ -278,6 +279,36 @@ function assertAssignee(db, actorId) {
 }
 
 /**
+ * 指派对象必须是「这个项目里的人」：
+ * - 管理员可以（平台级身份）；
+ * - Agent 必须绑定本项目（未绑定项目的平台 Agent 也允许）；
+ * - 人员必须是该项目的成员（有角色），否则拒绝——不能把任务派给项目外的人。
+ */
+function assertAssignableActor(db, projectId, actorId) {
+  const actor = assertAssignee(db, actorId);
+  if (actor.is_admin) return actor;
+  if (actor.type !== 'human') {
+    if (actor.project_id && projectId && actor.project_id !== projectId) {
+      throw codedError(
+        'ASSIGNEE_NOT_IN_PROJECT',
+        `指派对象属于其他项目，不能派给本项目任务：${actor.display_name ?? actorId}`,
+        400,
+      );
+    }
+    return actor;
+  }
+  const roles = projectRoles(db, actor.actor_id, projectId);
+  if (roles.length === 0) {
+    throw codedError(
+      'ASSIGNEE_NOT_IN_PROJECT',
+      `指派对象不是本项目成员，不能派任务：${actor.display_name ?? actorId}`,
+      400,
+    );
+  }
+  return actor;
+}
+
+/**
  * 指派任务负责人。指派不是认领：任务状态不变，负责人仍需自己认领。
  * @returns {object} 完整任务行
  */
@@ -285,7 +316,8 @@ export function assignTask(db, taskId, input = {}) {
   const task = getTask(db, taskId);
   if (!task) throw codedError('TASK_NOT_FOUND', `任务不存在：${taskId}`, 404);
   const assigneeId = pick(input, 'assignee_id', 'assigneeId');
-  assertAssignee(db, assigneeId);
+  // 只能派给本项目成员（管理员与项目绑定的 Agent 除外）
+  assertAssignableActor(db, task.project_id, assigneeId);
   const assignedBy = pick(input, 'assigned_by', 'assignedBy') ?? assigneeId;
   const source = pick(input, 'source') ?? 'manual';
   if (!ASSIGNMENT_SOURCES.includes(source)) {

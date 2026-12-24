@@ -139,12 +139,14 @@ async function load() {
   }
 }
 
-async function loadActorsList() {
-  try {
-    actors.value = (await api.listActors({ status: 'active' })) || [];
-  } catch {
-    actors.value = [];
-  }
+  async function loadActorsList() {
+    try {
+      // 负责人下拉只列本项目成员：不能把任务派给项目外的人
+      const data = await api.listProjectMembers(projectId);
+      actors.value = data?.members || [];
+    } catch {
+      actors.value = [];
+    }
 }
 
 function toggleSelect(taskId) {

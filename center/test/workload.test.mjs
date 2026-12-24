@@ -37,6 +37,9 @@ test.before(async () => {
   project = createProject(db, { name: '工作量项目', assignment_sla_hours: 1, workload_capacity: 3 });
   alice = createActor(db, { type: 'human', display_name: 'Alice' });
   bob = createActor(db, { type: 'human', display_name: 'Bob' });
+  // 指派对象必须是项目成员（新规则）
+  addMember(db, project.project_id, { actor_id: alice.actor_id, roles: ['owner'] });
+  addMember(db, project.project_id, { actor_id: bob.actor_id, roles: ['owner'] });
   server = createServer(db);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;

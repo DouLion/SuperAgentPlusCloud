@@ -202,7 +202,11 @@ async function load() {  loading.value = true;  try {
       attributionLoading.value = false;
     }
     try {
-      actors.value = (await api.listActors({ status: 'active' })) || [];
+      // 负责人下拉只列本项目成员
+      const data = await api.listProjectMembers(
+        task.value?.project_id || route.query.project_id,
+      );
+      actors.value = data?.members || [];
     } catch {
       actors.value = [];
     }

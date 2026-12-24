@@ -409,12 +409,14 @@ async function loadProject(id) {
   }
 }
 
-async function loadActors() {
-  try {
-    actors.value = (await api.listActors({ status: 'active' })) || [];
-  } catch {
-    actors.value = [];
-  }
+  async function loadActors() {
+    try {
+      // 负责人下拉只列本项目成员
+      const data = await api.listProjectMembers(projectId.value);
+      actors.value = data?.members || [];
+    } catch {
+      actors.value = [];
+    }
 }
 
 async function loadProjects() {

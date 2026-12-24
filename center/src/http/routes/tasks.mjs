@@ -80,7 +80,15 @@ export const ROUTES = [
   {
     method: 'POST',
     pattern: '/tasks/:id/assign',
-    handler: ({ params, body, db }) => assignTask(db, params.id, body ?? {}),
+    handler: ({ params, body, db, req }) => {
+      const task = getTask(db, params.id);
+      if (!task) {
+        return { status: 404, body: { ok: false, error: `任务不存在：${params.id}` } };
+      }
+      // 指派是项目写动作：非项目成员不能派任务（管理员放行）
+      assertProjectMember(db, req, task.project_id, 'task.assign');
+      return assignTask(db, params.id, body ?? {});
+    },
   },
   {
     method: 'GET',
@@ -90,7 +98,15 @@ export const ROUTES = [
   {
     method: 'POST',
     pattern: '/tasks/batch-assign',
-    handler: ({ body, db }) => batchAssignTasks(db, body?.task_ids ?? body?.taskIds ?? [], body ?? {}),
+    handler: ({ body, db, req }) => {
+      const taskIds = body?.task_ids ?? body?.taskIds ?? [];
+      // 批量指派：逐个校验项目成员身份（跨项目批量时按各自项目校验）
+      for (const taskId of Array.isArray(taskIds) ? taskIds : []) {
+        const task = getTask(db, taskId);
+        if (task) assertProjectMember(db, req, task.project_id, 'task.assign');
+      }
+      return batchAssignTasks(db, taskIds, body ?? {});
+    },
   },
   {
     method: 'POST',

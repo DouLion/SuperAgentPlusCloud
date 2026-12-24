@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore, createProject, createActor, createTask, getTask, listTasks } from '../src/store.mjs';
+import {
+  openStore, createProject, createActor, createTask, getTask, listTasks, addMember,
+} from '../src/store.mjs';
 import { assignTask, batchAssignTasks, getTaskAttribution, getTaskAttributions, updateTaskSimple } from '../src/db/tasks.mjs';
 import { claimTask } from '../src/db/claims.mjs';
 import { createSubmission } from '../src/db/submissions.mjs';
@@ -50,6 +52,10 @@ test.before(async () => {
   alice = createActor(db, { type: 'human', display_name: 'Alice' });
   bob = createActor(db, { type: 'human', display_name: 'Bob' });
   carol = createActor(db, { type: 'human', display_name: 'Carol' });
+  // 指派对象必须是项目成员（新规则）：把三人加进项目
+  for (const actor of [alice, bob, carol]) {
+    addMember(db, project.project_id, { actor_id: actor.actor_id, roles: ['owner'] });
+  }
   server = createServer(db);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -187,8 +193,40 @@ test('改派：原负责人变更时写 task.reassigned 事件', () => {
   assert.match(events[0].reason, /Bob 请假/);
 });
 
+test('指派对象必须是项目成员：项目外的人不能接任务', () => {
+  const outsider = createActor(db, { type: 'human', display_name: 'Outsider' });
+  const task = seedTask();
+
+  assert.throws(
+    () => assignTask(db, task.task_id, { assignee_id: outsider.actor_id, assigned_by: alice.actor_id }),
+    (err) => err.code === 'ASSIGNEE_NOT_IN_PROJECT',
+  );
+  // 被拒后任务负责人仍为空
+  assert.equal(getTask(db, task.task_id).assignee_id, null);
+
+  // 加入项目后可以指派
+  addMember(db, project.project_id, { actor_id: outsider.actor_id, roles: ['owner'] });
+  const assigned = assignTask(db, task.task_id, {
+    assignee_id: outsider.actor_id,
+    assigned_by: alice.actor_id,
+  });
+  assert.equal(assigned.assignee_id, outsider.actor_id);
+
+  // 别的项目的成员同样不能派给本项目任务
+  const otherProject = createProject(db, { name: `别的项目-${Date.now()}` });
+  const otherMember = createActor(db, { type: 'human', display_name: 'OtherProjectMember' });
+  addMember(db, otherProject.project_id, { actor_id: otherMember.actor_id, roles: ['owner'] });
+  const task2 = seedTask();
+  assert.throws(
+    () => assignTask(db, task2.task_id, { assignee_id: otherMember.actor_id, assigned_by: alice.actor_id }),
+    (err) => err.code === 'ASSIGNEE_NOT_IN_PROJECT',
+  );
+});
+
 test('指派 SLA：超过项目阈值后 assignment_overdue 为 true', () => {
   const slaProject = createProject(db, { name: `指派 SLA-${Date.now()}`, assignment_sla_hours: 1 });
+  // 被指派的人必须是该项目的成员
+  addMember(db, slaProject.project_id, { actor_id: bob.actor_id, roles: ['owner'] });
   const task = createTask(db, {
     project_id: slaProject.project_id,
     purpose: '指派超时任务',
