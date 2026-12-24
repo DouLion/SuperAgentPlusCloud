@@ -8,12 +8,12 @@
 
 | 用途 | 选型 | 约束 |
 |---|---|---|
-| 框架 | Vue 3.5，`<script setup>` | 纯 JavaScript，不引入 TypeScript |
+| 框架 | Vue 3，`<script setup>` | JavaScript / TypeScript 自行按需选用 |
 | 构建 | Vite 7 | 产物 `web/dist/`，由 Center 托管 |
 | 路由 | vue-router 4，history 模式 | 集中注册，每页必须有 `meta.title` |
 | UI | Element Plus 2 + `@element-plus/icons-vue` | 图标全局注册 |
 | 状态 | 模块级 `reactive` + 组件内 `ref` | 需要全局状态时自行按需引入 Pinia，共享状态也可继续放 `actor.js` / `appState.js` |
-| 请求 | 原生 `fetch`，封装在 `api.js` | 不引入 axios；禁止在 `api.js` 外 `fetch` |
+| 请求 | 统一封装在 `api.js` | 用 `fetch` 还是 axios 自行按需选用；组件里不裸发请求 |
 
 ECharts、Three.js、D3、地图/图表库、CSS 框架等第三方库自行按需引用。
 
@@ -342,7 +342,7 @@ URL                                     文件
 
 - 不新增顶层目录（`stores/`、`lib/`、`tokens/`、`composables/` 等）。
 - 页面文件不允许堆在 `views/` 根下：必须按 `views/<侧>/<域>/<子域>.vue` 与 URL 对应（见 §6.2）。
-- 不在 `api.js` 之外 `fetch`。
+- 不在组件里裸发请求：统一走 `api.js` 封装（用 `fetch` 还是 axios 由你按需选用）。
 - 不改 `web/dist/`（构建产物）。
 - 不在组件里写裸色值/裸间距。
 - 不在页面重复表达同一信息。
