@@ -5,6 +5,7 @@ import { appendEvent } from './events.mjs';
 import { assertProjectExists } from './projects.mjs';
 import { createRequirement } from './requirements.mjs';
 import { createConventionPack } from './conventions.mjs';
+import { paginate } from './pagination.mjs';
 import {
   codedError,
   decodeJson,
@@ -79,8 +80,13 @@ export function listMaterials(db, query = {}) {
     }
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-  return db.prepare(`SELECT * FROM materials ${where} ORDER BY created_at DESC, material_id DESC`)
-    .all(...params).map(parseMaterial);
+  return paginate(db, {
+    query,
+    params,
+    listSql: `SELECT * FROM materials ${where} ORDER BY created_at DESC, material_id DESC`,
+    countSql: `SELECT COUNT(*) AS n FROM materials ${where}`,
+    parse: parseMaterial,
+  });
 }
 
 /** 保存一条提取草稿；不生成任何正式对象。 */

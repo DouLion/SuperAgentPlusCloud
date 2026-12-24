@@ -12,6 +12,7 @@ import {
 } from './enums.mjs';
 import { assertProjectExists } from './projects.mjs';
 import { getRequirement } from './requirements.mjs';
+import { paginate } from './pagination.mjs';
 import {
   createTrunkItem,
   getTrunkItem,
@@ -169,13 +170,14 @@ export function listTrunkChanges(db, query = {}) {
   }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-  const rows = db
-    .prepare(
-      `SELECT * FROM trunk_changes ${where}
+  return paginate(db, {
+    query,
+    params,
+    listSql: `SELECT * FROM trunk_changes ${where}
        ORDER BY created_at ASC, change_id ASC`,
-    )
-    .all(...params);
-  return rows.map(parseTrunkChange);
+    countSql: `SELECT COUNT(*) AS n FROM trunk_changes ${where}`,
+    parse: parseTrunkChange,
+  });
 }
 
 /**

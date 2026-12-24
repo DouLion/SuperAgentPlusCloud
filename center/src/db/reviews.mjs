@@ -31,6 +31,7 @@
 
 import { getProject } from './projects.mjs';
 import { codedError, pick } from './json.mjs';
+import { paginate } from './pagination.mjs';
 
 /** 行状态枚举（固定 5 值）。 */
 export const REVIEW_LIST_STATUSES = ['awaiting', 'confirmed', 'rejected', 'needs_info', 'superseded'];
@@ -322,6 +323,12 @@ export function buildReviewList(db, query = {}, options = {}) {
   const submitter = resolveSubmitter(query, options);
   const limit = normalizeLimit(pick(query, 'limit'));
   const offset = normalizeOffset(pick(query, 'offset'));
+  // 统一支持 page/page_size（列表页 el-pagination），老的 limit/offset 继续可用。
+  const page = Number(pick(query, 'page'));
+  const pageSize = Number(pick(query, 'page_size', 'pageSize'));
+  const paging = Number.isFinite(page) && page > 0 && Number.isFinite(pageSize) && pageSize > 0
+    ? { limit: Math.trunc(pageSize), offset: (Math.trunc(page) - 1) * Math.trunc(pageSize) }
+    : { limit, offset };
   const includeHistory = isIncludeHistory(pick(query, 'include_history', 'includeHistory'));
   const nowMs = Number.isFinite(options.now) ? options.now : Date.now();
   const nowIso = new Date(nowMs).toISOString();
@@ -369,7 +376,7 @@ export function buildReviewList(db, query = {}, options = {}) {
 
   const items = rows.map(toItem);
   const total = countTotal(db, timed, scopeWhereSql, scopeParams, status, nowIso);
-  const nextOffset = offset + items.length;
+  const nextOffset = paging.offset + items.length;
   const hasMore = items.length > 0
     && nextOffset < total
     && nextOffset <= REVIEW_LIST_MAX_OFFSET;
@@ -388,8 +395,10 @@ export function buildReviewList(db, query = {}, options = {}) {
 
   return {
     total,
-    limit,
-    offset,
+    limit: paging.limit,
+    offset: paging.offset,
+    page: Number.isFinite(page) && page > 0 ? Math.trunc(page) : 1,
+    page_size: paging.limit,
     has_more: hasMore,
     next_offset: hasMore ? nextOffset : null,
     counts,

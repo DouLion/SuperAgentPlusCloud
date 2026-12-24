@@ -7,6 +7,7 @@ import { getActor } from './actors.mjs';
 import { getProject } from './projects.mjs';
 import { createRequirement, getRequirement } from './requirements.mjs';
 import { getTask } from './tasks.mjs';
+import { paginate } from './pagination.mjs';
 import {
   codedError,
   decodeJson,
@@ -221,7 +222,15 @@ export function getFeedback(db, feedbackId) {
 
 /** 解析 LIMIT / OFFSET；limit 默认 20 最大 50，offset 上限 1000。 */
 function normalizePaging(query) {
+  // 统一支持 page/page_size：列表页用 el-pagination 传这两个，老的 limit/offset 继续可用。
+  const page = Number(pick(query, 'page'));
+  const pageSize = Number(pick(query, 'page_size', 'pageSize'));
   let limit = Number(pick(query, 'limit'));
+  if (Number.isFinite(page) && page > 0 && Number.isFinite(pageSize) && pageSize > 0) {
+    limit = pageSize;
+    const offset = (Math.trunc(page) - 1) * Math.trunc(pageSize);
+    return { limit: Math.min(Math.trunc(limit), MAX_LIMIT), offset: Math.max(0, offset) };
+  }
   if (!Number.isFinite(limit) || limit <= 0) limit = DEFAULT_LIMIT;
   limit = Math.min(Math.trunc(limit), MAX_LIMIT);
 

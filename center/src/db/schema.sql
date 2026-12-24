@@ -437,6 +437,20 @@ CREATE TABLE IF NOT EXISTS artifacts (
   supersedes           TEXT REFERENCES artifacts (artifact_id)
 );
 
+-- 记忆分层保留策略（按项目覆盖 registry 的 retention）---------------------
+-- 只对 Center 持有的层有意义；外部存储层（Git/MPAC/EntireContext）仅登记。
+CREATE TABLE IF NOT EXISTS project_memory_policy (
+  project_id         TEXT NOT NULL REFERENCES projects (project_id),
+  layer_id           TEXT NOT NULL,
+  retention          TEXT NOT NULL,
+  archive_after_days INTEGER,
+  keep_count         INTEGER,
+  note               TEXT,
+  updated_by         TEXT,
+  updated_at         TEXT NOT NULL,
+  PRIMARY KEY (project_id, layer_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_artifacts_project_type_status
   ON artifacts (project_id, type, status);
 CREATE INDEX IF NOT EXISTS idx_artifacts_project_name_version

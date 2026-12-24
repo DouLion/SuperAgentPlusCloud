@@ -7,6 +7,7 @@ import { addImpact, hasImpact } from './impacts.mjs';
 import { enqueueFromEvent } from '../protocol/outbox.mjs';
 import { ARTIFACT_STATUSES, ARTIFACT_TYPES } from './enums.mjs';
 import { assertProjectExists } from './projects.mjs';
+import { paginate } from './pagination.mjs';
 import {
   codedError,
   decodeJson,
@@ -99,8 +100,14 @@ export function listArtifacts(db, query = {}) {
     }
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-  return db.prepare(`SELECT * FROM artifacts ${where}
-      ORDER BY created_at DESC, version DESC, artifact_id DESC`).all(...params).map(parseArtifact);
+  return paginate(db, {
+    query,
+    params,
+    listSql: `SELECT * FROM artifacts ${where}
+      ORDER BY created_at DESC, version DESC, artifact_id DESC`,
+    countSql: `SELECT COUNT(*) AS n FROM artifacts ${where}`,
+    parse: parseArtifact,
+  });
 }
 
 /**

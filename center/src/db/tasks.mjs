@@ -9,6 +9,7 @@ import { getRequirement } from './requirements.mjs';
 import { getActor } from './actors.mjs';
 import { normalizeDoneWhen } from './checklist.mjs';
 import { isSafePath } from '../boundary/match.mjs';
+import { paginate } from './pagination.mjs';
 import {
   camel,
   codedError,
@@ -247,20 +248,22 @@ export function listTasks(db, query = {}) {
   }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-  const rows = db
-    .prepare(
-      `SELECT t.*, a.display_name AS assignee_name,
+  const from = `FROM tasks t
+         LEFT JOIN actors a ON a.actor_id = t.assignee_id
+         LEFT JOIN projects p ON p.project_id = t.project_id
+         ${where.replace(/\b(project_id|status|requirement_id|assignee_id)\b/g, 't.$1')}`;
+  return paginate(db, {
+    query,
+    params,
+    listSql: `SELECT t.*, a.display_name AS assignee_name,
               COALESCE(p.assignment_sla_hours, 24) AS assignment_sla_hours,
               (SELECT COUNT(*) FROM events e WHERE e.object_type = 'task' AND e.object_id = t.task_id
                 AND e.event_type = 'task.reassigned') AS reassignment_count
-         FROM tasks t
-         LEFT JOIN actors a ON a.actor_id = t.assignee_id
-         LEFT JOIN projects p ON p.project_id = t.project_id
-         ${where.replace(/\b(project_id|status|requirement_id|assignee_id)\b/g, 't.$1')}
+         ${from}
         ORDER BY t.created_at ASC, t.task_id ASC`,
-    )
-    .all(...params);
-  return rows.map((row) => decorateAssignment(parseTask(row)));
+    countSql: `SELECT COUNT(*) AS n ${from}`,
+    parse: (row) => decorateAssignment(parseTask(row)),
+  });
 }
 
 // -------------------------------------------------------------- 指派与归因

@@ -8,6 +8,23 @@
 // 不做进程级缓存。只读：不写库、不调用 EntireContext / MPAC。
 
 import { buildMemoryHealth, readMemoryRegistry } from '../../db/memory.mjs';
+import {
+  archiveMemory,
+  buildMemoryOverview,
+  exportMemory,
+  fillMemoryGap,
+  getMemoryPolicy,
+  setMemoryPolicy,
+  supersedeMemoryItem,
+} from '../../db/memory-manage.mjs';
+import { assertCan, assertProjectRole } from '../../auth/policy.mjs';
+
+/** 记忆管理动作的鉴权：能对该项目做治理动作的主体。 */
+function memoryGuard(db, req, projectId, action) {
+  const auth = assertCan(db, req, action, { project_id: projectId });
+  assertProjectRole(db, auth, action, { project_id: projectId });
+  return auth;
+}
 
 export const ROUTES = [
   {
@@ -23,6 +40,75 @@ export const ROUTES = [
         ?? url.searchParams.get('projectId')
         ?? undefined;
       return buildMemoryHealth(db, { project_id: projectId });
+    },
+  },
+  {
+    // 分层总览：每层存量 / 最后更新 / 缺口 / 保留策略 / 能否在 Center 里管。
+    method: 'GET',
+    pattern: '/memory/overview',
+    handler: ({ url, db }) => buildMemoryOverview(db, {
+      project_id: url.searchParams.get('project_id') ?? url.searchParams.get('projectId') ?? undefined,
+    }),
+  },
+  {
+    method: 'GET',
+    pattern: '/memory/policy',
+    handler: ({ url, db }) => ({
+      project_id: url.searchParams.get('project_id') ?? url.searchParams.get('projectId') ?? '',
+      policy: getMemoryPolicy(
+        db,
+        url.searchParams.get('project_id') ?? url.searchParams.get('projectId') ?? '',
+      ),
+    }),
+  },
+  {
+    method: 'PUT',
+    pattern: '/memory/policy',
+    handler: ({ db, body, req }) => {
+      const projectId = body?.project_id ?? body?.projectId;
+      memoryGuard(db, req, projectId, 'project.update');
+      const saved = setMemoryPolicy(db, projectId, body?.layer_id ?? body?.layerId, body ?? {});
+      return { status: 200, body: { ok: true, policy: saved } };
+    },
+  },
+  {
+    // 缺口一键补：补理由 / 补来源（只对 Center 持有的主干条目）。
+    method: 'POST',
+    pattern: '/memory/gaps/fill',
+    handler: ({ db, body, req }) => {
+      const item = db.prepare('SELECT * FROM trunk_items WHERE item_id = ?').get(body?.item_id ?? body?.itemId ?? '');
+      if (!item) return { status: 404, body: { ok: false, error: `主干条目不存在：${body?.item_id ?? body?.itemId}` } };
+      memoryGuard(db, req, item.project_id, 'trunk_item.update');
+      return { status: 200, body: { ok: true, item: fillMemoryGap(db, body ?? {}) } };
+    },
+  },
+  {
+    // 过期标记：superseded（保留历史，不再作为当前上下文）。
+    method: 'POST',
+    pattern: '/memory/items/supersede',
+    handler: ({ db, body, req }) => {
+      const item = db.prepare('SELECT * FROM trunk_items WHERE item_id = ?').get(body?.item_id ?? body?.itemId ?? '');
+      if (!item) return { status: 404, body: { ok: false, error: `主干条目不存在：${body?.item_id ?? body?.itemId}` } };
+      memoryGuard(db, req, item.project_id, 'trunk_item.retire');
+      return { status: 200, body: { ok: true, item: supersedeMemoryItem(db, body ?? {}) } };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: '/memory/export',
+    handler: ({ url, db }) => exportMemory(
+      db,
+      url.searchParams.get('project_id') ?? url.searchParams.get('projectId') ?? '',
+    ),
+  },
+  {
+    // 批量归档：按层保留策略把超期 active 主干条目标记 superseded；dry_run 只预览。
+    method: 'POST',
+    pattern: '/memory/archive',
+    handler: ({ db, body, req }) => {
+      const projectId = body?.project_id ?? body?.projectId;
+      memoryGuard(db, req, projectId, 'trunk_item.retire');
+      return { status: 200, body: { ok: true, ...archiveMemory(db, body ?? {}) } };
     },
   },
 ];

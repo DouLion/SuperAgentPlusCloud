@@ -6,6 +6,7 @@ import { appendDefinitionEvent } from './definition-events.mjs';
 import { appendEvent } from './events.mjs';
 import { releaseClaim } from './claims.mjs';
 import { assertProjectExists, getProject } from './projects.mjs';
+import { paginate } from './pagination.mjs';
 import {
   codedError,
   decodeJson,
@@ -215,8 +216,12 @@ export function listActors(db, query = {}) {
     }
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-  return db.prepare(`SELECT * FROM actors ${where} ORDER BY created_at ASC, actor_id ASC`)
-    .all(...params);
+  return paginate(db, {
+    query,
+    params,
+    listSql: `SELECT * FROM actors ${where} ORDER BY created_at ASC, actor_id ASC`,
+    countSql: `SELECT COUNT(*) AS n FROM actors ${where}`,
+  });
 }
 
 /**

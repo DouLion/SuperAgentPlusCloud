@@ -4,6 +4,7 @@
 import { appendEvent } from './events.mjs';
 import { assertProjectExists } from './projects.mjs';
 import { codedError, newId, nowIso, pick, required } from './json.mjs';
+import { paginate } from './pagination.mjs';
 
 export const REPOSITORY_PROVIDERS = ['github', 'gitlab', 'gitee', 'azure', 'other'];
 export const REPOSITORY_STATUSES = ['active', 'archived'];
@@ -39,8 +40,13 @@ export function listRepositories(db, query = {}) {
     params.push(status);
   }
   const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-  return db.prepare(`SELECT * FROM project_repositories ${where}
-    ORDER BY created_at ASC, repository_id ASC`).all(...params);
+  return paginate(db, {
+    query,
+    params,
+    listSql: `SELECT * FROM project_repositories ${where}
+    ORDER BY created_at ASC, repository_id ASC`,
+    countSql: `SELECT COUNT(*) AS n FROM project_repositories ${where}`,
+  });
 }
 
 /** 新建仓库；同一项目内 URL 唯一。url 与 local_path 至少要有一个。 */

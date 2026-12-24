@@ -117,10 +117,21 @@ export function listTrunkItems(db, query = {}) {
     clauses.push('status = ?');
     params.push(status);
   }
+  // kind 支持多值（逗号分隔）：目标域与共识域按类型分组取数。
   const kind = pick(query, 'kind');
   if (kind) {
-    clauses.push('kind = ?');
-    params.push(kind);
+    const kinds = String(kind)
+      .split(',')
+      .map((one) => one.trim())
+      .filter(Boolean);
+    const invalid = kinds.filter((one) => !TRUNK_ITEM_KINDS.includes(one));
+    if (invalid.length > 0) {
+      throw codedError('TRUNK_ITEM_KIND_INVALID', `非法的主干条目类型：${invalid.join(',')}`, 400);
+    }
+    if (kinds.length > 0) {
+      clauses.push(`kind IN (${kinds.map(() => '?').join(', ')})`);
+      params.push(...kinds);
+    }
   }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';

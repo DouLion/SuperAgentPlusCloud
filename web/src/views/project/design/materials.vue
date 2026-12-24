@@ -27,6 +27,10 @@ const SEVERITY_TAG = { must: 'danger', should: 'warning', preference: 'info' };
 const materials = ref([]);
 const loading = ref(false);
 const selectedId = ref('');
+// 分页：默认 10 条一页（AGENTS §4.4）
+const page = ref(1);
+const pageSize = ref(10);
+const total = ref(0);
 const detail = ref(null);
 const detailLoading = ref(false);
 const extracting = ref(false);
@@ -54,10 +58,23 @@ const grouped = computed(() => ['requirement', 'convention', 'decision'].map((ki
   rows: extractions.value.filter((item) => item.kind === kind),
 })).filter((group) => group.rows.length > 0));
 
+/** 每页条数变化：回到第一页再查。 */
+function onPageSizeChange() {
+  page.value = 1;
+  load();
+}
+
 async function load() {
   loading.value = true;
   try {
-    materials.value = await api.listMaterials({ project_id: projectId });
+    const result = await api.listMaterials({
+      project_id: projectId,
+      page: page.value,
+      page_size: pageSize.value,
+    });
+    // 后端给了 page/page_size 才返回信封；这里一定传了，但保留数组兜底
+    materials.value = Array.isArray(result) ? result : result.items;
+    total.value = Array.isArray(result) ? materials.value.length : result.total;
     if (!selectedId.value && materials.value.length) selectedId.value = materials.value[0].material_id;
     if (selectedId.value && !materials.value.some((item) => item.material_id === selectedId.value)) {
       selectedId.value = materials.value[0]?.material_id || '';
@@ -290,6 +307,16 @@ onMounted(async () => {
               </div>
             </div>
           </el-scrollbar>
+          <el-pagination
+            v-model:current-page="page"
+            v-model:page-size="pageSize"
+            :total="total"
+            :page-sizes="[10, 20, 50, 100]"
+            layout="total, sizes, prev, pager, next"
+            class="list-pager"
+            @current-change="load"
+            @size-change="onPageSizeChange"
+          />
         </el-card>
       </el-col>
 
@@ -485,6 +512,11 @@ onMounted(async () => {
   border-radius: 6px;
   cursor: pointer;
   border: 1px solid transparent;
+}
+
+.list-pager {
+  margin-top: 12px;
+  justify-content: flex-end;
 }
 
 .material-item:hover {
