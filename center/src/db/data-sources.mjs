@@ -9,13 +9,13 @@ import { appendEvent } from './events.mjs';
 import { assertProjectExists } from './projects.mjs';
 import { codedError, decodeJson, encodeJson, newId, nowIso, pick, required } from './json.mjs';
 
-export const DATA_SOURCE_KINDS = ['http', 'sqlite', 'mysql', 'dm'];
+export const DATA_SOURCE_KINDS = ['http', 'sqlite', 'mysql', 'sqlserver', 'dm'];
 export const DATA_AUTH_MODES = ['none', 'bearer', 'header'];
 export const DATA_METHODS = ['GET', 'POST'];
 
 /** 数据库源需要的额外字段（只在内网内部接口里带出，普通列表不返回）。 */
 function dbFields(row) {
-  if (!['sqlite', 'mysql', 'dm'].includes(row.kind)) return {};
+  if (!['sqlite', 'mysql', 'sqlserver', 'dm'].includes(row.kind)) return {};
   const auth = decodeJson(row.auth_config, {});
   return {
     kind: row.kind,
@@ -72,12 +72,12 @@ export function listDbSourcesForMcp(db, projectId) {
   const rows = projectId
     ? db.prepare(
       `SELECT * FROM project_data_sources
-       WHERE project_id = ? AND kind IN ('sqlite','mysql','dm') AND enabled = 1
+       WHERE project_id = ? AND kind IN ('sqlite','mysql','sqlserver','dm') AND enabled = 1
        ORDER BY created_at ASC`,
     ).all(String(projectId))
     : db.prepare(
       `SELECT * FROM project_data_sources
-       WHERE kind IN ('sqlite','mysql','dm') AND enabled = 1
+       WHERE kind IN ('sqlite','mysql','sqlserver','dm') AND enabled = 1
        ORDER BY project_id, created_at ASC`,
     ).all();
   return rows.map((row) => ({
@@ -109,7 +109,7 @@ export function createDataSource(db, input = {}) {
   const name = required(input, 'name');
   const kind = pick(input, 'kind') ?? 'http';
   if (!DATA_SOURCE_KINDS.includes(kind)) throw codedError('DATA_SOURCE_KIND_INVALID', `非法的数据源类型：${kind}`, 400);
-  const isDb = ['sqlite', 'mysql', 'dm'].includes(kind);
+  const isDb = ['sqlite', 'mysql', 'sqlserver', 'dm'].includes(kind);
   const rawUrl = pick(input, 'base_url', 'baseUrl');
   const baseUrl = isDb ? String(rawUrl || '').trim() : validateBaseUrl(rawUrl);
   if (isDb && !baseUrl && !pick(input, 'path')) {

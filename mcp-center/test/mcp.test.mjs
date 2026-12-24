@@ -439,7 +439,7 @@ test('notifications/initialized 不产生响应', async () => {
   assert.equal(client.pendingCount(), 0, '通知不应产生任何响应');
 });
 
-test('tools/list 暴露 22 个工具（11 只读 + 7 写 + 4 直连数据库）', async () => {
+test('tools/list 暴露 23 个工具（11 只读 + 7 写 + 4 直连数据库 + 1 执行命令）', async () => {
   const response = await request('tools/list');
   const tools = response.result.tools;
   assert.deepEqual(tools.map((tool) => tool.name), [
@@ -465,8 +465,9 @@ test('tools/list 暴露 22 个工具（11 只读 + 7 写 + 4 直连数据库）'
     'sap_db_tables',
     'sap_db_schema',
     'sap_db_query',
+    'server_exec',
   ]);
-  assert.equal(tools.length, 22);
+  assert.equal(tools.length, 23);
   for (const tool of tools) {
     assert.equal(tool.inputSchema?.type, 'object', `${tool.name} 必须有 object 入参 schema`);
     assert.equal(tool.outputSchema?.type, 'object', `${tool.name} 必须有 outputSchema`);

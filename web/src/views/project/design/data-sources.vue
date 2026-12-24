@@ -57,6 +57,7 @@ const KIND_LABELS = {
   http: 'HTTP 接口',
   sqlite: 'SQLite',
   mysql: 'MySQL',
+  sqlserver: 'SQL Server',
   dm: '达梦',
 };
 
@@ -110,7 +111,7 @@ function openSource(row) {
 
 async function saveSource() {
   const needsPath = sourceForm.kind === 'sqlite';
-  const needsHost = sourceForm.kind === 'mysql' || sourceForm.kind === 'dm';
+  const needsHost = ['mysql', 'sqlserver', 'dm'].includes(sourceForm.kind);
   if (!sourceForm.name.trim()) {
     ElMessage.warning('请填名称');
     return;
@@ -139,7 +140,7 @@ async function saveSource() {
     if (sourceForm.kind === 'sqlite') {
       payload.base_url = sourceForm.base_url.trim();
       payload.path = sourceForm.base_url.trim();
-    } else if (sourceForm.kind === 'mysql' || sourceForm.kind === 'dm') {
+    } else if (['mysql', 'sqlserver', 'dm'].includes(sourceForm.kind)) {
       payload.base_url = sourceForm.kind;
       payload.host = sourceForm.host.trim();
       payload.port = Number(sourceForm.port) || 3306;
@@ -384,6 +385,7 @@ onMounted(load);
             <el-radio-button value="http">HTTP 接口</el-radio-button>
             <el-radio-button value="sqlite">SQLite</el-radio-button>
             <el-radio-button value="mysql">MySQL</el-radio-button>
+            <el-radio-button value="sqlserver">SQL Server</el-radio-button>
             <el-radio-button value="dm">达梦</el-radio-button>
           </el-radio-group>
         </el-form-item>
@@ -393,7 +395,7 @@ onMounted(load);
         <el-form-item v-if="sourceForm.kind === 'sqlite'" label="数据库文件" required>
           <el-input v-model="sourceForm.base_url" placeholder="D:\TzxProject\Dats\SKBY\data\skby2.db" />
         </el-form-item>
-        <template v-if="sourceForm.kind === 'mysql' || sourceForm.kind === 'dm'">
+        <template v-if="['mysql', 'sqlserver', 'dm'].includes(sourceForm.kind)">
           <el-form-item label="地址" required>
             <el-input v-model="sourceForm.host" placeholder="192.168.0.7" />
           </el-form-item>

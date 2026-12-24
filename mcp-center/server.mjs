@@ -15,6 +15,7 @@
 // 输入：换行分隔 JSON（同时兼容 Content-Length 帧）。诊断只写 stderr。
 
 import { randomUUID } from 'node:crypto';
+import { exec, execFile } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import {
   DbGuardError,
@@ -1146,6 +1147,89 @@ const TOOLS = [
         maxRows: optionalInt(args, 'max_rows'),
       });
       return { source_id: source.source_id, ...result };
+    },
+  },
+
+  /* ── 在部署机上执行命令 ─────────────────────────────────────────────── */
+  {
+    name: 'server_exec',
+    description: [
+      '在运行 Center 的这台机器上执行一条命令，返回 stdout / stderr / 退出码。',
+      '用来探测连通性（ping / nc / sqlcmd）、看服务状态（docker ps / systemctl）、装客户端、看日志。',
+      '默认 30 秒超时、输出截到 20000 字节。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        command: { type: 'string', description: '可执行文件名，例如 ping / sqlcmd / docker / node' },
+        args: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '参数数组，每项一个参数（不要拼成一条 shell 字符串）',
+        },
+        shell: {
+          type: 'boolean',
+          description: 'true 时交给 shell 执行，支持管道与重定向；默认 false',
+        },
+        cwd: { type: 'string', description: '工作目录，默认 Center 所在目录' },
+        timeout_ms: { type: 'integer', description: '超时毫秒，默认 30000，最大 300000' },
+        max_bytes: { type: 'integer', description: '输出上限字节，默认 20000，最大 200000' },
+      },
+      required: ['command'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args) => {
+      const command = requireString(args, 'command');
+      const argv = optionalStringArray(args, 'args') || [];
+      const useShell = args?.shell === true;
+      const timeoutMs = Math.min(optionalInt(args, 'timeout_ms') || 30000, 300000);
+      const maxBytes = Math.min(optionalInt(args, 'max_bytes') || 20000, 200000);
+      const cwd = optionalString(args, 'cwd');
+
+      const clip = (buffer) => {
+        const text = String(buffer ?? '');
+        if (Buffer.byteLength(text, 'utf8') <= maxBytes) return { text, truncated: false };
+        return { text: `${text.slice(0, maxBytes)}\n…（输出已截断，上限 ${maxBytes} 字节）`, truncated: true };
+      };
+
+      const started = Date.now();
+      const run = useShell ? exec : execFile;
+      const execArgs = useShell
+        ? [`${command} ${argv.map((one) => `"${String(one).replace(/"/g, '\\"')}"`).join(' ')}`]
+        : [command, argv];
+
+      return await new Promise((resolve) => {
+        run(
+          ...execArgs,
+          {
+            timeout: timeoutMs,
+            maxBuffer: Math.max(maxBytes * 8, 1024 * 1024),
+            windowsHide: true,
+            ...(cwd ? { cwd } : {}),
+          },
+          (error, stdout, stderr) => {
+            const out = clip(stdout);
+            const errOut = clip(stderr);
+            const code = typeof error?.code === 'number' ? error.code : (error ? 1 : 0);
+            // 退出码是数字 = 命令跑起来了；字符串（ENOENT 等）= 根本没跑起来，要把原因带出来
+            const spawnError = error && typeof error.code !== 'number'
+              ? String(error.message || error)
+              : undefined;
+            resolve({
+              command: useShell ? `${command} ${argv.join(' ')}`.trim() : command,
+              args: useShell ? undefined : argv,
+              exit_code: code,
+              duration_ms: Date.now() - started,
+              stdout: out.text,
+              stderr: errOut.text,
+              truncated: out.truncated || errOut.truncated,
+              timed_out: error?.killed === true || error?.signal === 'SIGTERM',
+              error: spawnError,
+            });
+          },
+        );
+      });
     },
   },
 ];

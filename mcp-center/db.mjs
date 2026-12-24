@@ -3,7 +3,7 @@
 // 设计要点：
 // - **只读是硬约束**：SQL 先过守卫，只放行 SELECT / WITH / SHOW / DESC / EXPLAIN / PRAGMA 元数据；
 //   写关键字（insert/update/delete/drop/alter/create/attach/load…）一律拒绝，多语句也拒绝。
-// - **不打包驱动**：SQLite 用 Node 内置 node:sqlite（零依赖）；MySQL / 达梦走外部客户端命令
+// - **不打包驱动**：SQLite 用 Node 内置 node:sqlite（零依赖）；MySQL / SQL Server / 达梦走外部客户端命令
 //   （用户环境里已有的 mysql / disql），没有客户端就明确报错，不静默失败。
 // - **结果受限**：自动补 LIMIT、最多返回 maxRows 行、单元格截断，避免把整库灌进模型上下文。
 // - 连接信息由 Center 下发（内部接口 + 共享密钥），MCP 进程只用它建连接，不回显密码。
@@ -175,16 +175,21 @@ export async function describeSqliteTable({ path: dbPath, table, maxRows = 200 }
   });
 }
 
-// ------------------------------------------------------------------ 外部客户端（MySQL / 达梦）
+// ------------------------------------------------------------------ 外部客户端（MySQL / SQL Server / 达梦）
 
 function commandFor(source) {
-  const command = source.command || (source.kind === 'dm' ? 'disql' : 'mysql');
-  return command;
+  if (source.command) return source.command;
+  if (source.kind === 'dm') return 'disql';
+  if (source.kind === 'sqlserver') return 'sqlcmd';
+  return 'mysql';
 }
+
+const CLIENT_LABEL = { mysql: 'MySQL', sqlserver: 'SQL Server', dm: '达梦' };
 
 /**
  * 通过外部客户端执行只读查询。
  * - mysql：`mysql -h HOST -P PORT -u USER -D SCHEMA -N -B -e SQL`，密码走 MYSQL_PWD 环境变量
+ * - sqlserver：`sqlcmd -S HOST,PORT -U USER -P PASS -d SCHEMA -Q SQL -s "|" -W -C`
  * - dm：`disql USER/PASSWORD@HOST:PORT`（脚本方式，见 README）
  */
 export async function queryViaCommand({ source, sql, maxRows = MAX_ROWS }) {
@@ -201,6 +206,17 @@ export async function queryViaCommand({ source, sql, maxRows = MAX_ROWS }) {
       );
     }
     args = [source.command_script, guarded.sql];
+  } else if (source.kind === 'sqlserver') {
+    if (!source.host) throw new DbGuardError('DB_HOST_REQUIRED', 'SQL Server 数据源缺少 host');
+    args = [
+      '-S', `${source.host}${source.port ? `,${source.port}` : ''}`,
+      '-U', source.user || 'sa',
+      '-P', source.password || '',
+      ...(source.schema ? ['-d', source.schema] : []),
+      '-Q', guarded.sql,
+      '-s', '|', '-W', '-C',
+      '-l', '10',
+    ];
   } else {
     if (!source.host) throw new DbGuardError('DB_HOST_REQUIRED', 'MySQL 数据源缺少 host');
     if (source.password) env.MYSQL_PWD = source.password;
@@ -227,7 +243,7 @@ export async function queryViaCommand({ source, sql, maxRows = MAX_ROWS }) {
     if (error?.code === 'ENOENT') {
       throw new DbGuardError(
         'DB_CLIENT_MISSING',
-        `${source.kind === 'dm' ? '达梦' : 'MySQL'} 客户端未安装（${command} 不在 PATH），无法直连。请安装客户端或改用 HTTP 数据源。`,
+        `${CLIENT_LABEL[source.kind] || source.kind} 客户端未安装（${command} 不在 PATH），无法直连。请安装客户端或改用 HTTP 数据源。`,
       );
     }
     if (error?.killed || error?.signal) {
@@ -239,6 +255,15 @@ export async function queryViaCommand({ source, sql, maxRows = MAX_ROWS }) {
 
   const lines = String(stdout || '').split(/\r?\n/).filter((line) => line !== '');
   if (lines.length === 0) return { columns: [], rows: [], row_count: 0, truncated: false };
+
+  // sqlcmd 默认输出「表头 / 虚线 / 数据」三段，表头与虚线要单独处理。
+  if (source.kind === 'sqlserver') {
+    const header = lines[0].split('|').map((one) => one.trim());
+    const body = lines.slice(1).filter((line) => !/^[\s|-]+$/.test(line));
+    const rows = body.map((line) => line.split('|').map((one) => one.trim()));
+    return { ...shapeRows(header, rows, guarded.maxRows), limit_injected: guarded.limitInjected };
+  }
+
   const columns = lines[0].split('\t');
   const rows = lines.slice(1).map((line) => line.split('\t'));
   return {
@@ -257,6 +282,7 @@ export async function queryDatabase(source, sql, options = {}) {
     case 'sqlite':
       return querySqlite({ path: source.path || source.base_url, sql, maxRows: options.maxRows });
     case 'mysql':
+    case 'sqlserver':
     case 'dm':
       return queryViaCommand({ source, sql, maxRows: options.maxRows });
     default:
@@ -267,6 +293,13 @@ export async function queryDatabase(source, sql, options = {}) {
 export async function listTables(source, options = {}) {
   if (source.kind === 'sqlite') {
     return listSqliteTables({ path: source.path || source.base_url, limit: options.maxRows });
+  }
+  if (source.kind === 'sqlserver') {
+    return queryViaCommand({
+      source,
+      sql: "SELECT TABLE_SCHEMA + '.' + TABLE_NAME AS table_name FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME",
+      maxRows: options.maxRows,
+    });
   }
   return queryViaCommand({
     source,
@@ -284,6 +317,13 @@ export async function describeTable(source, table, options = {}) {
   const name = String(table ?? '').trim();
   if (!/^[A-Za-z0-9_$.]+$/.test(name)) {
     throw new DbGuardError('DB_TABLE_INVALID', `表名不合法：${name}`);
+  }
+  if (source.kind === 'sqlserver') {
+    return queryViaCommand({
+      source,
+      sql: `SELECT COLUMN_NAME AS column_name, DATA_TYPE AS data_type, IS_NULLABLE AS nullable, CHARACTER_MAXIMUM_LENGTH AS max_length FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = '${name.replace(/'/g, "''")}' ORDER BY ORDINAL_POSITION`,
+      maxRows: options.maxRows,
+    });
   }
   return queryViaCommand({
     source,

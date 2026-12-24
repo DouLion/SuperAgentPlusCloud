@@ -741,7 +741,7 @@ CREATE TABLE IF NOT EXISTS project_data_sources (
   project_id    TEXT NOT NULL REFERENCES projects (project_id),
   name          TEXT NOT NULL,
   kind          TEXT NOT NULL DEFAULT 'http'
-                CHECK (kind IN ('http', 'sqlite', 'mysql', 'dm')),
+                CHECK (kind IN ('http', 'sqlite', 'mysql', 'sqlserver', 'dm')),
   base_url      TEXT NOT NULL,
   auth_mode     TEXT NOT NULL DEFAULT 'none'
                 CHECK (auth_mode IN ('none', 'bearer', 'header')),

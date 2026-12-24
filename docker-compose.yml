@@ -1,4 +1,4 @@
-# SuperAgentPlusCloud 编排：单个 Center 服务，SQLite 数据落在命名卷 center-data。
+# SuperAgentPlusCloud 编排：Center 服务，SQLite 数据落在命名卷 center-data。
 # 用法：docker compose up -d --build   →   http://127.0.0.1:8787/sap-cloud/
 # 校验：docker compose config
 
@@ -16,31 +16,24 @@ services:
     ports:
       - "8787:8787"
     environment:
-      # 容器内必须监听 0.0.0.0，否则宿主端口映射访问不到。
-      CENTER_PORT: "8787"
-      CENTER_HOST: "0.0.0.0"
-      # 面板构建产物目录（镜像内 /app/web/dist）。
+      # 启动只认这三个变量（SAP_ 前缀避免和别的环境撞名）；其余配置在数据库 settings 表里。
+      SAP_CENTER_PORT: "8787"
+      SAP_CENTER_HOST: "0.0.0.0"
+      SAP_CENTER_DB: /data/center.db
       SAP_WEB_DIST: /app/web/dist
-      # SQLite 与配置文件统一落在 /data，由命名卷持久化。
-      CENTER_DB: /data/center.db
-      SAP_CONFIG_PATH: /data/config.json
-      # 以下为可选开关，默认沿用 Center 内置值；需要时取消注释。
-      # SAP_AUTH_MODE: required          # optional(默认) / required：写操作必须带 Bearer
-      # SAP_ROLE_ENFORCEMENT: "on"       # off(默认) / on：校验项目角色
-      # SAP_LLM_BASE_URL: ""             # 留空则 AI 功能返回 503，核心链不受影响
-      # SAP_LLM_API_KEY: ""
-      # SAP_LLM_MODEL: deepseek-chat
-      # SAP_LLM_TIMEOUT_MS: "30000"
+      # 需要限制访问来源时打开（默认 optional：无 token 走 legacy）。
+      # SAP_AUTH_MODE: required
     volumes:
-      # SQLite 数据库、配置文件与备份：/data
+      # SQLite 数据库与备份：/data
       - center-data:/data
+      # agent 自己装的东西：/opt/agent（容器重建不丢）
+      - agent-tools:/opt/agent
     healthcheck:
-      # 与 Dockerfile 中的 HEALTHCHECK 等价；compose 定义优先，便于本地覆盖。
       test:
         - CMD
         - node
         - "-e"
-        - 'fetch("http://127.0.0.1:"+(process.env.CENTER_PORT||"8787")+"/sap-cloud/api/healthz").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
+        - 'fetch("http://127.0.0.1:"+(process.env.SAP_CENTER_PORT||"8787")+"/sap-cloud/api/healthz").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
       interval: 30s
       timeout: 5s
       retries: 3
@@ -53,3 +46,4 @@ services:
 
 volumes:
   center-data:
+  agent-tools:
