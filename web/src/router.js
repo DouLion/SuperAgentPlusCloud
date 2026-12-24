@@ -1,135 +1,183 @@
 import { createRouter, createWebHistory } from 'vue-router';
 
-import Dashboard from './views/Dashboard.vue';
-import Today from './views/Today.vue';
-import Inbox from './views/Inbox.vue';
-import Search from './views/Search.vue';
-import Trunk from './views/Trunk.vue';
-import Requirements from './views/Requirements.vue';
-import Materials from './views/Materials.vue';
-import RequirementDetail from './views/RequirementDetail.vue';
-import Tasks from './views/Tasks.vue';
-import TaskDetail from './views/TaskDetail.vue';
-import Reviews from './views/Reviews.vue';
-import GlobalReviews from './views/GlobalReviews.vue';
-import Review from './views/Review.vue';
-import Feedback from './views/Feedback.vue';
-import Memory from './views/Memory.vue';
-import Changes from './views/Changes.vue';
-import Timeline from './views/Timeline.vue';
-import Setup from './views/Setup.vue';
-import Settings from './views/Settings.vue';
-import Agents from './views/Agents.vue';
-import Team from './views/Team.vue';
-import Insights from './views/Insights.vue';
-import Workload from './views/Workload.vue';
-import WorkloadOverview from './views/WorkloadOverview.vue';
-import Lifecycle from './views/Lifecycle.vue';
-import Members from './views/Members.vue';
-import Login from './views/Login.vue';
-import LlmModels from './views/LlmModels.vue';
-import Contracts from './views/Contracts.vue';
-import Repositories from './views/Repositories.vue';
-import Diagrams from './views/Diagrams.vue';
-import PlatformOverview from './views/PlatformOverview.vue';
-import PlatformTimeline from './views/PlatformTimeline.vue';
-import PlatformToken from './views/PlatformToken.vue';
-import ModelGrants from './views/ModelGrants.vue';
-import IpGuard from './views/IpGuard.vue';
-import Consensus from './views/Consensus.vue';
-import ProjectMissing from './views/ProjectMissing.vue';
-import NotFound from './views/NotFound.vue';
+// 页面文件位置与 URL 一一对应：web/src/views/<侧>/<域>/<子域>.vue
+//   项目侧 /project/<域>/<子域>?project_id=xxx
+//   平台侧 /platform/<域>[/<子域>]
+//   全局页 /<页>、系统页 /<页>
+import Dashboard from './views/project/overview/dashboard.vue';
+import Timeline from './views/project/overview/timeline.vue';
+import Insights from './views/project/overview/insights.vue';
+import Requirements from './views/project/requirements/queue.vue';
+import RequirementDetail from './views/project/requirements/detail.vue';
+import Tasks from './views/project/execution/tasks.vue';
+import TaskDetail from './views/project/execution/task-detail.vue';
+import Reviews from './views/project/execution/reviews.vue';
+import Review from './views/project/execution/review.vue';
+import Trunk from './views/project/goals-consensus/trunk.vue';
+import Repositories from './views/project/goals-consensus/repositories.vue';
+import Changes from './views/project/goals-consensus/changes.vue';
+import Contracts from './views/project/design/contracts.vue';
+import Materials from './views/project/design/materials.vue';
+import Diagrams from './views/project/design/diagrams.vue';
+import Lifecycle from './views/project/delivery/lifecycle.vue';
+import Memory from './views/project/delivery/memory.vue';
+import Workload from './views/project/delivery/workload.vue';
+import Team from './views/project/members/team.vue';
+
+import PlatformOverview from './views/platform/overview/Index.vue';
+import PlatformTimeline from './views/platform/timeline/Index.vue';
+import Consensus from './views/platform/consensus/Index.vue';
+import Members from './views/platform/members/Index.vue';
+import LlmModels from './views/platform/llm/Index.vue';
+import ModelGrants from './views/platform/relay/grants.vue';
+import PlatformToken from './views/platform/relay/token.vue';
+import IpGuard from './views/platform/relay/ip-guard.vue';
+import Settings from './views/platform/setting/Index.vue';
+
+import Today from './views/global/today.vue';
+import Inbox from './views/global/inbox.vue';
+import Search from './views/global/search.vue';
+import Agents from './views/global/agents.vue';
+import WorkloadOverview from './views/global/workload.vue';
+import Feedback from './views/global/feedback.vue';
+import GlobalReviews from './views/global/reviews.vue';
+
+import Login from './views/system/login.vue';
+import Setup from './views/system/setup.vue';
+import ProjectMissing from './views/system/project-missing.vue';
+import NotFound from './views/system/not-found.vue';
+
 import { isReservedProjectId } from './nav.js';
 
-// URL 契约见 docs/08 §3：页面统一在 /sap-cloud/* 下，项目内部嵌套在 /project/:id/*。
 const routes = [
   { path: '/', redirect: '/platform/overview' },
   { path: '/setup', name: 'setup', component: Setup, meta: { title: '初始化设置' } },
-  // 平台侧：跨项目的整体视角。URL 形态 /platform/<主域>/<子域>
-  // 平台侧主域一律单页，没有子域：/platform/<主域>
+
+  // ── 平台侧：/platform/<域>[/<子域>] ──────────────────────────────────────
   { path: '/platform/overview', name: 'platform-overview', component: PlatformOverview, meta: { title: '项目总览' } },
   { path: '/platform/timeline', name: 'platform-timeline', component: PlatformTimeline, meta: { title: '日程' } },
-  { path: '/platform/consensus', name: 'consensus', component: Consensus, meta: { title: '共识' } },
+  { path: '/platform/consensus', name: 'consensus', component: Consensus, meta: { title: '团队共识' } },
   { path: '/platform/members', name: 'members', component: Members, meta: { title: '成员' } },
   { path: '/platform/llm', name: 'llm-models', component: LlmModels, meta: { title: '模型' } },
-  // 中转站：/grants 管「谁能用哪个模型」，/token 管「凭据与调用统计」
-  { path: '/platform/llm-router/grants', name: 'relay-grants', component: ModelGrants, meta: { title: '模型授权' } },
-  { path: '/platform/llm-router/token', name: 'relay-token', component: PlatformToken, meta: { title: '令牌' } },
-  { path: '/platform/ip-guard', name: 'ip-guard', component: IpGuard, meta: { title: '来源管控' } },
+  { path: '/platform/relay/grants', name: 'relay-grants', component: ModelGrants, meta: { title: '模型授权' } },
+  { path: '/platform/relay/token', name: 'relay-token', component: PlatformToken, meta: { title: '令牌' } },
+  { path: '/platform/relay/ip-guard', name: 'ip-guard', component: IpGuard, meta: { title: '来源管控' } },
   { path: '/platform/setting', name: 'settings', component: Settings, meta: { title: '设置' } },
-  // P0 全局页：跨项目聚合，深链直接可用（/today?project_id=prj_x、/search?q=...）。
+
+  // ── 全局页：跨项目，深链直接可用 ────────────────────────────────────────
   { path: '/today', name: 'today', component: Today, meta: { title: '今日待办' } },
   { path: '/inbox', name: 'inbox', component: Inbox, meta: { title: '收件箱' } },
   { path: '/search', name: 'search', component: Search, meta: { title: '全局搜索' } },
   { path: '/agents', name: 'agents', component: Agents, meta: { title: '主体与在线状态' } },
-  // P9 跨项目负载总览：全局页，深链 ?days=14（docs/p9/P9-brief.md §4）。
   { path: '/workload', name: 'workload-overview', component: WorkloadOverview, meta: { title: '跨项目负载' } },
-  // P15 立项/发布/运维：项目内生命周期页，不强制闭环（docs/p15/P15-brief.md）。
+  { path: '/reviews', name: 'global-reviews', component: GlobalReviews, meta: { title: '评审工作台' } },
+  { path: '/feedback', name: 'feedback', component: Feedback, meta: { title: '反馈与迭代' } },
+
+  // ── 项目侧：/project/<域>/<子域>?project_id=xxx ─────────────────────────
+  // project_id 一律走 query：切换项目只换参数，URL 可分享、刷新不丢项目。
+  { path: '/project', redirect: '/project/overview/dashboard' },
+
+  // 总览
+  { path: '/project/overview/dashboard', name: 'dashboard', component: Dashboard, meta: { title: '项目驾驶舱' } },
+  { path: '/project/overview/timeline', name: 'timeline', component: Timeline, meta: { title: '事件时间线' } },
+  { path: '/project/overview/insights', name: 'insights', component: Insights, meta: { title: '运营洞察' } },
+
+  // 需求
+  { path: '/project/requirements/queue', name: 'requirements', component: Requirements, meta: { title: '需求队列' } },
   {
-    path: '/project/:id/lifecycle',
-    name: 'lifecycle',
-    component: Lifecycle,
-    meta: { title: '立项与发布' },
+    path: '/project/requirements/detail/:requirementId',
+    name: 'requirement-detail',
+    component: RequirementDetail,
+    meta: { title: '需求详情与决定' },
   },
+
+  // 执行
+  { path: '/project/execution/tasks', name: 'tasks', component: Tasks, meta: { title: '任务看板' } },
+  { path: '/project/execution/task-detail/:taskId', name: 'task-detail', component: TaskDetail, meta: { title: '任务详情' } },
+  { path: '/project/execution/reviews', name: 'reviews', component: Reviews, meta: { title: '评审工作台' } },
+  { path: '/project/execution/review/:submissionId', name: 'review', component: Review, meta: { title: '评审工作台' } },
+
+  // 目标与共识
+  { path: '/project/goals-consensus/goals', name: 'goals', component: Trunk, props: { scope: 'goals' }, meta: { title: '目标' } },
+  {
+    path: '/project/goals-consensus/consensus',
+    name: 'project-consensus',
+    component: Trunk,
+    props: { scope: 'consensus' },
+    meta: { title: '共识' },
+  },
+  // 全量主干视图：旧深链与「全部类型」入口保留
+  { path: '/project/goals-consensus/trunk', name: 'trunk', component: Trunk, meta: { title: '主干条目' } },
+  { path: '/project/goals-consensus/repositories', name: 'repositories', component: Repositories, meta: { title: '代码仓库' } },
+  { path: '/project/goals-consensus/changes', name: 'changes', component: Changes, meta: { title: '变更与影响' } },
+
+  // 方案与设计
+  { path: '/project/design/contracts', name: 'contracts', component: Contracts, meta: { title: '契约与制品' } },
+  { path: '/project/design/materials', name: 'materials', component: Materials, meta: { title: '材料与提取' } },
+  { path: '/project/design/diagrams', name: 'diagrams', component: Diagrams, meta: { title: '流程图' } },
+
+  // 成果与发布
+  { path: '/project/delivery/lifecycle', name: 'lifecycle', component: Lifecycle, meta: { title: '立项与发布' } },
+  { path: '/project/delivery/memory', name: 'memory', component: Memory, meta: { title: '记忆健康' } },
+  { path: '/project/delivery/workload', name: 'workload', component: Workload, meta: { title: '工作负载' } },
+
+  // 成员
+  { path: '/project/members/team', name: 'team', component: Team, meta: { title: '团队' } },
+
   { path: '/login', name: 'login', component: Login, meta: { title: '登录', public: true } },
-  // P3 §5 全局评审列表：跨项目入口，复用 Reviews.vue 的 global 模式；
-  // 深链 ?project_id=all&status=&submitter=&sort=&include_history=（docs/p3/P3-brief.md §5）。
-  {
-    path: '/reviews',
-    name: 'global-reviews',
-    component: GlobalReviews,
-    meta: { title: '评审工作台' },
-  },
-  // P5 §4.2 反馈与迭代：全局页，跨项目聚合 + 分诊 + 转需求；
-  // 深链 ?project_id=&kind=&status=&severity=&q=&days=（docs/p5/P5-brief.md §4）。
-  {
-    path: '/feedback',
-    name: 'feedback',
-    component: Feedback,
-    meta: { title: '反馈与迭代' },
-  },
-  // 项目侧：/project/<域>/<子域>?project_id=xxx
-  // project_id 一律走 query，切换项目只换参数，URL 可分享、刷新不丢项目。
-  { path: '/project', redirect: '/project/overview' },
-  { path: '/project/overview', name: 'dashboard', component: Dashboard, meta: { title: '项目驾驶舱' } },
-  { path: '/project/requirements', name: 'requirements', component: Requirements, meta: { title: '需求队列' } },
-  { path: '/project/requirements/:requirementId', name: 'requirement-detail', component: RequirementDetail, meta: { title: '需求详情与决定' } },
-  { path: '/project/tasks', name: 'tasks', component: Tasks, meta: { title: '任务看板' } },
-  { path: '/project/tasks/:taskId', name: 'task-detail', component: TaskDetail, meta: { title: '任务详情' } },
-  { path: '/project/reviews', name: 'reviews', component: Reviews, meta: { title: '评审工作台' } },
-  { path: '/project/review/:submissionId', name: 'review', component: Review, meta: { title: '评审工作台' } },
-  { path: '/project/trunk', name: 'trunk', component: Trunk, meta: { title: '主干条目' } },
-  { path: '/project/repositories', name: 'repositories', component: Repositories, meta: { title: '代码仓库' } },
-  { path: '/project/changes', name: 'changes', component: Changes, meta: { title: '变更与影响' } },
-  { path: '/project/contracts', name: 'contracts', component: Contracts, meta: { title: '契约与制品' } },
-  { path: '/project/materials', name: 'materials', component: Materials, meta: { title: '材料与提取' } },
-  { path: '/project/diagrams', name: 'diagrams', component: Diagrams, meta: { title: '流程图' } },
-  { path: '/project/lifecycle', name: 'lifecycle', component: Lifecycle, meta: { title: '立项与发布' } },
-  { path: '/project/memory', name: 'memory', component: Memory, meta: { title: '记忆健康' } },
-  { path: '/project/insights', name: 'insights', component: Insights, meta: { title: '运营洞察' } },
-  { path: '/project/workload', name: 'workload', component: Workload, meta: { title: '工作负载' } },
-  { path: '/project/team', name: 'team', component: Team, meta: { title: '团队' } },
-  { path: '/project/timeline', name: 'timeline', component: Timeline, meta: { title: '事件时间线' } },
-  // 项目侧保留字：'platform' 不是项目 ID。这里给一个明确的 404 页，
-  // 既不允许把它当项目渲染，也不拿平台侧页面顶替。
+
+  // 项目侧保留字：'platform' 不是项目 ID。给明确的 404 页。
   {
     path: '/project/platform',
     name: 'project-missing',
     component: ProjectMissing,
     meta: { title: '项目不存在' },
   },
-  // 旧路径重定向：/project/:id/<section> → /project/<域>?project_id=
-  { path: '/project/:id', redirect: (to) => ({ path: '/project/overview', query: { project_id: to.params.id } }) },
+
+  // ── 旧路径重定向：单段 /project/<子域> → 新的 /project/<域>/<子域> ───────
   ...[
-    ['overview', 'dashboard'], ['requirements', 'requirements'], ['tasks', 'tasks'],
-    ['reviews', 'reviews'], ['trunk', 'trunk'], ['repositories', 'repositories'],
-    ['changes', 'changes'], ['contracts', 'contracts'], ['materials', 'materials'],
-    ['diagrams', 'diagrams'], ['lifecycle', 'lifecycle'], ['memory', 'memory'],
-    ['insights', 'insights'], ['workload', 'workload'], ['team', 'team'], ['timeline', 'timeline'],
-  ].map(([section]) => ({
-    path: `/project/:id/${section}`,
-    redirect: (to) => ({ path: `/project/${section}`, query: { project_id: to.params.id } }),
+    ['overview', 'overview/dashboard'],
+    ['timeline', 'overview/timeline'],
+    ['insights', 'overview/insights'],
+    ['requirements', 'requirements/queue'],
+    ['tasks', 'execution/tasks'],
+    ['reviews', 'execution/reviews'],
+    ['goals', 'goals-consensus/goals'],
+    ['consensus', 'goals-consensus/consensus'],
+    ['trunk', 'goals-consensus/trunk'],
+    ['repositories', 'goals-consensus/repositories'],
+    ['changes', 'goals-consensus/changes'],
+    ['contracts', 'design/contracts'],
+    ['materials', 'design/materials'],
+    ['diagrams', 'design/diagrams'],
+    ['lifecycle', 'delivery/lifecycle'],
+    ['memory', 'delivery/memory'],
+    ['workload', 'delivery/workload'],
+    ['team', 'members/team'],
+  ].map(([from, to]) => ({
+    path: `/project/${from}`,
+    redirect: (to2) => ({
+      path: `/project/${to}`,
+      query: to2.query?.project_id ? { project_id: String(to2.query.project_id) } : {},
+    }),
   })),
+
+  // 旧路径重定向：/project/:id/<子域> → /project/<域>/<子域>?project_id=
+  { path: '/project/:id', redirect: (to) => ({ path: '/project/overview/dashboard', query: { project_id: to.params.id } }) },
+  ...[
+    ['overview', 'overview/dashboard'], ['requirements', 'requirements/queue'],
+    ['tasks', 'execution/tasks'], ['reviews', 'execution/reviews'],
+    ['trunk', 'goals-consensus/trunk'], ['repositories', 'goals-consensus/repositories'],
+    ['changes', 'goals-consensus/changes'], ['contracts', 'design/contracts'],
+    ['materials', 'design/materials'], ['diagrams', 'design/diagrams'],
+    ['lifecycle', 'delivery/lifecycle'], ['memory', 'delivery/memory'],
+    ['insights', 'overview/insights'], ['workload', 'delivery/workload'],
+    ['team', 'members/team'], ['timeline', 'overview/timeline'],
+  ].map(([section, to]) => ({
+    path: `/project/:id/${section}`,
+    redirect: (to2) => ({ path: `/project/${to}`, query: { project_id: to2.params.id } }),
+  })),
+
   // 兜底：未匹配的地址就是 404，不静默跳平台总览
   {
     path: '/:pathMatch(.*)*',

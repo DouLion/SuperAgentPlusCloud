@@ -1,6 +1,6 @@
 // 统一命名路由跳转。项目页的 project_id 走 query（/project/<域>?project_id=）。
 // 详情页的 requirementId/taskId/submissionId 是路由路径参数，必须走 params：
-// 路由形如 /project/tasks/:taskId，放 query 会抛 Missing required param，点了没反应。
+// 路由形如 /project/execution/task-detail/:taskId，放 query 会抛 Missing required param，点了没反应。
 
 /** 命名路由的路径参数（其余键一律走 query）。 */
 const ROUTE_PARAMS = ['requirementId', 'taskId', 'submissionId'];
@@ -243,55 +243,76 @@ export function globalNavGroups() {
 
 /**
  * 项目侧导航：选中某个具体项目后的工作区。
- * 子域一律通过 ?project_id= 取项目，不放在路径里。
+ *
+ * 结构与 URL、目录三方一致：
+ *   URL      /project/<域 path>/<子域 path>?project_id=xxx
+ *   目录     web/src/views/project/<域 path>/<子域 path>.vue
+ *   本页     path 字段（与上面两处同源，改一处就要改另外两处）
  */
 export function projectNavGroups() {
   return [
     {
       title: '总览',
+      path: 'overview',
       icon: 'HomeFilled',
       items: [
-        { name: 'dashboard', title: '项目驾驶舱' },
-        { name: 'timeline', title: '事件时间线' },
-        { name: 'insights', title: '运营洞察' },
+        { name: 'dashboard', path: 'dashboard', title: '项目驾驶舱' },
+        { name: 'timeline', path: 'timeline', title: '事件时间线' },
+        { name: 'insights', path: 'insights', title: '运营洞察' },
       ],
     },
-    { title: '需求', icon: 'Document', items: [{ name: 'requirements', title: '需求工作台' }] },
+    {
+      title: '需求',
+      path: 'requirements',
+      icon: 'Document',
+      items: [{ name: 'requirements', path: 'queue', title: '需求工作台' }],
+    },
     {
       title: '执行',
+      path: 'execution',
       icon: 'List',
       items: [
-        { name: 'tasks', title: '任务工作台' },
-        { name: 'reviews', title: '评审工作台' },
+        { name: 'tasks', path: 'tasks', title: '任务工作台' },
+        { name: 'reviews', path: 'reviews', title: '评审工作台' },
       ],
     },
     {
       title: '目标与共识',
+      path: 'goals-consensus',
       icon: 'Share',
       items: [
-        { name: 'trunk', title: '主干地图' },
-        { name: 'repositories', title: '代码仓库' },
-        { name: 'changes', title: '变更影响台' },
+        // 目标与共识分开：同一个 Trunk 组件按 scope 取不同类型，URL 各自独立
+        { name: 'goals', path: 'goals', title: '目标' },
+        { name: 'project-consensus', path: 'consensus', title: '共识' },
+        { name: 'repositories', path: 'repositories', title: '代码仓库' },
+        { name: 'changes', path: 'changes', title: '变更影响台' },
       ],
     },
     {
       title: '方案与设计',
+      path: 'design',
       icon: 'Files',
       items: [
-        { name: 'contracts', title: '契约与制品' },
-        { name: 'materials', title: '材料与提取' },
-        { name: 'diagrams', title: '流程图' },
+        { name: 'contracts', path: 'contracts', title: '契约与制品' },
+        { name: 'materials', path: 'materials', title: '材料与提取' },
+        { name: 'diagrams', path: 'diagrams', title: '流程图' },
       ],
     },
     {
       title: '成果与发布',
+      path: 'delivery',
       icon: 'Flag',
       items: [
-        { name: 'lifecycle', title: '立项与发布' },
-        { name: 'memory', title: '记忆健康' },
-        { name: 'workload', title: '工作负载' },
+        { name: 'lifecycle', path: 'lifecycle', title: '立项与发布' },
+        { name: 'memory', path: 'memory', title: '记忆健康' },
+        { name: 'workload', path: 'workload', title: '工作负载' },
       ],
     },
-    { title: '成员', icon: 'UserFilled', items: [{ name: 'team', title: '团队' }] },
+    {
+      title: '成员',
+      path: 'members',
+      icon: 'UserFilled',
+      items: [{ name: 'team', path: 'team', title: '团队' }],
+    },
   ];
 }

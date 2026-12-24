@@ -154,7 +154,8 @@ function openTask() {
   const taskId = result.value?.task?.task_id;
   if (!taskId) return;
   close();
-  window.location.href = `/sap-cloud/project/${props.projectId}/tasks/${taskId}`;
+  // URL 结构：/project/<域>/<子域>?project_id=（任务详情在「执行」域下）
+  window.location.href = `/sap-cloud/project/execution/task-detail/${taskId}?project_id=${props.projectId}`;
 }
 </script>
 

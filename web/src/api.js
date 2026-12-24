@@ -308,6 +308,14 @@ export const api = {
   getMemoryLayers: () => request('GET', '/memory/layers'),
   // 项目记忆健康：quality 8 项 + quality_definitions + ratios（分母 0 为 null）+ gaps（≤ 50）。
   getMemoryHealth: (query) => request('GET', `/memory/health${queryString(query)}`),
+  // 记忆管理面：分层总览 / 缺口处理 / 保留策略 / 导出与归档。
+  getMemoryOverview: (query) => request('GET', `/memory/overview${queryString(query)}`),
+  getMemoryPolicy: (query) => request('GET', `/memory/policy${queryString(query)}`),
+  setMemoryPolicy: (input) => request('PUT', '/memory/policy', input),
+  fillMemoryGap: (input) => request('POST', '/memory/gaps/fill', input),
+  supersedeMemoryItem: (input) => request('POST', '/memory/items/supersede', input),
+  exportMemory: (query) => request('GET', `/memory/export${queryString(query)}`),
+  archiveMemory: (input) => request('POST', '/memory/archive', input),
 
   listTrunkChanges: (query) => request('GET', `/trunk-changes${queryString(query)}`),
   createTrunkChange: (input) => request('POST', '/trunk-changes', input),

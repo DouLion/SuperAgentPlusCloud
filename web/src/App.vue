@@ -120,34 +120,28 @@ function onGroupClick(group) {
 /** 当前项目下哪个分组被点亮。 */
 const activeMenu = computed(() => {
   const { path } = route;
-  if (path === '/platform/overview') return 'platform-overview';
-  if (path === '/platform/timeline') return 'platform-timeline';
-  if (path === '/platform/consensus') return 'consensus';
-  if (path === '/platform/members') return 'members';
-  if (path === '/platform/llm') return 'llm-models';
-  if (path === '/platform/llm-router/grants') return 'relay-grants';
-  if (path === '/platform/llm-router/token') return 'relay-token';
-  if (path === '/platform/ip-guard') return 'ip-guard';
-  if (path === '/platform/setting') return 'settings';
-  if (path === '/projects') return 'projects';
-  if (path === '/today') return 'today';
-  if (path === '/inbox') return 'inbox';
-  if (path === '/search') return 'search';
-  if (path === '/reviews') return 'global-reviews';
-  if (path === '/agents') return 'agents';
-  if (path === '/feedback') return 'feedback';
-  if (path === '/settings') return 'settings';
-  if (path === '/setup') return 'setup';
-  if (path === '/manage/members') return 'members';
-  if (path === '/manage/llm') return 'llm-models';
+  // 用路由名而不是切路径：URL 现在是 /project/<域>/<子域>，切段会取到「域」而不是子域。
+  const name = String(route.name || '');
+  const PLATFORM_SECTIONS = new Set([
+    'platform-overview', 'platform-timeline', 'consensus', 'members', 'llm-models',
+    'relay-grants', 'relay-token', 'ip-guard', 'settings',
+  ]);
+  if (PLATFORM_SECTIONS.has(name)) return name;
+  if (name === 'today') return 'today';
+  if (name === 'inbox') return 'inbox';
+  if (name === 'search') return 'search';
+  if (name === 'global-reviews') return 'global-reviews';
+  if (name === 'agents') return 'agents';
+  if (name === 'feedback') return 'feedback';
+  if (name === 'setup') return 'setup';
   if (path === '/project' || path.startsWith('/project/')) {
-    // URL 形态是 /project/<域>（项目 ID 在 query 上），不是旧的 /project/:id/<域>，
-    // 所以取第 2 段；取错段会让刷新后高亮落到「项目驾驶舱」。
-    const segments = path.split('/').filter(Boolean);
-    let section = segments[1] || 'overview';
-    // 评审工作台详情 /project/review/:submissionId 归属「评审」域。
-    if (section === 'review') section = 'reviews';
-    if (section === 'overview') section = 'dashboard';
+    // 详情页归属到它的列表子域
+    const DETAIL_TO_SECTION = {
+      'requirement-detail': 'requirements',
+      'task-detail': 'tasks',
+      review: 'reviews',
+    };
+    const section = DETAIL_TO_SECTION[name] || name || 'dashboard';
     // query 丢了就用本地记住的项目，至少让目录高亮与点击都落回同一个项目。
     return `${section}:${navProjectId.value}`;
   }
