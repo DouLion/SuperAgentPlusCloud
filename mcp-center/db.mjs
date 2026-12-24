@@ -75,6 +75,21 @@ export function guardSql(sql, options = {}) {
   }
 
   const maxRows = Math.min(Math.max(Number(options.maxRows) || MAX_ROWS, 1), MAX_ROWS);
+  const dialect = options.dialect || 'mysql';
+  // SQL Server 不认 LIMIT，要写成 SELECT TOP n
+  if (dialect === 'sqlserver') {
+    const needsTop = /^\s*(select|with)\b/i.test(bare) && !/\btop\s+\d+/i.test(bare);
+    if (!needsTop) return { sql: withoutTrailing, limitInjected: false, maxRows };
+    if (/^\s*select\b/i.test(bare)) {
+      return {
+        sql: withoutTrailing.replace(/^\s*select\b/i, (head) => `${head} TOP ${maxRows}`),
+        limitInjected: true,
+        maxRows,
+      };
+    }
+    // WITH … SELECT：LIMIT/TOP 注入位置不固定，交给调用方自己写
+    return { sql: withoutTrailing, limitInjected: false, maxRows };
+  }
   const needsLimit = /^\s*(select|with)\b/i.test(bare) && !/\blimit\b/i.test(bare);
   return {
     sql: needsLimit ? `${withoutTrailing} LIMIT ${maxRows}` : withoutTrailing,
@@ -282,12 +297,83 @@ export async function queryDatabase(source, sql, options = {}) {
     case 'sqlite':
       return querySqlite({ path: source.path || source.base_url, sql, maxRows: options.maxRows });
     case 'mysql':
-    case 'sqlserver':
     case 'dm':
       return queryViaCommand({ source, sql, maxRows: options.maxRows });
+    case 'sqlserver':
+      // SQL Server 走 Python 驱动（pymssql），不依赖 sqlcmd 客户端
+      return querySqlServer({ source, sql, maxRows: options.maxRows });
     default:
       throw new DbGuardError('DB_KIND_UNSUPPORTED', `不支持的数据库类型：${source.kind}`);
   }
+}
+
+/**
+ * SQL Server：用 Python + pymssql 查（容器里预装了驱动，不依赖 sqlcmd 客户端）。
+ * 结果以 JSON 打在最后一行，Node 侧解析。
+ */
+export async function querySqlServer({ source, sql, maxRows = MAX_ROWS }) {
+  const guarded = guardSql(sql, { maxRows, dialect: 'sqlserver' });
+  if (!source.host) throw new DbGuardError('DB_HOST_REQUIRED', 'SQL Server 数据源缺少 host');
+
+  const script = [
+    'import json, sys',
+    'try:',
+    '    import pymssql',
+    'except ImportError:',
+    '    print(json.dumps({"error": "pymssql 未安装，用 server_exec 跑: pip3 install pymssql"})); sys.exit(0)',
+    'try:',
+    `    conn = pymssql.connect(server=${JSON.stringify(source.host)}, port=${Number(source.port) || 1433},`,
+    `                         user=${JSON.stringify(source.user || 'sa')}, password=${JSON.stringify(source.password || '')},`,
+    `                         database=${JSON.stringify(source.schema || '')} or None, login_timeout=10, timeout=120)`,
+    '    cur = conn.cursor()',
+    `    cur.execute(${JSON.stringify(guarded.sql)})`,
+    '    cols = [d[0] for d in cur.description] if cur.description else []',
+    '    rows = cur.fetchall() if cur.description else []',
+    '    out = {"columns": cols, "rows": [[str(v) if v is not None else None for v in r] for r in rows]}',
+    '    conn.close()',
+    'except Exception as e:',
+    '    out = {"error": f"{type(e).__name__}: {e}"}',
+    'print(json.dumps(out, ensure_ascii=False))',
+  ].join('\n');
+
+  const os = await import('node:os');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const dir = path.join(os.tmpdir(), 'sap-mcp-db');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `sqlserver-${Date.now()}.py`);
+  fs.writeFileSync(file, script, 'utf8');
+
+  let stdout;
+  try {
+    ({ stdout } = await run('python3', [file], {
+      timeout: COMMAND_TIMEOUT_MS,
+      maxBuffer: 32 * 1024 * 1024,
+      windowsHide: true,
+    }));
+  } catch (error) {
+    if (error?.code === 'ENOENT') {
+      throw new DbGuardError('DB_CLIENT_MISSING', '容器里没有 python3，无法查 SQL Server');
+    }
+    throw new DbGuardError('DB_QUERY_FAILED', `查询失败：${String(error?.stderr || error?.message || '').slice(0, 300)}`);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+
+  const line = String(stdout || '').trim().split(/\r?\n/).filter(Boolean).pop();
+  if (!line) throw new DbGuardError('DB_QUERY_FAILED', 'SQL Server 没有返回结果');
+  let parsed;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    throw new DbGuardError('DB_QUERY_FAILED', `结果解析失败：${line.slice(0, 200)}`);
+  }
+  if (parsed.error) throw new DbGuardError('DB_QUERY_FAILED', `SQL Server 返回错误：${parsed.error}`);
+
+  return {
+    ...shapeRows(parsed.columns || [], parsed.rows || [], guarded.maxRows),
+    limit_injected: guarded.limitInjected,
+  };
 }
 
 export async function listTables(source, options = {}) {
@@ -295,7 +381,7 @@ export async function listTables(source, options = {}) {
     return listSqliteTables({ path: source.path || source.base_url, limit: options.maxRows });
   }
   if (source.kind === 'sqlserver') {
-    return queryViaCommand({
+    return querySqlServer({
       source,
       sql: "SELECT TABLE_SCHEMA + '.' + TABLE_NAME AS table_name FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME",
       maxRows: options.maxRows,
@@ -319,7 +405,7 @@ export async function describeTable(source, table, options = {}) {
     throw new DbGuardError('DB_TABLE_INVALID', `表名不合法：${name}`);
   }
   if (source.kind === 'sqlserver') {
-    return queryViaCommand({
+    return querySqlServer({
       source,
       sql: `SELECT COLUMN_NAME AS column_name, DATA_TYPE AS data_type, IS_NULLABLE AS nullable, CHARACTER_MAXIMUM_LENGTH AS max_length FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = '${name.replace(/'/g, "''")}' ORDER BY ORDINAL_POSITION`,
       maxRows: options.maxRows,

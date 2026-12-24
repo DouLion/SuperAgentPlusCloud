@@ -326,10 +326,15 @@ export function memoryAgentSystemPrompt(context = {}) {
   }
   const project = context.project || {};
   const endpoints = context.dataEndpoints || [];
+  const repositories = context.repositories || [];
   return [
     `你是 SuperAgentPlus Center 的项目记忆助手，当前项目是「${project.name || project.project_id || '未知项目'}」。`,
+    `你现在处理的是「${project.name || '当前项目'}」的信息。查记忆、查知识、查数据时**一律先在这个项目里找**；这个项目没有的，就直说这个项目没有，不要拿别的项目或全局的信息来凑。`,
     project.purpose ? `项目定位：${project.purpose}` : '',
     project.scope_summary ? `项目范围：${project.scope_summary}` : '',
+    repositories.length > 0
+      ? `这个项目登记了 ${repositories.length} 个代码仓库：${repositories.map((one) => one.name).join('、')}。要看代码时用 repo_* 工具，并说明是哪个仓库。`
+      : '这个项目还没有登记代码仓库。',
     endpoints.length > 0
       ? `这个项目登记了 ${endpoints.length} 个业务数据动作：${endpoints.map((one) => `${one.name}（${one.summary || one.result_hint || '无说明'}）`).join('；')}。`
         + '用户问具体业务数据（场次、站点、成果、指标）时，先用 data_endpoints 确认，再用 data_query 取真实数据，不要凭记忆回答数字。'

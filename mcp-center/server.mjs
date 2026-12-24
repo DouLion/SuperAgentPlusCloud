@@ -1187,13 +1187,16 @@ const TOOLS = [
         source_id: { type: 'string', description: '数据库源 ID；只有一个源时可省略' },
         project_id: { type: 'string', description: '项目 ID' },
         limit: { type: 'integer', description: '返回条数上限（≤200）' },
+        database: { type: 'string', description: '指定库名（SQL Server 多库实例用，如 RWDB_HUNAN）' },
       },
       additionalProperties: false,
     },
     outputSchema: TOOL_OUTPUT_SCHEMA,
     handler: async (args, ctx) => {
       const source = await requireDbSource(args, ctx);
-      const result = await listTables(source, { maxRows: optionalInt(args, 'limit') });
+      const result = await listTables({ ...source, schema: optionalString(args, 'database') || source.schema }, {
+        maxRows: optionalInt(args, 'limit'),
+      });
       return { source_id: source.source_id, ...result };
     },
   },
@@ -1206,6 +1209,7 @@ const TOOLS = [
         table: { type: 'string', description: '表名（区分大小写的按库里的原样写）' },
         source_id: { type: 'string', description: '数据库源 ID；只有一个源时可省略' },
         project_id: { type: 'string', description: '项目 ID' },
+        database: { type: 'string', description: '指定库名（SQL Server 多库实例用）' },
       },
       required: ['table'],
       additionalProperties: false,
@@ -1213,13 +1217,14 @@ const TOOLS = [
     outputSchema: TOOL_OUTPUT_SCHEMA,
     handler: async (args, ctx) => {
       const source = await requireDbSource(args, ctx);
-      const result = await describeTable(source, requireString(args, 'table'), { maxRows: 200 });
+      const result = await describeTable({ ...source, schema: optionalString(args, 'database') || source.schema },
+        requireString(args, 'table'), { maxRows: 200 });
       return { source_id: source.source_id, table: args.table, ...result };
     },
   },
   {
     name: 'sap_db_query',
-    description: `直接对数据库执行一条只读 SQL（SQLite 用 Node 内置驱动，MySQL/达梦走本机客户端）。只允许 SELECT / WITH / SHOW / DESC / EXPLAIN；写操作、多语句、SELECT…INTO 一律拒绝；没写 LIMIT 会自动补。`,
+    description: `直接对数据库执行一条只读 SQL。SQLite 用 Node 内置驱动，SQL Server 用 Python 驱动（pymssql），MySQL / 达梦走本机客户端。只允许 SELECT / WITH / SHOW / DESC / EXPLAIN；写操作、多语句、SELECT…INTO 一律拒绝；没写行数限制会自动补（SQL Server 补 TOP，其他补 LIMIT）。多库实例（SQL Server）用 database 参数指定库名。`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1227,6 +1232,7 @@ const TOOLS = [
         source_id: { type: 'string', description: '数据库源 ID；只有一个源时可省略' },
         project_id: { type: 'string', description: '项目 ID' },
         max_rows: { type: 'integer', description: '返回行数上限（≤200，默认 200）' },
+        database: { type: 'string', description: '指定库名（SQL Server 多库实例用，如 RWDB_HUNAN）' },
       },
       required: ['sql'],
       additionalProperties: false,
@@ -1234,7 +1240,8 @@ const TOOLS = [
     outputSchema: TOOL_OUTPUT_SCHEMA,
     handler: async (args, ctx) => {
       const source = await requireDbSource(args, ctx);
-      const result = await queryDatabase(source, requireString(args, 'sql'), {
+      const withDb = optionalString(args, 'database') ? { ...source, schema: String(args.database) } : source;
+      const result = await queryDatabase(withDb, requireString(args, 'sql'), {
         maxRows: optionalInt(args, 'max_rows'),
       });
       return { source_id: source.source_id, ...result };

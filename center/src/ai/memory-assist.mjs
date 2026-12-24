@@ -983,6 +983,35 @@ export function gatherQuestionMemory(db, projectId, question, options = {}) {
     items.push(item);
   };
 
+  // 项目资源：数据源与代码仓库。这类信息不检索就会「换个人接手要重新问连哪个库」，
+  // 所以每次都带上（不按关键词打分），放在最前面让模型先看到。
+  for (const row of db.prepare(
+    `SELECT * FROM project_data_sources WHERE project_id = ? AND enabled = 1
+     ORDER BY created_at ASC LIMIT 20`,
+  ).all(projectId)) {
+    const kindLabel = { http: 'HTTP 接口', sqlite: 'SQLite', mysql: 'MySQL', sqlserver: 'SQL Server', dm: '达梦' }[row.kind] || row.kind;
+    add('domain', 'data_source', row.source_id, `${row.name}（${kindLabel}）`, {
+      typeLabel: '数据源',
+      status: row.enabled ? 'enabled' : 'disabled',
+      text: [row.description, row.kind === 'sqlite' ? row.base_url : null]
+        .filter(Boolean).join(' · '),
+      updatedAt: row.updated_at,
+      href: `/sap-cloud/project/design/data-sources?project_id=${projectId}`,
+    });
+  }
+  for (const row of db.prepare(
+    `SELECT * FROM project_repositories WHERE project_id = ? AND status <> 'archived'
+     ORDER BY created_at ASC LIMIT 20`,
+  ).all(projectId)) {
+    add('evidence', 'repository', row.repository_id, row.name, {
+      typeLabel: '代码仓库',
+      status: row.status,
+      text: row.url,
+      updatedAt: row.created_at,
+      href: `/sap-cloud/project/design/repositories?project_id=${projectId}`,
+    });
+  }
+
   // 命中的需求带出它的完整关联链（任务 / 评审 / 认领 / 决定 / 材料…）
   for (const candidate of findRequirementCandidates(db, projectId, question).slice(0, 2)) {
     for (const item of gatherRequirementMemory(db, candidate.requirement_id).items) {
@@ -1313,7 +1342,13 @@ export async function chatWithMemory(db, input = {}, options = {}) {
     ? db.prepare('SELECT project_id, name, purpose, scope_summary FROM projects WHERE project_id = ?').get(projectId)
     : null;
   if (projectId && !project) throw notFound(`项目不存在：${projectId}`);
-  const dataEndpoints = projectId ? describeDataEndpoints(db, projectId) : [];
+const dataEndpoints = projectId ? describeDataEndpoints(db, projectId) : [];
+const repositories = projectId
+  ? db.prepare(
+    `SELECT name, url, status FROM project_repositories
+     WHERE project_id = ? AND status <> 'archived' ORDER BY created_at ASC LIMIT 20`,
+  ).all(projectId)
+  : [];
   // 建议留档需要一个项目；平台侧用 sentinel，避免把「平台对话」挂到某个项目上
   const suggestionProjectId = projectId || 'platform';
 
@@ -1369,7 +1404,7 @@ export async function chatWithMemory(db, input = {}, options = {}) {
     const chatMessages = [
       {
         role: 'system',
-        content: memoryAgentSystemPrompt({ scope, project, dataEndpoints }),
+        content: memoryAgentSystemPrompt({ scope, project, dataEndpoints, repositories }),
       },
       ...history.map((message) => ({ role: message.role, content: message.content })),
       {
