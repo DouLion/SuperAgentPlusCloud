@@ -1,6 +1,7 @@
 # AGENTS｜Client
 
-给后续 Agent 的 Client 开发约定。设计依据：`docs/03_总体架构.md`、`docs/05_实施计划.md`。
+给后续 Agent 的 Client 开发约定。设计依据：`docs/00_平台能力模型.md`、`docs/01_模块划分与串联.md`、
+`docs/02_现状诊断与路线图.md`。
 
 ## 目录约定
 
@@ -35,13 +36,13 @@ npm test
 # 或根目录：node --test client/test/
 ```
 
-- 用 `node:test` + `node:assert/strict`，零外部依赖。
+- 用 `node:test` + `node:assert/strict`（Node 内置，不引测试框架）。
 - 不启动真实 Center；HTTP 交互通过注入 fetch/适配器进行替身测试。
 - 避免在测试里用子进程管道捕获输出（Windows 沙箱下命名管道受限）。
 
 ## 禁止事项
 
-- 禁止引入第三方依赖，禁止 `npm install`。
+- 第三方依赖：默认不引入；确需引入时先评估必要性、体积并锁定版本（与根 `AGENTS.md` 一致）。
 - 禁止接入任何编码 CLI（如 Claude Code、Codex 等），Client 只与 Center 交互。
 - 禁止修改 `docs/` 下文档。
 - 提交推送走 gh，**不要**执行 `git add` / `git commit` / `git push`：`node scripts/gh-git.mjs -m "做了什么：为什么"`。

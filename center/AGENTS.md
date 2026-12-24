@@ -5,7 +5,9 @@
 ## 目录约定
 
 - `bin/center.mjs`：进程入口，只负责启动、环境变量、优雅退出。
-- `src/config.mjs`：环境变量集中读取（`CENTER_PORT` / `CENTER_HOST` / `CENTER_DB`，T8 起加入 LLM 配置）。
+- `src/config.mjs`：配置集中读取与三层合并（环境变量 > `center/config.json` > 默认值）。
+  环境变量：`CENTER_PORT` / `CENTER_HOST` / `CENTER_DB` / `SAP_CONFIG_PATH` / `SAP_WEB_DIST` /
+  `SAP_AUTH_MODE` / `SAP_ROLE_ENFORCEMENT` / `SAP_MCP_SECRET` / `SAP_LLM_*`。
 - `src/http/server.mjs`：HTTP 服务、路由匹配、JSON 收发、错误映射。
 - `src/http/routes/*.mjs`：按领域拆分路由（projects / trunk / requirements / tasks / submissions / changes）。
 - `src/db/store.mjs`：连接、迁移、重置；`src/db/schema.sql` 是唯一建表来源。
@@ -14,7 +16,8 @@
 - `src/db/{conventions,workflows,definition-events}.mjs`：T12 约定包、编排模板与全局定义事件。
 - `src/db/artifacts.mjs`、`src/contracts/openapi.mjs`：T13 项目制品、OpenAPI 校验、同源文档与 Mock。
 - `src/ai/`：模型接入（T8），只产出建议，不产生已生效状态。T14 未授权前不得让 AI 自动创建任务。
-- `src/public/`：托管前端构建产物（T9）。
+- 前端产物：Center 直接托管 `web/dist`（`http/server.mjs` 的 `serveStatic`，目录由 `WEB_DIST` 决定），
+  center 里不另存一份构建产物。
 - `src/store.mjs`、`src/server.mjs`：兼容旧引用的**门面**，新代码请直接引用 `db/*` 与 `http/*`。
 - `test/*.test.mjs`：按层新增测试文件，如 `test/requirement.test.mjs`。
 
@@ -53,7 +56,7 @@ npm test
 
 ## 禁止事项
 
-- 禁止引入任何第三方依赖，禁止 `npm install`。
+- 第三方依赖：默认不引入；确需引入时先评估必要性、体积并锁定版本（与根 `AGENTS.md` 一致）。
 - 禁止修改 `docs/` 下文档。
 - 提交推送走 gh，**不要**执行 `git add` / `git commit` / `git push`：`node scripts/gh-git.mjs -m "做了什么：为什么"`（先 `--dry-run` 看差异）。
 - 禁止静默覆盖历史：旧记录保留状态与事件，新结论写新行。
