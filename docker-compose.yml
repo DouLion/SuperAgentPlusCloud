@@ -48,6 +48,8 @@ services:
       - ./agent:/opt/agent
       # ── TzxProject 整个目录：Dats 数据 / Svrs 后台服务 / Webs 网页 ──
       - ${SAP_TZXPROJECT_ROOT:-D:/TzxProject}:/TzxProject
+      # ── SSH 密钥：只读挂到 /opt/agent-keys，entrypoint 复制成可用副本 ──
+      - ${SAP_SSH_DIR:-C:/Users/PC/.ssh}:/opt/agent-keys:ro
     healthcheck:
       test:
         - CMD

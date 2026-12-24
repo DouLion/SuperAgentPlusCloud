@@ -28,6 +28,7 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends \
        curl ca-certificates gnupg apt-transport-https \
        iputils-ping netcat-openbsd dnsutils \
+       git openssh-client \
        default-mysql-client postgresql-client \
        unixodbc unixodbc-dev \
        python3 python3-pip python3-venv \
@@ -40,9 +41,14 @@ RUN pip3 install --no-cache-dir --break-system-packages \
 # 需要 root：agent 要在容器里装客户端、改配置（内网部署；要收紧就改回 node 用户 + 预置全部客户端）。
 USER root
 
+# 入口脚本：把只读挂载的 SSH 密钥复制到可写位置并修正权限（挂进来是 0777，ssh 会拒绝）
+COPY docker/entrypoint.sh /usr/local/bin/sap-entrypoint.sh
+RUN chmod +x /usr/local/bin/sap-entrypoint.sh
+
 EXPOSE 8787
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.SAP_CENTER_PORT||8787)+'/sap-cloud/api/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 
+ENTRYPOINT ["/usr/local/bin/sap-entrypoint.sh"]
 CMD ["node", "center/bin/center.mjs"]
