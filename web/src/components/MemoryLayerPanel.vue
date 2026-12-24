@@ -69,6 +69,12 @@ function failureText(value) {
   return map[value] || value || '—';
 }
 
+/** 范围：project 项目内（权重最高）/ team 团队共享 / industry 行业标准 */
+function scopeLabel(value) {
+  const map = { project: '项目内', team: '团队', industry: '行业' };
+  return map[value] || '项目内';
+}
+
 async function load() {
   loading.value = true;
   error.value = '';
@@ -228,6 +234,17 @@ onMounted(load);
         :image-size="40"
       />
       <el-table v-else :data="items" size="small" border>
+        <el-table-column label="范围" width="90">
+          <template #default="{ row }">
+            <el-tag
+              size="small"
+              :type="row.scope === 'project' ? 'success' : (row.scope === 'team' ? 'warning' : 'info')"
+              effect="plain"
+            >
+              {{ scopeLabel(row.scope) }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="类型" width="110">
           <template #default="{ row }">{{ row.type_label }}</template>
         </el-table-column>

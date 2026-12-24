@@ -14,7 +14,9 @@
       "persistence": "versioned",
       "mutable": false,
       "required": true,
-      "aliases": ["L0"],
+      "aliases": [
+        "L0"
+      ],
       "description": "AGENTS.md、子目录约定；稳定边界、命令、记忆规则",
       "write": {
         "when": "入口、边界或命令变化时",
@@ -23,14 +25,22 @@
       },
       "read": {
         "when": "每次任务开始",
-        "scope": ["project_root", "nearest_dirs"],
+        "scope": [
+          "project_root",
+          "nearest_dirs"
+        ],
         "limit": null,
-        "default_filters": ["current_project"]
+        "default_filters": [
+          "current_project"
+        ]
       },
       "retention": "随代码版本",
       "failure_mode": "block",
       "cross_project": false,
-      "notes": "不是记忆库，是规则入口"
+      "notes": "不是记忆库，是规则入口",
+      "scopes": [
+        "project"
+      ]
     },
     {
       "id": "working",
@@ -42,7 +52,9 @@
       "persistence": "ephemeral",
       "mutable": true,
       "required": true,
-      "aliases": ["L1"],
+      "aliases": [
+        "L1"
+      ],
       "description": "当前目标、不做范围、已改文件、待决问题",
       "write": {
         "when": "任务开始与每步",
@@ -51,14 +63,22 @@
       },
       "read": {
         "when": "每步",
-        "scope": ["current_task", "current_files"],
+        "scope": [
+          "current_task",
+          "current_files"
+        ],
         "limit": null,
-        "default_filters": ["current_task"]
+        "default_filters": [
+          "current_task"
+        ]
       },
       "retention": "任务结束即失效",
       "failure_mode": "degrade",
       "cross_project": false,
-      "notes": "不落库"
+      "notes": "不落库",
+      "scopes": [
+        "project"
+      ]
     },
     {
       "id": "coordination",
@@ -70,7 +90,9 @@
       "persistence": "task",
       "mutable": true,
       "required": true,
-      "aliases": ["L2"],
+      "aliases": [
+        "L2"
+      ],
       "description": "MPAC 意图、冲突、文件状态、参与者",
       "write": {
         "when": "开工、改文件、提交、冲突时",
@@ -79,14 +101,23 @@
       },
       "read": {
         "when": "改文件前、冲突时",
-        "scope": ["current_workspace", "current_files"],
+        "scope": [
+          "current_workspace",
+          "current_files"
+        ],
         "limit": 20,
-        "default_filters": ["active_intents", "open_conflicts"]
+        "default_filters": [
+          "active_intents",
+          "open_conflicts"
+        ]
       },
       "retention": "yield、解决或超时",
       "failure_mode": "block",
       "cross_project": false,
-      "notes": "只读当前 workspace，不读 archive"
+      "notes": "只读当前 workspace，不读 archive",
+      "scopes": [
+        "project"
+      ]
     },
     {
       "id": "decision",
@@ -98,7 +129,9 @@
       "persistence": "long-term",
       "mutable": false,
       "required": true,
-      "aliases": ["L3"],
+      "aliases": [
+        "L3"
+      ],
       "description": "EntireContext 决定、理由、被否方案、证据、outcome",
       "write": {
         "when": "决定形成或被推翻时",
@@ -107,14 +140,23 @@
       },
       "read": {
         "when": "改相关文件/任务前",
-        "scope": ["current_project", "current_files", "current_task"],
+        "scope": [
+          "current_project",
+          "current_files",
+          "current_task"
+        ],
         "limit": 5,
-        "default_filters": ["fresh"]
+        "default_filters": [
+          "fresh"
+        ]
       },
       "retention": "supersede/outcome，历史保留",
       "failure_mode": "block",
       "cross_project": false,
-      "notes": "append-only；不覆盖旧记录"
+      "notes": "append-only；不覆盖旧记录",
+      "scopes": [
+        "project"
+      ]
     },
     {
       "id": "domain",
@@ -126,7 +168,9 @@
       "persistence": "long-term",
       "mutable": false,
       "required": true,
-      "aliases": ["L4"],
+      "aliases": [
+        "L4"
+      ],
       "description": "行业背景、业务概念、业务规则、典型流程、领域术语、硬约束",
       "write": {
         "when": "立项、需求澄清、现场调研后",
@@ -135,14 +179,24 @@
       },
       "read": {
         "when": "需求、设计、开发、验收前",
-        "scope": ["current_project", "domain_objects"],
+        "scope": [
+          "current_project",
+          "domain_objects"
+        ],
         "limit": 20,
-        "default_filters": ["active"]
+        "default_filters": [
+          "active"
+        ]
       },
       "retention": "superseded/retired，历史保留",
       "failure_mode": "block",
       "cross_project": false,
-      "notes": "行业知识是一等资产；没有它，行业信息化会退化成增删查改"
+      "notes": "行业知识是一等资产；没有它，行业信息化会退化成增删查改",
+      "scopes": [
+        "project",
+        "team",
+        "industry"
+      ]
     },
     {
       "id": "authority",
@@ -154,7 +208,9 @@
       "persistence": "long-term",
       "mutable": false,
       "required": true,
-      "aliases": ["L5"],
+      "aliases": [
+        "L5"
+      ],
       "description": "Center 主干、约定、契约、任务、确认决定",
       "write": {
         "when": "人或规则确认时",
@@ -163,14 +219,22 @@
       },
       "read": {
         "when": "任务上下文、契约/约定变更时",
-        "scope": ["current_project", "active_objects"],
+        "scope": [
+          "current_project",
+          "active_objects"
+        ],
         "limit": 20,
-        "default_filters": ["active"]
+        "default_filters": [
+          "active"
+        ]
       },
       "retention": "superseded/retired，历史保留",
       "failure_mode": "block",
       "cross_project": false,
-      "notes": "按对象类型读取，不拉全项目"
+      "notes": "按对象类型读取，不拉全项目",
+      "scopes": [
+        "project"
+      ]
     },
     {
       "id": "experience",
@@ -182,7 +246,9 @@
       "persistence": "long-term",
       "mutable": true,
       "required": false,
-      "aliases": ["L6"],
+      "aliases": [
+        "L6"
+      ],
       "description": "项目内教训、复盘结论、踩坑记录、可复用模式",
       "write": {
         "when": "复盘、问题关闭、阶段结束时",
@@ -191,14 +257,22 @@
       },
       "read": {
         "when": "同类问题、新阶段开始、复盘时",
-        "scope": ["current_project"],
+        "scope": [
+          "current_project"
+        ],
         "limit": 10,
-        "default_filters": ["fresh"]
+        "default_filters": [
+          "fresh"
+        ]
       },
       "retention": "长期保留；可被新经验替代",
       "failure_mode": "degrade",
       "cross_project": false,
-      "notes": "项目内经验；跨项目经验走 L7"
+      "notes": "项目内经验；跨项目经验走 L7",
+      "scopes": [
+        "project",
+        "team"
+      ]
     },
     {
       "id": "shared",
@@ -210,7 +284,9 @@
       "persistence": "versioned",
       "mutable": false,
       "required": false,
-      "aliases": ["L7"],
+      "aliases": [
+        "L7"
+      ],
       "description": "团队约定模板、可复用模式、跨项目教训",
       "write": {
         "when": "至少 2 个项目验证后",
@@ -219,14 +295,22 @@
       },
       "read": {
         "when": "新项目初始化、同类问题时",
-        "scope": ["allowlist", "public_templates"],
+        "scope": [
+          "allowlist",
+          "public_templates"
+        ],
         "limit": 20,
-        "default_filters": ["read_only"]
+        "default_filters": [
+          "read_only"
+        ]
       },
       "retention": "版本化；导入快照",
       "failure_mode": "skip",
       "cross_project": true,
-      "notes": "只读参考，不自动生效"
+      "notes": "只读参考，不自动生效",
+      "scopes": [
+        "team"
+      ]
     },
     {
       "id": "evidence",
@@ -238,7 +322,9 @@
       "persistence": "long-term",
       "mutable": false,
       "required": true,
-      "aliases": ["L8"],
+      "aliases": [
+        "L8"
+      ],
       "description": "代码、测试、Git、文档、日志",
       "write": {
         "when": "随工作产生",
@@ -247,43 +333,86 @@
       },
       "read": {
         "when": "验证、追溯时",
-        "scope": ["file_commit_task"],
+        "scope": [
+          "file_commit_task"
+        ],
         "limit": null,
-        "default_filters": ["read_only"]
+        "default_filters": [
+          "read_only"
+        ]
       },
       "retention": "保留；不当作记忆写入入口",
       "failure_mode": "degrade",
       "cross_project": false,
-      "notes": "只读证据"
+      "notes": "只读证据",
+      "scopes": [
+        "project"
+      ]
     }
   ],
   "read_profiles": [
     {
       "id": "default",
       "label": "默认",
-      "layers": ["instruction", "working", "coordination", "decision", "domain", "authority", "evidence"],
-      "optional_layers": ["experience", "shared"],
+      "layers": [
+        "instruction",
+        "working",
+        "coordination",
+        "decision",
+        "domain",
+        "authority",
+        "evidence"
+      ],
+      "optional_layers": [
+        "experience",
+        "shared"
+      ],
       "note": "共享层只在跨项目任务、新项目初始化或同类问题复用前插入"
     },
     {
       "id": "small_change",
       "label": "小改动",
-      "layers": ["instruction", "working", "coordination"],
-      "optional_layers": ["decision", "domain"],
+      "layers": [
+        "instruction",
+        "working",
+        "coordination"
+      ],
+      "optional_layers": [
+        "decision",
+        "domain"
+      ],
       "note": "只读相关文件关联的决定与领域知识；不主动读权威/共享/证据层全量"
     },
     {
       "id": "new_module",
       "label": "新模块/公共 API/架构调整",
-      "layers": ["instruction", "working", "decision", "domain", "authority", "evidence"],
-      "optional_layers": ["coordination", "shared"],
+      "layers": [
+        "instruction",
+        "working",
+        "decision",
+        "domain",
+        "authority",
+        "evidence"
+      ],
+      "optional_layers": [
+        "coordination",
+        "shared"
+      ],
       "note": "需要核对领域知识、契约、约定、主干和影响面"
     },
     {
       "id": "cross_project",
       "label": "跨项目复用",
-      "layers": ["instruction", "working", "decision", "shared"],
-      "optional_layers": ["authority", "evidence"],
+      "layers": [
+        "instruction",
+        "working",
+        "decision",
+        "shared"
+      ],
+      "optional_layers": [
+        "authority",
+        "evidence"
+      ],
       "note": "共享层必须使用明确 allowlist，只读参考"
     }
   ],
@@ -291,57 +420,117 @@
     {
       "id": "initiation",
       "label": "立项",
-      "read": ["instruction", "decision", "domain"],
-      "write": ["domain", "authority"],
+      "read": [
+        "instruction",
+        "decision",
+        "domain"
+      ],
+      "write": [
+        "domain",
+        "authority"
+      ],
       "note": "定背景、目标、干系人、范围、约束；沉淀行业背景知识"
     },
     {
       "id": "requirements",
       "label": "需求",
-      "read": ["instruction", "decision", "domain", "authority"],
-      "write": ["authority"],
+      "read": [
+        "instruction",
+        "decision",
+        "domain",
+        "authority"
+      ],
+      "write": [
+        "authority"
+      ],
       "note": "提需求、改需求；需求变更走影响分析"
     },
     {
       "id": "design",
       "label": "设计",
-      "read": ["instruction", "decision", "domain", "authority", "evidence"],
-      "write": ["authority"],
+      "read": [
+        "instruction",
+        "decision",
+        "domain",
+        "authority",
+        "evidence"
+      ],
+      "write": [
+        "authority"
+      ],
       "note": "定技术路线、约定、契约、数据模型"
     },
     {
       "id": "development",
       "label": "开发",
-      "read": ["instruction", "working", "coordination", "decision", "authority"],
-      "write": ["authority", "evidence"],
+      "read": [
+        "instruction",
+        "working",
+        "coordination",
+        "decision",
+        "authority"
+      ],
+      "write": [
+        "authority",
+        "evidence"
+      ],
       "note": "拆任务、认领、提交；AI 辅助写代码与自查"
     },
     {
       "id": "acceptance",
       "label": "验收",
-      "read": ["instruction", "decision", "authority", "evidence"],
-      "write": ["authority"],
+      "read": [
+        "instruction",
+        "decision",
+        "authority",
+        "evidence"
+      ],
+      "write": [
+        "authority"
+      ],
       "note": "按块验收；逐条覆盖完成条件"
     },
     {
       "id": "release",
       "label": "发布",
-      "read": ["instruction", "decision", "authority"],
-      "write": ["authority"],
+      "read": [
+        "instruction",
+        "decision",
+        "authority"
+      ],
+      "write": [
+        "authority"
+      ],
       "note": "定版本、发布记录、部署检查"
     },
     {
       "id": "operations",
       "label": "运维",
-      "read": ["instruction", "decision", "authority", "experience"],
-      "write": ["authority", "experience"],
+      "read": [
+        "instruction",
+        "decision",
+        "authority",
+        "experience"
+      ],
+      "write": [
+        "authority",
+        "experience"
+      ],
       "note": "处理问题、收反馈；沉淀项目内经验"
     },
     {
       "id": "retrospective",
       "label": "复盘",
-      "read": ["instruction", "decision", "authority", "experience"],
-      "write": ["experience", "authority"],
+      "read": [
+        "instruction",
+        "decision",
+        "authority",
+        "experience"
+      ],
+      "write": [
+        "experience",
+        "authority"
+      ],
       "note": "复盘结论、经验库、归档"
     }
   ],
@@ -356,5 +545,25 @@
     "default_fresh_only": true,
     "default_cross_project": false,
     "min_layers": 1
-  }
+  },
+  "scopes": [
+    {
+      "id": "project",
+      "label": "项目内",
+      "weight": 0,
+      "description": "只属于当前项目的知识：项目实际结构、本项目差异、本项目决定与数据。读取权重最高，先读；A 项目的知识 B 项目看不到"
+    },
+    {
+      "id": "team",
+      "label": "团队共享",
+      "weight": 1,
+      "description": "至少 2 个项目验证过的经验、约定与可复用模式，跨项目只读参考"
+    },
+    {
+      "id": "industry",
+      "label": "行业/标准",
+      "weight": 2,
+      "description": "行业通用标准与领域知识（如 SL323-2011 雨水情库），任何项目都适用，最后才读"
+    }
+  ]
 }

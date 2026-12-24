@@ -374,12 +374,18 @@ export function searchMemory(db, input = {}) {
   const keyword = String(pick(input, 'q', 'keyword') ?? '').trim();
   const projectId = pick(input, 'project_id', 'projectId') ?? null;
   const layer = pick(input, 'layer') ?? '';
+  const scope = String(pick(input, 'scope') ?? '')
+    .split(',').map((one) => one.trim()).filter(Boolean);
+  const topic = pick(input, 'topic') ?? '';
   const limit = Math.min(Number(pick(input, 'limit') ?? 30) || 30, 100);
   if (!keyword) return { query: '', total: 0, items: [] };
 
   const like = `%${keyword}%`;
   const projectSql = projectId ? ' AND project_id = ?' : '';
   const projectParams = projectId ? [projectId] : [];
+  const scopeSql = scope.length > 0 ? ` AND scope IN (${scope.map(() => '?').join(', ')})` : '';
+  const topicSql = topic ? ' AND topic = ?' : '';
+  const topicParams = topic ? [String(topic)] : [];
   const items = [];
 
   const push = (rows, mapper) => {
@@ -391,9 +397,10 @@ export function searchMemory(db, input = {}) {
     push(
       db.prepare(
         `SELECT * FROM trunk_items
-         WHERE (statement LIKE ? OR rationale LIKE ?)${projectSql}
-         ORDER BY created_at DESC LIMIT ?`,
-      ).all(like, like, ...projectParams, limit),
+         WHERE (statement LIKE ? OR rationale LIKE ?)${projectSql}${topicSql}${scopeSql}
+         ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
+                  created_at DESC LIMIT ?`,
+      ).all(like, like, ...projectParams, ...topicParams, ...scope, limit),
       (row) => ({
         layer: row.kind === 'business_rule' || row.kind === 'capability' ? 'domain' : 'authority',
         type: 'trunk_item',
@@ -402,6 +409,9 @@ export function searchMemory(db, input = {}) {
         title: row.statement,
         snippet: String(row.rationale || '').slice(0, 200),
         status: row.status,
+        scope: row.scope,
+        topic: row.topic,
+        granularity: row.granularity,
         project_id: row.project_id,
         updated_at: row.created_at,
         href: `/sap-cloud/project/goals-consensus/consensus?project_id=${row.project_id}&item=${row.item_id}`,
@@ -604,7 +614,8 @@ export function buildPlatformMemoryOverview(db) {
 export function listLayerItems(db, input = {}) {
   const layerId = String(pick(input, 'layer', 'layer_id') ?? '').trim();
   const projectId = pick(input, 'project_id', 'projectId') ?? null;
-  const limit = Math.min(Number(pick(input, 'limit') ?? 50) || 50, 200);
+  // 页面浏览用：给到 200，别让 77 张表只显示前 50 条
+  const limit = Math.min(Number(pick(input, 'limit') ?? 200) || 200, 500);
   const projectSql = projectId ? ' AND project_id = ?' : '';
   const projectParams = projectId ? [projectId] : [];
   const items = [];
@@ -622,6 +633,7 @@ export function listLayerItems(db, input = {}) {
       (row) => ({
         type: 'material', type_label: '材料', id: row.material_id, title: row.title,
         snippet: String(row.content || '').slice(0, 200), status: '',
+        scope: 'project', topic: null, granularity: 'topic',
         project_id: row.project_id, updated_at: row.created_at,
         href: `/sap-cloud/project/design/materials?project_id=${row.project_id}`,
       }),
@@ -629,12 +641,16 @@ export function listLayerItems(db, input = {}) {
     add(
       db.prepare(
         `SELECT * FROM trunk_items
-         WHERE kind IN ('business_rule', 'capability')${projectSql}
-         ORDER BY created_at DESC LIMIT ?`,
+         WHERE kind IN ('business_rule', 'capability', 'data_contract')
+           AND granularity IN ('topic', 'table', 'rule')
+           AND status NOT IN ('retired', 'superseded')${projectSql}
+         ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
+                  created_at DESC LIMIT ?`,
       ).all(...projectParams, limit),
       (row) => ({
         type: 'trunk_item', type_label: '领域主干', id: row.item_id, title: row.statement,
         snippet: String(row.rationale || '').slice(0, 200), status: row.status,
+        scope: row.scope, topic: row.topic, granularity: row.granularity,
         project_id: row.project_id, updated_at: row.created_at,
         href: `/sap-cloud/project/goals-consensus/consensus?project_id=${row.project_id}`,
       }),
@@ -644,12 +660,15 @@ export function listLayerItems(db, input = {}) {
   if (layerId === 'authority') {
     add(
       db.prepare(
-        `SELECT * FROM trunk_items WHERE 1 = 1${projectSql}
+        `SELECT * FROM trunk_items
+         WHERE granularity NOT IN ('topic', 'table', 'rule', 'experience')
+           AND status NOT IN ('retired', 'superseded')${projectSql}
          ORDER BY created_at DESC LIMIT ?`,
       ).all(...projectParams, limit),
       (row) => ({
         type: 'trunk_item', type_label: '主干条目', id: row.item_id, title: row.statement,
         snippet: String(row.rationale || '').slice(0, 200), status: row.status,
+        scope: row.scope, topic: row.topic, granularity: row.granularity,
         project_id: row.project_id, updated_at: row.created_at,
         href: `/sap-cloud/project/goals-consensus/trunk?project_id=${row.project_id}`,
       }),
@@ -719,6 +738,21 @@ export function listLayerItems(db, input = {}) {
   }
 
   if (layerId === 'experience') {
+    add(
+      db.prepare(
+        `SELECT * FROM trunk_items
+         WHERE granularity = 'experience' AND status NOT IN ('retired', 'superseded')${projectSql}
+         ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
+                  created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'trunk_item', type_label: '经验', id: row.item_id, title: row.statement,
+        snippet: String(row.rationale || '').slice(0, 200), status: row.status,
+        scope: row.scope, topic: row.topic, granularity: row.granularity,
+        project_id: row.project_id, updated_at: row.created_at,
+        href: `/sap-cloud/project/goals-consensus/trunk?project_id=${row.project_id}`,
+      }),
+    );
     add(
       db.prepare(
         `SELECT * FROM feedback_items WHERE 1 = 1${projectSql}

@@ -9,6 +9,22 @@
     "version": { "const": 1 },
     "profile": { "type": "string", "minLength": 1 },
     "description": { "type": "string" },
+    "scopes": {
+      "type": "array",
+      "minItems": 1,
+      "description": "范围轴：知识是「谁的」。读取权重从高到低，项目内优先，行业与标准最后",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "weight", "description"],
+        "properties": {
+          "id": { "type": "string", "enum": ["project", "team", "industry"] },
+          "label": { "type": "string", "minLength": 1 },
+          "weight": { "type": "integer", "minimum": 0 },
+          "description": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
     "layers": {
       "type": "array",
       "minItems": 1,
@@ -58,6 +74,12 @@
         "mutable": { "type": "boolean" },
         "required": { "type": "boolean" },
         "aliases": { "type": "array", "items": { "type": "string" } },
+        "scopes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "enum": ["project", "team", "industry"] },
+          "description": "这一层允许放哪些范围的知识：project 项目内 / team 团队共享 / industry 行业与标准"
+        },
         "description": { "type": "string", "minLength": 1 },
         "write": {
           "type": "object",

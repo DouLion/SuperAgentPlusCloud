@@ -7,8 +7,14 @@ import {
   getTrunkItem,
   listTrunkItems,
   retireTrunkItem,
+  updateTrunkItemStatus,
 } from '../../db/trunk.mjs';
-import { assertCan, assertProjectRole, stampActorType } from '../../auth/policy.mjs';
+import {
+  assertCan,
+  assertProjectMember,
+  assertProjectRole,
+  stampActorType,
+} from '../../auth/policy.mjs';
 
 export const ROUTES = [
   {
@@ -16,7 +22,8 @@ export const ROUTES = [
     pattern: '/trunk-items',
     handler: ({ url, db }) => {
       const query = {};
-      for (const key of ['project_id', 'status', 'kind']) {
+      // scope / topic / granularity 也要透传：按范围与粒度取领域知识
+      for (const key of ['project_id', 'status', 'kind', 'scope', 'topic', 'granularity']) {
         const value = url.searchParams.get(key);
         if (value) query[key] = value;
       }
@@ -72,6 +79,22 @@ export const ROUTES = [
         status: 200,
         body: { ...retireTrunkItem(db, params.id, body), retired_actor_type: auth.actor_type },
       };
+    },
+  },
+  {
+    // 改范围/主题/粒度/表述：知识重新归类时用，状态不变。
+    method: 'PATCH',
+    pattern: '/trunk-items/:id',
+    handler: ({ params, body, db, req }) => {
+      const item = getTrunkItem(db, params.id);
+      if (!item) {
+        return { status: 404, body: { ok: false, error: `主干条目不存在：${params.id}` } };
+      }
+      // 与 POST /trunk-items 一致：匿名放行，登录的非项目成员拦截
+      assertProjectMember(db, req, item.project_id, 'trunk_item.update');
+      const payload = body ?? {};
+      const nextStatus = payload.status ?? item.status;
+      return { status: 200, body: updateTrunkItemStatus(db, params.id, nextStatus, payload) };
     },
   },
   {

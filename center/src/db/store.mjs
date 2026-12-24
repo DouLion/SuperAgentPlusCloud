@@ -337,6 +337,11 @@ export function migrate(db = openStore()) {
   ensureColumn(db, 'projects', 'workload_capacity', 'INTEGER');
   ensureColumn(db, 'tasks', 'revision', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn(db, 'tasks', 'role_hint', 'TEXT');
+  // 领域知识的范围与粒度：scope 决定「这是谁的」，topic/granularity 决定「属于哪个主题、多细」。
+  // 读取顺序按 scope 权重：project（项目内）→ team（团队）→ industry（行业/标准）。
+  ensureColumn(db, 'trunk_items', 'scope', "TEXT NOT NULL DEFAULT 'project'");
+  ensureColumn(db, 'trunk_items', 'topic', 'TEXT');
+  ensureColumn(db, 'trunk_items', 'granularity', "TEXT NOT NULL DEFAULT 'topic'");
   for (const [table, column] of ACTOR_TYPE_COLUMNS) {
     ensureColumn(db, table, column, 'TEXT');
   }
@@ -346,6 +351,7 @@ export function migrate(db = openStore()) {
   ensureImpactSourceColumns(db);
   // 依赖 source_type/source_id 的索引必须在补列之后创建，否则旧库会因缺列启动失败。
   db.exec('CREATE INDEX IF NOT EXISTS idx_impact_items_source ON impact_items (source_type, source_id)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_trunk_items_scope ON trunk_items (project_id, scope, topic)');
   ensureColumn(db, 'impact_items', 'owner_source', 'TEXT');
   ensureColumn(db, 'command_ledger', 'replay_count', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'actors', 'is_admin', 'INTEGER NOT NULL DEFAULT 0');

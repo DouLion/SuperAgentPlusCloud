@@ -245,6 +245,7 @@ function searchTrunk(db, { pattern, term, projectId, window }) {
   );
   const rows = db.prepare(
     `SELECT item_id AS id, project_id, statement AS text, rationale, kind, status,
+            scope, topic, granularity,
             created_at AS updated_at,
             (${SEARCH_TYPE_WEIGHTS.trunk}
              + (CASE WHEN statement LIKE ? ${ESCAPE_CLAUSE} THEN ${SEARCH_TITLE_HIT_BONUS} ELSE 0 END)
@@ -263,8 +264,12 @@ function searchTrunk(db, { pattern, term, projectId, window }) {
       typeWeight: SEARCH_TYPE_WEIGHTS.trunk,
       id: row.id,
       project_id: row.project_id,
+      // 范围与粒度：项目内 / 团队 / 行业标准；主题与条目粒度
+      scope: row.scope,
+      topic: row.topic,
+      granularity: row.granularity,
       title: truncate(row.text),
-      statusLabel: `主干 · ${row.kind} · ${row.status}${row.rationale ? ' · 含理由' : ''}`,
+      statusLabel: `主干 · ${row.kind} · ${row.status} · ${row.scope}${row.topic ? ` · ${row.topic}` : ''}${row.rationale ? ' · 含理由' : ''}`,
       text: row.text,
       href: projectHref(row.project_id, '/trunk'),
       score: Number(row.score),

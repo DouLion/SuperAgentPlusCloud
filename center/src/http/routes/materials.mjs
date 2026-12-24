@@ -39,6 +39,28 @@ export const ROUTES = [
     },
   },
   {
+    // 删除材料：导入错了或已被拆成条目时用。有提取结果的不给删，避免丢证据链。
+    method: 'DELETE',
+    pattern: '/materials/:id',
+    handler: ({ db, params }) => {
+      const material = getMaterial(db, params.id);
+      if (!material) return notFound('材料', params.id);
+      const extractions = listExtractions(db, { material_id: params.id });
+      if (extractions.length > 0) {
+        return {
+          status: 409,
+          body: {
+            ok: false,
+            code: 'MATERIAL_HAS_EXTRACTIONS',
+            error: `材料已有 ${extractions.length} 条提取结果，不能删除；先处理提取结果`,
+          },
+        };
+      }
+      db.prepare('DELETE FROM materials WHERE material_id = ?').run(params.id);
+      return { status: 200, body: { material_id: params.id, deleted: true } };
+    },
+  },
+  {
     method: 'POST',
     pattern: '/materials/:id/extract',
     handler: async ({ db, params, body }) => {

@@ -1,7 +1,12 @@
 // Center 主干条目存储（T7 归置）。
 
 import { appendEvent } from './events.mjs';
-import { TRUNK_ITEM_KINDS, TRUNK_ITEM_STATUSES } from './enums.mjs';
+import {
+  TRUNK_ITEM_GRANULARITIES,
+  TRUNK_ITEM_KINDS,
+  TRUNK_ITEM_SCOPES,
+  TRUNK_ITEM_STATUSES,
+} from './enums.mjs';
 import {
   camel,
   codedError,
@@ -18,8 +23,8 @@ import {
 const INSERT_TRUNK_ITEM = `INSERT INTO trunk_items (
   item_id, project_id, kind, statement, rationale, status, valid_from, valid_until,
   relations, source_refs, created_at, created_by, confirmed_at, confirmed_by,
-  superseded_by
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  superseded_by, scope, topic, granularity
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 function parseTrunkItem(row) {
   if (!row) return null;
@@ -47,6 +52,14 @@ export function createTrunkItem(db, input = {}) {
   if (!TRUNK_ITEM_STATUSES.includes(status)) {
     throw new Error(`非法的主干条目状态：${status}`);
   }
+  const scope = pick(input, 'scope') ?? 'project';
+  if (!TRUNK_ITEM_SCOPES.includes(scope)) {
+    throw new Error(`非法的记忆范围：${scope}（可选 ${TRUNK_ITEM_SCOPES.join(' / ')}）`);
+  }
+  const granularity = pick(input, 'granularity') ?? 'topic';
+  if (!TRUNK_ITEM_GRANULARITIES.includes(granularity)) {
+    throw new Error(`非法的记忆粒度：${granularity}（可选 ${TRUNK_ITEM_GRANULARITIES.join(' / ')}）`);
+  }
 
   db.prepare(INSERT_TRUNK_ITEM).run(
     itemId,
@@ -64,6 +77,9 @@ export function createTrunkItem(db, input = {}) {
     pick(input, 'confirmed_at', 'confirmedAt'),
     pick(input, 'confirmed_by', 'confirmedBy'),
     pick(input, 'superseded_by', 'supersededBy'),
+    scope,
+    pick(input, 'topic') ?? null,
+    granularity,
   );
   return getTrunkItem(db, itemId);
 }
@@ -133,11 +149,52 @@ export function listTrunkItems(db, query = {}) {
       params.push(...kinds);
     }
   }
+  // 范围过滤：项目内 / 团队 / 行业。支持多值（逗号分隔），不传表示全部。
+  const scope = pick(query, 'scope');
+  if (scope) {
+    const scopes = String(scope)
+      .split(',')
+      .map((one) => one.trim())
+      .filter(Boolean);
+    const invalid = scopes.filter((one) => !TRUNK_ITEM_SCOPES.includes(one));
+    if (invalid.length > 0) {
+      throw codedError('TRUNK_ITEM_SCOPE_INVALID', `非法的记忆范围：${invalid.join(',')}`, 400);
+    }
+    if (scopes.length > 0) {
+      clauses.push(`scope IN (${scopes.map(() => '?').join(', ')})`);
+      params.push(...scopes);
+    }
+  }
+  // 主题过滤：同一主题（如「雨水情库」）下的条目归成一组。
+  const topic = pick(query, 'topic');
+  if (topic) {
+    clauses.push('topic = ?');
+    params.push(String(topic));
+  }
+  // 粒度过滤：只取主题级 / 单表结构 / 经验 / 规则。
+  const granularity = pick(query, 'granularity');
+  if (granularity) {
+    const levels = String(granularity)
+      .split(',')
+      .map((one) => one.trim())
+      .filter(Boolean);
+    const invalid = levels.filter((one) => !TRUNK_ITEM_GRANULARITIES.includes(one));
+    if (invalid.length > 0) {
+      throw codedError('TRUNK_ITEM_GRANULARITY_INVALID', `非法的记忆粒度：${invalid.join(',')}`, 400);
+    }
+    if (levels.length > 0) {
+      clauses.push(`granularity IN (${levels.map(() => '?').join(', ')})`);
+      params.push(...levels);
+    }
+  }
 
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
   const rows = db
     .prepare(
-      `SELECT * FROM trunk_items ${where} ORDER BY created_at ASC, item_id ASC`,
+      // 范围权重：项目内（project）> 团队（team）> 行业（industry）
+      `SELECT * FROM trunk_items ${where}
+       ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
+                created_at ASC, item_id ASC`,
     )
     .all(...params);
   return rows.map(parseTrunkItem);
@@ -146,6 +203,9 @@ export function listTrunkItems(db, query = {}) {
 const TRUNK_SCALAR_PATCH = {
   statement: 'statement',
   rationale: 'rationale',
+  scope: 'scope',
+  topic: 'topic',
+  granularity: 'granularity',
   valid_from: 'valid_from',
   valid_until: 'valid_until',
   confirmed_at: 'confirmed_at',

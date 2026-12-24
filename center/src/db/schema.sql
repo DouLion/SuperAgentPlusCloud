@@ -32,6 +32,14 @@ CREATE TABLE IF NOT EXISTS trunk_items (
                                 'architecture_decision', 'other')),
   statement     TEXT NOT NULL,
   rationale     TEXT,
+  -- 范围：project（项目内，权重最高）→ team（团队共享）→ industry（行业/标准，最后）
+  scope         TEXT NOT NULL DEFAULT 'project'
+                CHECK (scope IN ('project', 'team', 'industry')),
+  -- 主题：同一主题下的条目归成一组（如「雨水情库」）
+  topic         TEXT,
+  -- 粒度：topic 主题级 / table 单表结构 / experience 经验 / rule 规则
+  granularity   TEXT NOT NULL DEFAULT 'topic'
+                CHECK (granularity IN ('topic', 'table', 'experience', 'rule')),
   status        TEXT NOT NULL DEFAULT 'proposed'
                 CHECK (status IN ('proposed', 'active', 'superseded', 'retired')),
   valid_from    TEXT,

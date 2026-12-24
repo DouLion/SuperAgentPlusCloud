@@ -14,6 +14,17 @@ export const TRUNK_ITEM_KINDS = [
 
 export const TRUNK_ITEM_STATUSES = ['proposed', 'active', 'superseded', 'retired'];
 
+/**
+ * 领域知识的范围：这是「谁的」知识。
+ * 读取权重从高到低：project（项目内）> team（团队）> industry（行业/标准）。
+ * 项目内读领域知识时先读自己项目的，再读团队共享，最后才读行业标准。
+ */
+export const TRUNK_ITEM_SCOPES = ['project', 'team', 'industry'];
+export const TRUNK_ITEM_SCOPE_WEIGHT = { project: 0, team: 1, industry: 2 };
+
+/** 领域知识的粒度：一条记忆装多少东西。越细越省上下文。 */
+export const TRUNK_ITEM_GRANULARITIES = ['topic', 'table', 'experience', 'rule'];
+
 export const PROJECT_STATUSES = ['active', 'paused', 'archived'];
 
 export const REQUIREMENT_STATUSES = [
