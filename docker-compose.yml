@@ -21,6 +21,8 @@ services:
     container_name: sap-center
     restart: unless-stopped
     stop_grace_period: 10s
+    # 把宿主机的 GPU 分给容器（vLLM 等需要 GPU 的服务由容器内的 agent 自己装）
+    gpus: all
     ports:
       - "8787:8787"
     environment:

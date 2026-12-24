@@ -315,6 +315,16 @@ export const api = {
   findMemoryByDescription: (input) => request('POST', '/memory/assist/find', input),
   // AI 记忆问答：多轮对话，回答只基于项目记忆并带引用（历史由前端保存）。
   chatWithMemory: (input) => request('POST', '/memory/assist/chat', input),
+  // AI 助手会话（服务端文件存储，一人多会话）：列表 / 新建 / 读 / 发消息 / 停止 / 删除
+  listAgentSessions: (projectId) =>
+    request('GET', `/ai/agent/sessions${queryString({ project_id: projectId || undefined })}`),
+  createAgentSession: (projectId) => request('POST', '/ai/agent/sessions', { project_id: projectId || '' }),
+  getAgentSession: (id) => request('GET', `/ai/agent/sessions/${encodeURIComponent(id)}`),
+  sendAgentMessage: (id, input) =>
+    request('POST', `/ai/agent/sessions/${encodeURIComponent(id)}/messages`, input),
+  stopAgentSession: (id) =>
+    request('POST', `/ai/agent/sessions/${encodeURIComponent(id)}/stop`, {}),
+  deleteAgentSession: (id) => request('DELETE', `/ai/agent/sessions/${encodeURIComponent(id)}`),
   // 项目数据源：AI 助手能查的业务数据（连接信息 + 白名单动作）
   listDataSources: (projectId) =>
     request('GET', `/ai/data/sources${queryString({ project_id: projectId })}`),

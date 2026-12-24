@@ -98,14 +98,16 @@ export class McpStdioClient {
     this.child.stdin.write(`${JSON.stringify(message)}\n`);
   }
 
-  request(method, params = {}) {
+  request(method, params = {}, options = {}) {
     const id = this.nextId;
     this.nextId += 1;
     return new Promise((resolve, reject) => {
+      // 允许单次调用放宽超时：server_exec / server_run_script 能跑好几分钟
+      const timeoutMs = options?.timeoutMs || this.timeoutMs;
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`MCP 调用超时（${method}）`));
-      }, this.timeoutMs);
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try {
         this.write({ jsonrpc: '2.0', id, method, params });
@@ -127,8 +129,8 @@ export class McpStdioClient {
   }
 
   /** 调用 MCP 工具，返回解析后的数据；isError 时抛出带文本的错误。 */
-  async callTool(name, args = {}) {
-    const result = await this.request('tools/call', { name, arguments: args });
+  async callTool(name, args = {}, options = {}) {
+    const result = await this.request('tools/call', { name, arguments: args }, options);
     const text = (result.content || [])
       .filter((item) => item.type === 'text')
       .map((item) => item.text)

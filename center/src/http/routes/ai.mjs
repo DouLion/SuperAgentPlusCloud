@@ -21,6 +21,14 @@ import {
   findRequirementsByMemory,
 } from '../../ai/memory-assist.mjs';
 import {
+  createSession,
+  deleteSession,
+  getSession,
+  listSessions,
+  startSessionMessage,
+  stopSession,
+} from '../../ai/agent-session.mjs';
+import {
   adoptAgentDraft,
   listAgentDrafts,
 } from '../../ai/agent-tools.mjs';
@@ -127,6 +135,74 @@ export const ROUTES = [
         status: 201,
         body: await chatWithMemory(db, body ?? {}, { token: token || undefined, actorId }),
       };
+    },
+  },
+  /* ── AI 助手会话：文件存储（data/agent-sessions/<id>/），一人一会话，多会话互不打架 ── */
+  {
+    // 我（当前主体）在某个范围（平台侧 / 某项目）下的会话列表
+    method: 'GET',
+    pattern: '/ai/agent/sessions',
+    handler: ({ url, db, req }) => {
+      const projectId = url.searchParams.get('project_id')
+        ?? url.searchParams.get('projectId')
+        ?? '';
+      const actorId = actorIdForRequest(db, req) || 'legacy';
+      return { sessions: listSessions({ actorId, projectId }) };
+    },
+  },
+  {
+    // 新建会话
+    method: 'POST',
+    pattern: '/ai/agent/sessions',
+    handler: ({ body, db, req }) => {
+      const projectId = String(body?.project_id ?? body?.projectId ?? '').trim();
+      const actorId = actorIdForRequest(db, req) || 'legacy';
+      return { status: 201, body: createSession({ actorId, projectId, title: body?.title }) };
+    },
+  },
+  {
+    // 读一个会话：消息历史 + 运行状态 + 实时步骤（页面轮询这个）
+    method: 'GET',
+    pattern: '/ai/agent/sessions/:id',
+    handler: ({ params, db, req }) => {
+      const actorId = actorIdForRequest(db, req) || 'legacy';
+      return getSession(params.id, { actorId });
+    },
+  },
+  {
+    // 发一条消息：立刻返回 run_id（202），模型循环在后台跑
+    method: 'POST',
+    pattern: '/ai/agent/sessions/:id/messages',
+    handler: ({ params, body, db, req }) => {
+      const token = bearerToken(req);
+      const actorId = actorIdForRequest(db, req) || 'legacy';
+      const session = getSession(params.id, { actorId });
+      return {
+        status: 202,
+        body: startSessionMessage(db, session.session_id, body ?? {}, {
+          token: token || undefined,
+          actorId,
+        }),
+      };
+    },
+  },
+  {
+    // 停止正在跑的一轮
+    method: 'POST',
+    pattern: '/ai/agent/sessions/:id/stop',
+    handler: ({ params, db, req }) => {
+      const actorId = actorIdForRequest(db, req) || 'legacy';
+      getSession(params.id, { actorId });
+      return stopSession(params.id);
+    },
+  },
+  {
+    // 删除会话
+    method: 'DELETE',
+    pattern: '/ai/agent/sessions/:id',
+    handler: ({ params, db, req }) => {
+      const actorId = actorIdForRequest(db, req) || 'legacy';
+      return deleteSession(params.id, { actorId });
     },
   },
   {

@@ -20,9 +20,13 @@ const selectedProjectId = ref(normalizeProjectId(localStorage.getItem('sap.proje
 // 即使 project_id 丢了也不切成平台侧目录——项目页可以报错，但不许跳平台。
 const inProject = computed(() => route.path === '/project' || route.path.startsWith('/project/'));
 // 项目侧目录用的项目 ID：URL 上的优先，其次本地记住的项目。
-const navProjectId = computed(
-  () => normalizeProjectId(route.query.project_id) || selectedProjectId.value,
-);
+const navProjectId = computed(() => {
+  const wanted = normalizeProjectId(route.query.project_id) || selectedProjectId.value;
+  if (!wanted) return '';
+  // 项目列表加载完后，不认一个已经不存在的项目（换库 / 项目被删后 localStorage 里的旧 ID）
+  if (projects.value.length > 0 && !projects.value.some((one) => one.project_id === wanted)) return '';
+  return wanted;
+});
 // 必须用 computed：appState.ai 会被 refreshAiHealth 整体替换，
 // 直接解构会拿到旧对象快照，导致「AI 未配置」永远不更新。
 const ai = computed(() => appState.ai);
@@ -194,6 +198,16 @@ function goLogin() {
 async function loadProjects() {
   try {
     projects.value = await api.listProjects();
+    // 本地记住的项目可能已经不存在：清掉，别拿一个不存在的 ID 去问助手
+    if (selectedProjectId.value
+      && !projects.value.some((one) => one.project_id === selectedProjectId.value)) {
+      selectedProjectId.value = '';
+      try {
+        localStorage.removeItem('sap.projectId');
+      } catch {
+        // 隐私模式下不可写，忽略
+      }
+    }
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载项目失败'));
   }
@@ -636,10 +650,10 @@ function onFeedbackSuccess(payload) {
 
     <!-- 全局 AI 助手：所有页面常驻右下角，点开可对话 / 传会议记录 / 写手册 / 录需求 -->
 <AssistantPet
-      v-if="!bareLayout"
-      :project-id="navProjectId"
-      :project-name="navProjectName"
-    />
+  v-if="!bareLayout"
+  :project-id="inProject ? navProjectId : ''"
+  :project-name="inProject ? navProjectName : ''"
+/>
   </el-container>
 </template>
 

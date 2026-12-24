@@ -357,10 +357,10 @@ test('平台侧对话：没有项目也能回答，且不调用任何项目工�
   assert.equal(result.context.scope, 'platform');
   assert.equal(result.context.project, null);
   assert.equal(result.answer.includes('哪个项目'), true);
-  // 平台侧没有任何工具可调用（连 data_query 都不该被调用成功）
+  // 平台侧有执行类工具（server_exec / fs_*），但没有项目数据工具（data_query 不可用）
   assert.equal(result.tool_steps.length, 1);
   assert.equal(result.tool_steps[0].ok, false);
-  assert.match(result.tool_steps[0].error, /平台侧/);
+  assert.match(result.tool_steps[0].error, /工具不可用/);
   assert.equal(result.used_refs.length, 0);
 });
 

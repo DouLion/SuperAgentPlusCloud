@@ -19,7 +19,7 @@ const props = defineProps({
 const route = useRoute();
 
 const POS_KEY = 'sap.assistant.pos';
-const SUPPORTED_EXT = ['docx', 'txt', 'md', 'markdown', 'json', 'csv', 'log', 'yaml', 'yml'];
+const SUPPORTED_EXT = ['docx', 'txt', 'md', 'markdown', 'json', 'csv', 'log', 'yaml', 'yml', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
 
 const open = ref(false);
 const busy = ref(false);
@@ -156,27 +156,132 @@ function onContextMenu(event) {
   menuOpen.value = !menuOpen.value;
 }
 
-// ── 对话历史（每个项目一份） ──────────────────────────────────────
-function saveHistory() {
+// ── 对话：服务端会话（文件存储，一人多会话）────────────────────────
+// 会话文件在 data/agent-sessions/<session_id>/ 下；消息、运行状态、实时步骤都在服务端。
+// 浏览器只记「当前打开的是哪个会话」这个指针。
+const runningSteps = ref([]);
+const sessions = ref([]);
+const currentSessionId = ref('');
+let pollTimer = null;
+
+const sessionPointerKey = computed(
+  () => `sap.assistant.session.${activeProjectId.value || 'platform'}`,
+);
+
+function rememberSession(id) {
   try {
-    localStorage.setItem(storageKey.value, JSON.stringify(messages.value.slice(-40)));
+    if (id) localStorage.setItem(sessionPointerKey.value, id);
+    else localStorage.removeItem(sessionPointerKey.value);
   } catch {
-    // 历史只是便利，存不下不影响对话
+    // 隐私模式下不可写，忽略
   }
 }
 
-function loadHistory() {
-  if (!storageKey.value) return;
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function applySession(session) {
+  const list = Array.isArray(session?.messages) ? session.messages : [];
+  messages.value = list.map((m) => ({
+    role: m.role,
+    content: m.content,
+    used_refs: m.used_refs,
+    sources: m.sources,
+    context: m.context,
+    tool_steps: m.tool_steps,
+    tool_notes: m.tool_notes,
+    attachments: m.attachments,
+  }));
+  runningSteps.value = session?.status === 'running' ? (session.steps || []) : [];
+  busy.value = session?.status === 'running';
+  if (session?.status === 'error') error.value = session.error || 'AI 回答失败';
+  else if (session?.status !== 'running') error.value = '';
+}
+
+async function refreshSession() {
+  if (!currentSessionId.value) return null;
+  const session = await api.getAgentSession(currentSessionId.value);
+  applySession(session);
+  if (session.status === 'running') startPolling();
+  else stopPolling();
+  return session;
+}
+
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(async () => {
+    try {
+      if (!currentSessionId.value) {
+        stopPolling();
+        return;
+      }
+      const session = await api.getAgentSession(currentSessionId.value);
+      applySession(session);
+      if (session.status !== 'running') stopPolling();
+    } catch {
+      // 网络抖动：下一轮再试
+    }
+  }, 1500);
+}
+
+async function loadSessions() {
+  const result = await api.listAgentSessions(activeProjectId.value || undefined);
+  sessions.value = result.sessions || [];
+  return sessions.value;
+}
+
+async function openSession(id) {
+  stopPolling();
+  currentSessionId.value = id;
+  rememberSession(id);
+  const session = await api.getAgentSession(id);
+  applySession(session);
+  if (session.status === 'running') startPolling();
+  scrollToBottom();
+}
+
+async function newSession() {
+  const meta = await api.createAgentSession(activeProjectId.value || '');
+  await loadSessions();
+  await openSession(meta.session_id);
+}
+
+function rememberedSession() {
   try {
-    const raw = localStorage.getItem(storageKey.value);
-    const parsed = raw ? JSON.parse(raw) : [];
-    messages.value = Array.isArray(parsed) ? parsed : [];
+    return localStorage.getItem(sessionPointerKey.value) || '';
   } catch {
-    messages.value = [];
+    return '';
+  }
+}
+
+async function loadHistory() {
+  stopPolling();
+  try {
+    const list = await loadSessions();
+    const pick = list.find((one) => one.session_id === rememberedSession()) || list[0];
+    if (pick) await openSession(pick.session_id);
+    else await newSession();
+  } catch {
+    // 会话读不到就先空着
+  }
+}
+
+async function stopRun() {
+  if (!currentSessionId.value) return;
+  try {
+    await api.stopAgentSession(currentSessionId.value);
+    ElMessage.info('已请求停止');
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '停止失败'));
   }
 }
 
 watch(storageKey, () => {
+  stopPolling();
   loadHistory();
   if (open.value) loadDrafts();
 });
@@ -206,26 +311,97 @@ function pickFile() {
   fileInput.value?.click();
 }
 
-function onFileChange(event) {
-  const selected = [...(event.target.files || [])];
+function addFilesFromList(list) {
+  const selected = [...(list || [])];
   if (selected.length === 0) return;
-  if (files.value.length + selected.length > 5) {
-    ElMessage.warning('一次最多 5 个附件');
-    return;
-  }
   for (const file of selected) {
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     if (!SUPPORTED_EXT.includes(ext)) {
-      ElMessage.warning(`${file.name} 暂不支持，可用 docx / txt / md`);
+      ElMessage.warning(`${file.name} 暂不支持`);
       continue;
     }
     if (file.size > 8 * 1024 * 1024) {
       ElMessage.warning(`${file.name} 超过 8MB`);
       continue;
     }
+    if (files.value.length >= 5) {
+      ElMessage.warning('一次最多 5 个附件');
+      break;
+    }
     files.value.push(file);
   }
+}
+
+function onFileChange(event) {
+  addFilesFromList(event.target.files);
   event.target.value = '';
+}
+
+/** 拖拽文件进面板 → 当附件（和点「附件」按钮等价）。 */
+function onDrop(event) {
+  addFilesFromList(event.dataTransfer?.files);
+}
+
+/** 粘贴剪贴板里的图片 / 文件 → 当附件。 */
+function onPaste(event) {
+  const items = event.clipboardData?.items || [];
+  const picked = [];
+  for (const item of items) {
+    if (item.kind !== 'file') continue;
+    const file = item.getAsFile?.();
+    if (file) picked.push(file);
+  }
+  if (picked.length === 0) return;
+  event.preventDefault();
+  addFilesFromList(picked);
+}
+
+// ── 语音输入（浏览器 SpeechRecognition）──────────────────────────────
+const listening = ref(false);
+let recognition = null;
+let voiceBase = '';
+
+function toggleVoice() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    ElMessage.warning('当前浏览器不支持语音识别，请用 Chrome / Edge');
+    return;
+  }
+  if (listening.value) {
+    try {
+      recognition?.stop();
+    } catch {
+      // 忽略
+    }
+    return;
+  }
+  recognition = new SR();
+  recognition.lang = 'zh-CN';
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  voiceBase = input.value;
+  recognition.onstart = () => {
+    listening.value = true;
+  };
+  recognition.onresult = (event) => {
+    let text = '';
+    for (let i = 0; i < event.results.length; i += 1) text += event.results[i][0].transcript;
+    input.value = `${voiceBase}${voiceBase && text ? ' ' : ''}${text}`;
+  };
+  recognition.onerror = (event) => {
+    listening.value = false;
+    ElMessage.warning(`语音识别出错：${event.error || '未知错误'}`);
+  };
+  recognition.onend = () => {
+    listening.value = false;
+    recognition = null;
+  };
+  try {
+    recognition.start();
+  } catch (err) {
+    listening.value = false;
+    ElMessage.warning(`语音输入启动失败：${err.message}`);
+  }
 }
 
 function removeFile(index) {
@@ -252,54 +428,28 @@ async function send() {
   }
 
   const question = text || '（见下面附件）';
-  busy.value = true;
   error.value = '';
-  pending.value = question;
   const attached = files.value;
   files.value = [];
   input.value = '';
-  scrollToBottom();
 
   try {
     const payloadFiles = [];
     for (const file of attached) {
       payloadFiles.push({ name: file.name, content_base64: await readFileBase64(file) });
     }
-    const history = messages.value.map((message) => ({
-      role: message.role,
-      content: message.content,
-    }));
-    const result = await api.chatWithMemory({
-      project_id: activeProjectId.value || undefined,
-      messages: [...history, { role: 'user', content: question }],
-      files: payloadFiles,
-    });
-
-    messages.value.push({
-      role: 'user',
-      content: question,
-      attachments: attached.map((file) => file.name),
-    });
-    messages.value.push({
-      role: 'assistant',
-      content: result.answer,
-      used_refs: result.used_refs || [],
-      sources: result.sources || [],
-      context: result.context || null,
-      tool_steps: result.tool_steps || [],
-      tool_notes: result.tool_notes || [],
-    });
-    happyUntil.value = Date.now() + 2600;
-    pending.value = '';
-    saveHistory();
-    await loadDrafts();
+    // 发到服务端会话：立刻返回 run_id，模型循环在后台跑；页面轮询进度
+    busy.value = true;
+    if (!currentSessionId.value) await newSession();
+    await api.sendAgentMessage(currentSessionId.value, { content: question, files: payloadFiles });
+    await refreshSession();
+    await loadSessions();
     scrollToBottom();
   } catch (err) {
     error.value = errorMessage(err, 'AI 回答失败');
+    busy.value = false;
     files.value = attached;
     input.value = text;
-  } finally {
-    busy.value = false;
   }
 }
 
@@ -310,15 +460,20 @@ function retry() {
   send();
 }
 
-function clearChat() {
+async function clearChat() {
   if (busy.value) return;
-  messages.value = [];
-  error.value = '';
-  pending.value = '';
   try {
-    localStorage.removeItem(storageKey.value);
-  } catch {
-    // 忽略
+    stopPolling();
+    if (currentSessionId.value) await api.deleteAgentSession(currentSessionId.value);
+    currentSessionId.value = '';
+    rememberSession('');
+    messages.value = [];
+    error.value = '';
+    pending.value = '';
+    runningSteps.value = [];
+    await newSession();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '清空失败'));
   }
 }
 
@@ -346,7 +501,6 @@ async function adopt(draft) {
       tool_notes: [],
     });
     happyUntil.value = Date.now() + 2600;
-    saveHistory();
     scrollToBottom();
   } catch (err) {
     ElMessage.error(errorMessage(err, '采纳草稿失败'));
@@ -419,28 +573,65 @@ onBeforeUnmount(() => {
   </template>
 
   <!-- 点开：助手面板 -->
-  <section v-else class="assistant" role="dialog" aria-label="AI 助手">
+  <section
+    v-else
+    class="assistant"
+    role="dialog"
+    aria-label="AI 助手"
+    @dragover.prevent
+    @drop.prevent="onDrop"
+    @paste="onPaste"
+  >
     <header class="assistant__head">
       <component :is="mascot" :mood="mood" :size="40" />
       <div class="assistant__title">
         <strong>AI 助手</strong>
         <span class="assistant__sub">
-          {{ activeProjectId ? `${projectName || '当前项目'} · 项目里的事都能问我` : '先选项目，我才能干活' }}
+          {{ activeProjectId ? `${projectName || '当前项目'} · 项目里的事都能问我` : '平台侧 · 不选项目也能问' }}
         </span>
       </div>
       <el-button size="small" text :disabled="busy" @click="clearChat">清空</el-button>
       <el-button size="small" text @click="open = false">收起</el-button>
     </header>
 
+    <div class="assistant__sessions">
+      <el-select
+        :model-value="currentSessionId"
+        size="small"
+        placeholder="选择会话"
+        style="flex: 1"
+        @change="openSession"
+      >
+        <el-option
+          v-for="one in sessions"
+          :key="one.session_id"
+          :label="one.title || '新会话'"
+          :value="one.session_id"
+        />
+      </el-select>
+      <el-button size="small" :disabled="busy" @click="newSession">新会话</el-button>
+    </div>
+
     <div ref="listRef" class="assistant__list">
       <div v-if="!messages.length && !pending" class="assistant__empty">
-        <p>我是这个项目的 AI 助手，能替你跑腿：</p>
-        <ul>
-          <li>查需求、任务、评审、记忆：「迁移到 /sap-cloud 的需求做了吗？谁提的？」</li>
-          <li>看代码仓库：最近提交、某个文件、源码里搜关键字</li>
-          <li>写操作手册：先看有没有旧版本，有功能改动就只改对应章节</li>
-          <li>整理会议记录：把 docx 丢进来，我拆成需求草稿，你确认后录入</li>
-        </ul>
+        <template v-if="activeProjectId">
+          <p>我是这个项目的 AI 助手，能替你跑腿：</p>
+          <ul>
+            <li>查需求、任务、评审、记忆：「迁移到 /sap-cloud 的需求做了吗？谁提的？」</li>
+            <li>看代码仓库：最近提交、某个文件、源码里搜关键字</li>
+            <li>写操作手册：先看有没有旧版本，有功能改动就只改对应章节</li>
+            <li>整理会议记录：把 docx 丢进来，我拆成需求草稿，你确认后录入</li>
+            <li>装软件、跑命令、写脚本、读写文件、查数据库</li>
+          </ul>
+        </template>
+        <template v-else>
+          <p>我是平台侧的 AI 助手，不选项目也能干活：</p>
+          <ul>
+            <li>跑命令、装软件、写脚本、读写文件</li>
+            <li>查环境：GPU、版本、端口、日志</li>
+            <li>问某个项目的需求、任务、代码时，先选中项目</li>
+          </ul>
+        </template>
       </div>
 
       <div
@@ -547,6 +738,17 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-else-if="loadingDrafts" class="assistant__typing muted">正在检查待确认草稿…</div>
+      <div v-if="busy && runningSteps.length" class="assistant__running">
+        <div
+          v-for="(step, stepIndex) in runningSteps.slice(-3)"
+          :key="stepIndex"
+          class="assistant__running-step"
+        >
+          <span class="mono">{{ step.name }}</span>
+          <span v-if="step.ok" class="muted">{{ step.summary }}</span>
+          <span v-else class="assistant__tool-error">{{ step.error }}</span>
+        </div>
+      </div>
     </div>
 
     <div class="assistant__composer">
@@ -573,7 +775,11 @@ onBeforeUnmount(() => {
         />
         <div class="assistant__send">
           <el-button size="small" :disabled="busy" @click="pickFile">附件</el-button>
-          <el-button size="small" type="primary" :loading="busy" @click="send">发送</el-button>
+          <el-button size="small" :disabled="busy" @click="toggleVoice">
+            {{ listening ? '停止语音' : '语音' }}
+          </el-button>
+          <el-button v-if="busy" size="small" type="danger" plain @click="stopRun">停止</el-button>
+          <el-button v-else size="small" type="primary" @click="send">发送</el-button>
         </div>
       </div>
       <input
@@ -581,10 +787,10 @@ onBeforeUnmount(() => {
         class="assistant__file-input"
         type="file"
         multiple
-        accept=".docx,.txt,.md,.markdown,.json,.csv,.log,.yaml,.yml"
+        accept=".docx,.txt,.md,.markdown,.json,.csv,.log,.yaml,.yml,.png,.jpg,.jpeg,.webp,.gif,.bmp"
         @change="onFileChange"
       >
-      <div class="assistant__foot muted">Enter 发送 · Shift+Enter 换行 · 草稿需你确认才生效</div>
+      <div class="assistant__foot muted">Enter 发送 · Shift+Enter 换行 · 可拖拽/粘贴文件 · 草稿需你确认才生效</div>
     </div>
   </section>
 </template>
@@ -964,5 +1170,29 @@ onBeforeUnmount(() => {
     width: calc(100vw - 32px);
     height: calc(100vh - 140px);
   }
+}
+
+.assistant__sessions {
+  display: flex;
+  align-items: center;
+  gap: var(--sap-gap);
+  padding: var(--sap-gap) var(--sap-pad);
+  border-bottom: 1px solid var(--sap-border-soft);
+}
+
+.assistant__running {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sap-gap);
+  padding: var(--sap-gap) var(--sap-pad);
+  border-top: 1px solid var(--sap-border-soft);
+  font-size: var(--sap-font-xs);
+}
+
+.assistant__running-step {
+  display: flex;
+  gap: var(--sap-gap);
+  align-items: baseline;
+  overflow-wrap: anywhere;
 }
 </style>

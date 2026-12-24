@@ -93,6 +93,20 @@ const MCP_SUBMISSION_TOOLS = new Set([
   'sap_list_comments',
 ]);
 
+/** 平台侧（没选项目）也能用的工具：执行类，不依赖项目。 */
+const PLATFORM_TOOL_NAMES = new Set([
+  'server_exec',
+  'server_run_script',
+  'fs_list',
+  'fs_read',
+  'fs_write',
+  'fs_grep',
+]);
+
+/** 能跑好几分钟的工具：MCP 客户端超时要放宽到 10.5 分钟（工具自身还会再限时）。 */
+const LONG_RUNNING_TOOLS = new Set(['server_exec', 'server_run_script']);
+const LONG_RUNNING_TIMEOUT_MS = 630000;
+
 function clip(value, max) {
   const text = String(value ?? '');
   return text.length > max ? `${text.slice(0, max)}…` : text;
@@ -221,7 +235,76 @@ export async function createToolRuntime(options = {}) {
           return { ok: false, error: `工具不可用：${name}` };
         }
         const scoped = scopeMcpArguments(db, projectId, actorId, name, args);
-        const data = await mcp.callTool(name, scoped);
+        const data = await mcp.callTool(name, scoped,
+          LONG_RUNNING_TOOLS.has(name) ? { timeoutMs: LONG_RUNNING_TIMEOUT_MS } : undefined);
+        return { ok: true, data };
+      } catch (error) {
+        return {
+          ok: false,
+          error: clip(error?.message || error, 500),
+          code: error?.code || 'AI_TOOL_FAILED',
+        };
+      }
+    },
+    close() {
+      try {
+        mcp?.close();
+      } catch {
+        // 忽略清理失败
+      }
+      mcp = null;
+    },
+  };
+}
+
+/**
+ * 平台侧的助手：没选项目也能用「执行类」工具（跑命令 / 写脚本 / 读写文件）。
+ * 这些工具不依赖项目，平台侧必须能用——用户明确说过「不一定 要选中项目才让用」。
+ */
+export async function createPlatformToolRuntime(options = {}) {
+  const centerUrl = options.centerUrl
+    || process.env.SAP_MCP_CENTER_URL
+    || `http://127.0.0.1:${PORT}`;
+  const notes = [];
+  const definitions = [];
+  let mcp = null;
+
+  try {
+    const env = {
+      CENTER_URL: centerUrl,
+      CENTER_TIMEOUT_MS: '30000',
+      SAP_MCP_SECRET: mcpSecret(),
+    };
+    if (options.token) env.SAP_TOKEN = options.token;
+    if (options.actorId && options.actorId !== 'legacy') env.SAP_ACTOR_ID = options.actorId;
+    mcp = new McpStdioClient({ env });
+    await mcp.connect();
+    const listed = await mcp.listTools();
+    for (const tool of listed) {
+      if (!PLATFORM_TOOL_NAMES.has(tool.name)) continue;
+      if (!tool.inputSchema) continue;
+      definitions.push(toOpenAiTool(tool));
+    }
+  } catch (error) {
+    notes.push(`MCP 工具服务暂不可用：${clip(error?.message || error, 200)}`);
+    try {
+      mcp?.close();
+    } catch {
+      // 忽略清理失败
+    }
+    mcp = null;
+  }
+
+  return {
+    definitions,
+    notes,
+    async execute(name, args = {}) {
+      try {
+        if (!mcp || !PLATFORM_TOOL_NAMES.has(name)) {
+          return { ok: false, error: `工具不可用：${name}` };
+        }
+        const data = await mcp.callTool(name, args,
+          LONG_RUNNING_TOOLS.has(name) ? { timeoutMs: LONG_RUNNING_TIMEOUT_MS } : undefined);
         return { ok: true, data };
       } catch (error) {
         return {

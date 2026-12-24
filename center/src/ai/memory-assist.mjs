@@ -22,7 +22,7 @@ import {
   memoryFindPrompt,
 } from './prompts.mjs';
 import { runToolLoop } from './tool-loop.mjs';
-import { createToolRuntime } from './tool-registry.mjs';
+import { createToolRuntime, createPlatformToolRuntime } from './tool-registry.mjs';
 import { extractFiles } from './file-extract.mjs';
 import { describeDataEndpoints } from './data-query.mjs';
 
@@ -1371,24 +1371,23 @@ const repositories = projectId
     memory: memoryContext,
   };
   // 附件（docx / txt / md …）先提取文本，作为本轮材料交给模型
-  const files = extractFiles(input.files);
+  const allFiles = Array.isArray(input.files) ? input.files : [];
+  const IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+  const imageFiles = allFiles.filter((file) => IMAGE_RE.test(String(file?.name || '')));
+  const textFiles = allFiles.filter((file) => !IMAGE_RE.test(String(file?.name || '')));
+  const files = extractFiles(textFiles);
   const fileText = files.map((file) => [
     `【附件：${file.name}】`,
     file.truncated ? `（原文 ${file.chars} 字，已截断到 ${MAX_FILE_CHARS_TEXT} 字）` : '',
     file.text,
   ].filter(Boolean).join('\n')).join('\n\n');
 
-  // 平台侧不给项目工具（没有项目就没有记忆/仓库/数据源可查）
-  const emptyRuntime = {
-    definitions: [],
-    notes: [],
-    async execute() {
-      return { ok: false, error: '平台侧没有项目工具，请先选中项目' };
-    },
-    close() {},
-  };
   const runtime = options.toolRuntime || (scope === 'platform'
-    ? emptyRuntime
+    ? await createPlatformToolRuntime({
+      token: options.token,
+      actorId: options.actorId,
+      centerUrl: options.centerUrl,
+    })
     : await createToolRuntime({
       db,
       projectId,
@@ -1410,16 +1409,43 @@ const repositories = projectId
       {
         role: 'user',
         content: scope === 'platform'
-          ? `【本次问题】\n${question}\n\n（当前是平台侧，没有具体项目；先问清是哪个项目再回答项目事实。）`
+          ? `【本次问题】\n${question}\n\n（当前是平台侧，没有选中具体项目。要装软件、跑命令、查环境、读写文件就直接用执行类工具做；问某个项目的数据/需求/任务/代码时，先说明需要选中项目。）`
           : memoryAgentUserContent(question, items),
       },
       ...(fileText ? [{ role: 'user', content: `${fileText}\n\n（以上是用户给的附件内容。请结合附件与工具结果回答；要提需求或写手册时用对应草稿工具。）` }] : []),
+      ...(imageFiles.length ? [{
+        role: 'user',
+        content: [
+          { type: 'text', text: '（用户附上了图片，请结合图片内容回答。）' },
+          ...imageFiles
+            .filter((file) => typeof file?.content_base64 === 'string' && file.content_base64)
+            .map((file) => {
+              const ext = (String(file.name).split('.').pop() || '').toLowerCase();
+              const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
+                : ext === 'png' ? 'image/png' : `image/${ext}`;
+              return { type: 'image_url', image_url: { url: `data:${mime};base64,${file.content_base64}` } };
+            }),
+        ],
+      }] : []),
     ];
     const loop = await runToolLoop({
       messages: chatMessages,
       tools: runtime.definitions || [],
       executeTool: (name, args) => runtime.execute(name, args),
+      onStep: options.onStep,
+      isCancelled: options.isCancelled,
     });
+    if (loop.cancelled) {
+      return {
+        answer: '',
+        cancelled: true,
+        used_refs: [],
+        sources: [],
+        context,
+        tool_steps: loop.steps,
+        tool_notes: toolNotes,
+      };
+    }
     const content = loop.content;
     if (!content) throw badResponse('AI 没有返回回答内容');
 

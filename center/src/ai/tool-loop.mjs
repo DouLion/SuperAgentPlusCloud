@@ -4,8 +4,9 @@
 import { codedError } from '../db/json.mjs';
 import { chatToolTurn } from './provider.mjs';
 
-const DEFAULT_MAX_ROUNDS = 8;
-const DEFAULT_MAX_CALLS = 16;
+// 装软件、摸表结构这类活要很多轮：8 轮 / 16 次在一次 vLLM 安装里直接被打断过。
+const DEFAULT_MAX_ROUNDS = 40;
+const DEFAULT_MAX_CALLS = 100;
 const DEFAULT_RESULT_CHARS = 12000;
 
 function clipText(value, max) {
@@ -92,6 +93,8 @@ export async function runToolLoop({
   messages,
   tools = [],
   executeTool,
+  onStep,
+  isCancelled,
   maxRounds = DEFAULT_MAX_ROUNDS,
   maxCalls = DEFAULT_MAX_CALLS,
   resultChars = DEFAULT_RESULT_CHARS,
@@ -100,9 +103,11 @@ export async function runToolLoop({
   let calls = 0;
 
   for (let round = 0; round < maxRounds; round += 1) {
+    if (isCancelled?.()) return { content: '', steps, cancelled: true };
     const { message } = await chatToolTurn({ messages, tools });
     const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
     if (toolCalls.length === 0) {
+      if (isCancelled?.()) return { content: '', steps, cancelled: true };
       return { content: String(message.content ?? '').trim(), steps };
     }
 
@@ -113,6 +118,7 @@ export async function runToolLoop({
     });
 
     for (const call of toolCalls) {
+      if (isCancelled?.()) return { content: '', steps, cancelled: true };
       const name = call.function?.name || '';
       const started = Date.now();
       let args = {};
@@ -152,6 +158,11 @@ export async function runToolLoop({
       if (ok) step.summary = summarizeToolResult(name, result.data);
       else step.error = clipText(result.error || '工具调用失败', 400);
       steps.push(step);
+      try {
+        onStep?.(step);
+      } catch {
+        // 进度回调失败不影响循环
+      }
 
       messages.push({
         role: 'tool',

@@ -14,6 +14,7 @@ import { ensureBootstrapAdmin } from '../src/db/actors.mjs';
 import { getDefaultLlmModelWithSecret } from '../src/db/llm.mjs';
 import { setActiveLlmModel } from '../src/config.mjs';
 import { importLegacyConfig, readSettings, setSetting } from '../src/db/settings.mjs';
+import { markInterruptedSessions } from '../src/ai/agent-session.mjs';
 
 // 未初始化时也正常启动（开箱即用），设置向导在 /setup。
 const resolved = resolveConfig();
@@ -31,6 +32,8 @@ if (legacy.exists) {
 }
 setSettingsProvider(() => readSettings(dbHandle));
 setSettingsWriter((key, value) => setSetting(dbHandle, key, value, 'bootstrap'));
+// 上次退出时还在跑的助手会话已经没有后台循环了：标记为中断，页面可以看到并重试。
+markInterruptedSessions();
 // 测试阶段：保证有一个可登录的管理员账号（admin / 123），已存在则不动。
 ensureBootstrapAdmin(dbHandle);
 // 启动时加载 LLM 管理页选中的模型；没有则继续用环境变量 / config.json。
