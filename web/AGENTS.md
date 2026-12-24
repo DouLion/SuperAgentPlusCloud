@@ -247,17 +247,45 @@ PageShell（标题 + 右侧「保存」）
 
 ## 6. 路由与 URL
 
+### 6.1 URL 形态
+
 ```text
-域首页    /sap-cloud/<域>
-子域页    /sap-cloud/<域>/<子域>
-项目内页  /sap-cloud/project/<projectId>/<子域>
+项目侧  /sap-cloud/project/<域>/<子域>?project_id=<项目ID>
+平台侧  /sap-cloud/platform/<域>[/<子域>]
+全局页  /sap-cloud/<页>          （today / inbox / search / agents / workload / reviews / feedback）
+系统页  /sap-cloud/<页>          （login / setup）
 ```
 
-- 两级结构，不造第三级。
-- `/manage` 是分组，无独立页面；入口是 `/manage/members`、`/manage/llm`。
+- 两级结构，不造第三级；项目 ID 一律走 query，不进路径（切项目只换参数，URL 可分享、刷新不丢项目）。
+- 项目侧与平台侧的 `<域>` / `<子域>` 一律 kebab-case 英文，与目录同名。
 - 新增页面必须在 `router.js` 注册并写 `meta.title`。
 
-当前域：`projects`、`today`、`inbox`、`search`、`feedback`、`agents`、`reviews`、`workload`、`settings`、`manage`。
+### 6.2 目录与 URL 一一对应（硬规则）
+
+页面文件位置由 URL 直接决定，看到 URL 就能找到文件：
+
+```text
+URL                                     文件
+/project/<域>/<子域>          →  web/src/views/project/<域>/<子域>.vue
+/platform/<域>                →  web/src/views/platform/<域>/Index.vue
+/platform/<域>/<子域>         →  web/src/views/platform/<域>/<子域>.vue
+/today 等全局页               →  web/src/views/global/<页>.vue
+/login、/setup、404 等        →  web/src/views/system/<页>.vue
+```
+
+三处必须同源，改一处就要改另外两处：
+
+1. **URL**：`router.js` 的 `path`
+2. **目录**：`web/src/views/<侧>/<域>/<子域>.vue`
+3. **导航**：`nav.js` 里域与子域的 `path` 字段（`projectNavGroups()` / `globalNavGroups()`）
+
+**域归属变动或拆分时，三处一并调整**：
+- 页面换域 → 移动文件 + 改 `router.js` 的 `path` + 改 `nav.js` 的 `path`（路由 `name` 尽量不变，`go()` 与深链都按 name 走）。
+- 一个域拆成两个 → 新增目录与路由（同一组件可用 `props` 区分，如 `Trunk.vue` 的 `scope`），`nav.js` 同步加子域。
+- 旧路径必须保留重定向（`router.js` 末尾的 redirect 表），不允许旧链接直接 404。
+
+当前项目侧域（`path`）：`overview`、`requirements`、`execution`、`goals-consensus`、`design`、`delivery`、`members`。
+当前平台侧域：`overview`、`timeline`、`consensus`、`members`、`llm`、`relay`、`setting`。
 
 ## 7. 导航
 
@@ -273,7 +301,8 @@ PageShell（标题 + 右侧「保存」）
 ## 8. 命名
 
 - 类名用 BEM：Block `.kebab-case`、Element `.block__element`（只允许一层 `__`）、状态 `.is-*` / `.has-*`。
-- 组件文件名用 PascalCase（`PageShell.vue`），页面文件名用 PascalCase（`TaskDetail.vue`）。
+- 组件文件名用 PascalCase（`PageShell.vue`）。
+- **页面文件名与 URL 子域同名、用 kebab-case**（`task-detail.vue`、`queue.vue`），与所在目录拼出完整 URL（见 §6.2）。
 - JS 文件用 camelCase（`api.js`、`nav.js`）。
 - 禁止 `.left1`、`.box2`、`.red-button` 这类位置/颜色/序号命名。
 
@@ -312,6 +341,7 @@ PageShell（标题 + 右侧「保存」）
 ## 11. 禁止事项
 
 - 不新增顶层目录（`stores/`、`lib/`、`tokens/`、`composables/` 等）。
+- 页面文件不允许堆在 `views/` 根下：必须按 `views/<侧>/<域>/<子域>.vue` 与 URL 对应（见 §6.2）。
 - 不在 `api.js` 之外 `fetch`。
 - 不改 `web/dist/`（构建产物）。
 - 不在组件里写裸色值/裸间距。
