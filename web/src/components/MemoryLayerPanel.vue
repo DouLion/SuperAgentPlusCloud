@@ -154,6 +154,48 @@ onMounted(load);
 
 <template>
   <div v-loading="loading">
+    <!-- 检索放最上面：不用滚过层契约才看见 -->
+    <div class="panel">
+      <div class="panel__head">
+        <span class="panel__title">在这一层里查</span>
+        <span class="panel__count">只搜这一层，不混其他层</span>
+        <div class="panel__tools">
+          <el-input
+            v-model="queryText"
+            clearable
+            size="small"
+            placeholder="关键词"
+            style="width: 280px"
+            @keyup.enter="runQuery"
+            @clear="runQuery"
+          />
+          <el-button size="small" type="primary" :loading="querying" @click="runQuery">查询</el-button>
+        </div>
+      </div>
+      <el-table v-if="queryResult && queryResult.items.length" :data="queryResult.items" size="small" border>
+        <el-table-column label="类型" width="110">
+          <template #default="{ row }">{{ row.type_label }}</template>
+        </el-table-column>
+        <el-table-column label="内容" min-width="320">
+          <template #default="{ row }">
+            <div>{{ row.title }}</div>
+            <div class="muted">{{ row.snippet }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="更新" width="150">
+          <template #default="{ row }">{{ formatTime(row.updated_at) }}</template>
+        </el-table-column>
+        <el-table-column label="打开" width="80">
+          <template #default="{ row }">
+            <el-button size="small" text type="primary" @click="goToItem(row)">打开</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-else-if="queryResult" class="muted" style="padding: 4px 2px">
+        这一层里没有匹配「{{ queryResult.query }}」的内容
+      </div>
+    </div>
+
     <el-alert v-if="error" type="error" show-icon :closable="false" :title="error" class="card-gap" />
 
     <el-alert v-if="layer" type="info" show-icon :closable="false" class="card-gap">
@@ -169,6 +211,48 @@ onMounted(load);
         </el-tag>
       </template>
     </el-alert>
+
+    <div class="panel">
+      <div class="panel__head">
+        <span class="panel__title">这一层的内容（{{ total }}）</span>
+        <span class="panel__count">
+          显示前 {{ items.length }} 条
+        </span>
+      </div>
+      <EmptyState
+        v-if="!items.length"
+        :description="isExternal
+          ? '这一层在外部存储里（EntireContext / MPAC / Git），Center 只登记规则'
+          : '这一层还没有内容'"
+        :height="'96px'"
+        :image-size="40"
+      />
+      <el-table v-else :data="items" size="small" border>
+        <el-table-column label="类型" width="110">
+          <template #default="{ row }">{{ row.type_label }}</template>
+        </el-table-column>
+        <el-table-column label="内容" min-width="320">
+          <template #default="{ row }">
+            <div>{{ row.title }}</div>
+            <div class="muted">{{ row.snippet }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag v-if="row.status" size="small" effect="plain">{{ row.status }}</el-tag>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="更新" width="150">
+          <template #default="{ row }">{{ formatTime(row.updated_at) }}</template>
+        </el-table-column>
+        <el-table-column label="打开" width="80">
+          <template #default="{ row }">
+            <el-button size="small" text type="primary" @click="goToItem(row)">打开</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
 
     <div v-if="layer" class="panel">
       <div class="panel__head">
@@ -223,60 +307,6 @@ onMounted(load);
           <span v-else class="muted">—</span>
         </el-descriptions-item>
       </el-descriptions>
-    </div>
-
-    <div class="panel">
-      <div class="panel__head">
-        <span class="panel__title">{{ queryResult ? '检索结果' : '这一层的内容' }}（{{ queryResult ? queryResult.total : total }}）</span>
-        <span class="panel__count">
-          {{ queryResult ? '只搜这一层' : `显示前 ${items.length} 条` }}
-        </span>
-        <div class="panel__tools">
-          <el-input
-            v-model="queryText"
-            clearable
-            size="small"
-            placeholder="在这一层里查"
-            style="width: 220px"
-            @keyup.enter="runQuery"
-            @clear="runQuery"
-          />
-          <el-button size="small" type="primary" :loading="querying" @click="runQuery">查询</el-button>
-        </div>
-      </div>
-      <EmptyState
-        v-if="!(queryResult ? queryResult.items.length : items.length)"
-        :description="queryResult
-          ? '这一层里没有匹配的内容'
-          : (isExternal ? '这一层在外部存储里（EntireContext / MPAC / Git），Center 只登记规则' : '这一层还没有内容')"
-        :height="'96px'"
-        :image-size="40"
-      />
-      <el-table v-else :data="queryResult ? queryResult.items : items" size="small" border>
-        <el-table-column label="类型" width="110">
-          <template #default="{ row }">{{ row.type_label }}</template>
-        </el-table-column>
-        <el-table-column label="内容" min-width="320">
-          <template #default="{ row }">
-            <div>{{ row.title }}</div>
-            <div class="muted">{{ row.snippet }}</div>
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag v-if="row.status" size="small" effect="plain">{{ row.status }}</el-tag>
-            <span v-else class="muted">—</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="更新" width="150">
-          <template #default="{ row }">{{ formatTime(row.updated_at) }}</template>
-        </el-table-column>
-        <el-table-column label="打开" width="80">
-          <template #default="{ row }">
-            <el-button size="small" text type="primary" @click="goToItem(row)">打开</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
     </div>
 
     <el-dialog v-model="policyDialog" title="设置保留策略" width="520px">
