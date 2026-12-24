@@ -67,6 +67,25 @@ node mcp-center/server.mjs
 | `sap_health` | `{}` | `GET /healthz` |
 | `sap_list_feedback` | `{ project_id?, kind?, status?, severity?, actor_id?, q?, limit?, offset? }` | `GET /feedback`（最多 20 条，保留 `counts` 状态计数） |
 
+### 直连数据库（只读，不经过 Center 的 HTTP 接口）
+
+| 工具 | 入参 | 行为 |
+|---|---|---|
+| `sap_db_sources` | `{ project_id? }` | 列出该项目可直接查的数据库源（SQLite / MySQL / 达梦），只给 `source_id` / 类型 / 目标，不给密码 |
+| `sap_db_tables` | `{ source_id?, project_id?, limit? }` | 列出表与视图（SQLite 读 `sqlite_master`；MySQL `SHOW TABLES`；达梦 `USER_TABLES`） |
+| `sap_db_schema` | `{ table, source_id?, project_id? }` | 列出列定义（列名 / 类型 / 可空 / 默认值 / 主键） |
+| `sap_db_query` | `{ sql, source_id?, project_id?, max_rows? }` | 执行一条只读 SQL |
+
+**只读是硬约束**（`db.mjs` 的 `guardSql`）：
+
+- 只放行 `SELECT` / `WITH` / `SHOW` / `DESC` / `DESCRIBE` / `EXPLAIN` / `PRAGMA table_info|table_list|index_list|index_info|database_list|foreign_key_list`；
+- 写关键字（`insert` / `update` / `delete` / `drop` / `alter` / `create` / `replace` / `truncate` / `attach` / `detach` / `load` / `vacuum` / `grant` / `revoke` / `call` / `exec` / `merge` …）一律拒绝，字符串字面量里的不算；
+- 多语句（分号）拒绝；`SELECT … INTO` 拒绝；
+- 没写 `LIMIT` 的 `SELECT` / `WITH` 自动补 `LIMIT`；
+- 最多返回 200 行、单元格截到 400 字符。
+
+**驱动**：SQLite 用 Node 内置 `node:sqlite`（零依赖）；MySQL / 达梦走本机客户端命令（`mysql` / `disql`），没有客户端时返回 `DB_CLIENT_MISSING`，不静默失败。连接信息由 Center 的内部接口下发（`GET /ai/data/db-sources`，需要 `x-sap-mcp-secret` 共享密钥），也可用环境变量 `SAP_DB_SOURCES`（JSON 数组）离线配置。
+
 只读工具统一做两件事：数组字段截到 ≤ 20 并给出 `truncated` / `next_offset`；递归剔除 `token` / `secret` / `password` / `api_key` / `credential` / `authorization` / `local_path` 字段（仓库只给名字与是否配置）。
 
 ### 写（必须 `SAP_TOKEN` + 可解析主体；带 `command_id`；失败返回 `{code,error,http_status}`）

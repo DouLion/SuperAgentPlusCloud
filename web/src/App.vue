@@ -9,6 +9,7 @@ import { projectNavGroups, globalNavGroups, go, shortId8, normalizeProjectId } f
 import { THEMES, currentTheme, toggleTheme } from './theme.js';
 import ActorPicker from './components/ActorPicker.vue';
 import FeedbackDialog from './components/FeedbackDialog.vue';
+import AssistantPet from './components/AssistantPet.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -408,7 +409,11 @@ const appVersion = computed(
 const feedbackProjectId = computed(() => selectedProjectId.value || '');
 /** 主题：两套变量在 styles.css，切换只改 <html data-theme>（theme.js）。 */
 const themeLabel = computed(
-  () => THEMES.find((one) => one.value === currentTheme.value)?.label || '浅宣纸',
+  () => THEMES.find((one) => one.value === currentTheme.value)?.label || '护眼',
+);
+/** 助手面板要显示项目名，不能把 prj_xxx 甩到界面上（web/AGENTS.md §10.1） */
+const navProjectName = computed(
+  () => projects.value.find((project) => project.project_id === navProjectId.value)?.name || '',
 );
 const feedbackActorId = computed(() => actorId.value || '');
 const feedbackPageUrl = computed(() => buildPageUrl());
@@ -576,7 +581,7 @@ function onFeedbackSuccess(payload) {
             </div>
           </el-popover>
 
-          <!-- 主题：浅宣纸 / 高对比度，两套变量在 styles.css 里 -->
+          <!-- 主题：护眼 / 醒目，两套变量在 styles.css 里 -->
           <el-tooltip :content="`主题：${themeLabel}（点击切换）`" placement="bottom">
             <el-button size="small" text @click="toggleTheme">
               <el-icon><Sunny v-if="currentTheme === 'paper'" /><Moon v-else /></el-icon>
@@ -627,6 +632,13 @@ function onFeedbackSuccess(payload) {
       :browser="feedbackBrowser"
       :app-version="appVersion"
       @success="onFeedbackSuccess"
+    />
+
+    <!-- 全局 AI 助手：所有页面常驻右下角，点开可对话 / 传会议记录 / 写手册 / 录需求 -->
+<AssistantPet
+      v-if="!bareLayout"
+      :project-id="navProjectId"
+      :project-name="navProjectName"
     />
   </el-container>
 </template>

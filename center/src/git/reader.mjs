@@ -13,7 +13,7 @@ const MAX_BUFFER = 16 * 1024 * 1024;
 const FIELD = '\u001f';
 
 /** 执行一条只读 git 命令，把失败翻译成稳定错误码。 */
-async function git(cwd, args) {
+async function git(cwd, args, options = {}) {
   try {
     const { stdout } = await run('git', ['-C', cwd, ...args], {
       timeout: TIMEOUT_MS,
@@ -28,9 +28,38 @@ async function git(cwd, args) {
     if (error?.killed || error?.signal === 'SIGTERM' || error?.code === 'ETIMEDOUT') {
       throw codedError('GIT_TIMEOUT', `git ${args[0]} 超时`, 504);
     }
+    // git grep 没有命中时退出码是 1，不算失败
+    if (options.allowExitOne && error?.code === 1) return String(error.stdout || '');
     const stderr = String(error?.stderr || error?.message || '').trim();
     throw codedError('GIT_COMMAND_FAILED', `git ${args[0]} 执行失败：${stderr.slice(0, 300)}`, 502);
   }
+}
+
+/** 只允许安全的 git 引用（分支 / tag / HEAD / 短 sha），拒绝以 - 开头的选项注入。 */
+function safeGitRef(value = 'HEAD') {
+  const ref = String(value ?? 'HEAD').trim() || 'HEAD';
+  if (!/^[A-Za-z0-9._/-]{1,120}$/.test(ref) || ref.startsWith('-') || ref.includes('..')) {
+    throw codedError('GIT_REF_INVALID', `非法的 git 引用：${clipForError(ref)}`, 400);
+  }
+  return ref;
+}
+
+function clipForError(value) {
+  return String(value).slice(0, 80);
+}
+
+/** 只允许仓库内的相对路径；拒绝绝对路径、盘符、.. 与空字节。 */
+function safeGitPath(value) {
+  const filePath = String(value ?? '').replace(/\\/g, '/').trim();
+  if (!filePath || filePath.startsWith('/') || /^[A-Za-z]:/.test(filePath)
+    || filePath.includes('\0') || filePath.includes(':')) {
+    throw codedError('GIT_PATH_INVALID', `非法的仓库内路径：${clipForError(filePath)}`, 400);
+  }
+  const segments = filePath.split('/');
+  if (segments.some((one) => one === '' || one === '.' || one === '..')) {
+    throw codedError('GIT_PATH_INVALID', `非法的仓库内路径：${clipForError(filePath)}`, 400);
+  }
+  return filePath;
 }
 
 /** 路径存在且是 git 工作区；否则抛出对应 400。 */
@@ -69,7 +98,7 @@ export async function readBranches({ path }) {
 export async function readCommits({ path, branch = 'HEAD', limit = 200, since } = {}) {
   await isGitRepo(path);
   const max = Math.min(Math.max(Number(limit) || 200, 1), 1000);
-  const args = ['log', String(branch || 'HEAD'), `--max-count=${max}`];
+  const args = ['log', safeGitRef(branch), `--max-count=${max}`];
   if (since) args.push(`--since=${since}`);
   args.push(`--pretty=format:%H${FIELD}%an${FIELD}%ae${FIELD}%cI${FIELD}%s`, '--name-only');
 
@@ -99,4 +128,26 @@ export async function readCommits({ path, branch = 'HEAD', limit = 200, since } 
   }
 
   return commits;
+}
+
+/** 读取某个引用下的单个仓库文件（`git show ref:path`），只读，不写工作区。 */
+export async function readFileAt({ path, filePath, ref = 'HEAD' } = {}) {
+  await isGitRepo(path);
+  const target = `${safeGitRef(ref)}:${safeGitPath(filePath)}`;
+  return git(path, ['show', target]);
+}
+
+/**
+ * 在某个引用的受版本控制文件中全文搜索（git grep -F -i）。
+ * 返回原始匹配行（path:line:text）；没有命中返回空串。
+ */
+export async function searchGit({ path, q, ref = 'HEAD' } = {}) {
+  await isGitRepo(path);
+  const query = String(q ?? '');
+  if (query.trim() === '') throw codedError('GIT_QUERY_REQUIRED', '缺少搜索词', 400);
+  if (query.length > 200) throw codedError('GIT_QUERY_TOO_LONG', '搜索词太长（最多 200 字）', 400);
+  const target = safeGitRef(ref);
+  return git(path, ['grep', '-n', '-I', '-F', '-i', '--max-count=5', '-e', query, target, '--'], {
+    allowExitOne: true,
+  });
 }

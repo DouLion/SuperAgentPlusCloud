@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_DB_PATH } from './db/store.mjs';
 
@@ -33,9 +34,11 @@ export const DEFAULT_CONFIG = Object.freeze({
   }),
   security: Object.freeze({
     auth_mode: 'optional',
-  // 默认 on：非项目成员只能看，不能参与开发/提需求（负责人确认的规则）。
-  role_enforcement: 'on',
+    // 默认 on：非项目成员只能看，不能参与开发/提需求（负责人确认的规则）。
+    role_enforcement: 'on',
   }),
+  // MCP 内部接口共享密钥：MCP 进程用它取数据库连接信息（普通接口拿不到密码）。
+  mcp: Object.freeze({ secret: '' }),
 });
 
 /** 前端构建产物默认目录：center/../web/dist。 */
@@ -194,6 +197,27 @@ export function setActiveLlmModel(model) {
 
 export function getActiveLlmModel() {
   return activeLlm ? { ...activeLlm } : null;
+}
+
+/** 读取模型配置：环境变量 > 已选模型 > config.json。 */
+/**
+ * MCP 共享密钥：环境变量优先；没有就在 config.json 里生成一次并持久化。
+ * 只用于本机 Center ↔ MCP 进程之间的内部接口，不对外暴露。
+ */
+export function mcpSecret(env = process.env) {
+  const fromEnv = String(env.SAP_MCP_SECRET || '').trim();
+  if (fromEnv) return fromEnv;
+  // 直接读文件：mergeConfig 只认 DEFAULT_CONFIG 里已有的键，新加的 mcp 段不会并进来
+  const existing = String(readConfigFile(env).values?.mcp?.secret || '').trim();
+  if (existing) return existing;
+  const generated = randomBytes(24).toString('hex');
+  try {
+    writeConfigFile({ mcp: { secret: generated } }, env);
+  } catch {
+    // 写配置失败（只读盘）时退回进程内常量，至少单机可用
+    return generated;
+  }
+  return generated;
 }
 
 /** 读取模型配置：环境变量 > 已选模型 > config.json。 */

@@ -68,7 +68,8 @@ function ensureColumn(db, table, column, definition) {
 
 function ensureContractOrchestrationSuggestionKind(db) {
   const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'ai_suggestions'").get();
-  if (!row?.sql || row.sql.includes('judgment_split')) return;
+  const required = ['judgment_split', 'memory_brief', 'memory_lookup', 'memory_chat', 'agent_draft'];
+  if (!row?.sql || required.every((kind) => row.sql.includes(kind))) return;
   db.exec('PRAGMA foreign_keys = OFF');
   db.exec('BEGIN');
   try {
@@ -76,7 +77,8 @@ function ensureContractOrchestrationSuggestionKind(db) {
       suggestion_id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
       requirement_id TEXT, change_id TEXT,
       kind TEXT NOT NULL CHECK (kind IN
-        ('assessment','task_plan','impact','contract_orchestration','judgment_split')),
+        ('assessment','task_plan','impact','contract_orchestration','judgment_split',
+         'memory_brief','memory_lookup','memory_chat','agent_draft')),
       payload TEXT NOT NULL, raw_response TEXT, model TEXT, created_at TEXT NOT NULL
     )`);
     db.exec(`INSERT INTO ai_suggestions_t14
@@ -87,6 +89,49 @@ function ensureContractOrchestrationSuggestionKind(db) {
     db.exec('CREATE INDEX idx_ai_suggestions_project ON ai_suggestions (project_id)');
     db.exec('CREATE INDEX idx_ai_suggestions_requirement ON ai_suggestions (requirement_id)');
     db.exec('CREATE INDEX idx_ai_suggestions_change ON ai_suggestions (change_id)');
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
+/**
+ * 数据源类型扩展：http → http / sqlite / mysql / dm。
+ * 旧库的 CHECK 约束里没有数据库类型，重建表并保留历史行。
+ */
+function ensureDataSourceKinds(db) {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'project_data_sources'").get();
+  if (!row?.sql || row.sql.includes("'sqlite'")) return;
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TABLE project_data_sources_mcp (
+      source_id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects (project_id),
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'http'
+        CHECK (kind IN ('http', 'sqlite', 'mysql', 'dm')),
+      base_url TEXT NOT NULL,
+      auth_mode TEXT NOT NULL DEFAULT 'none'
+        CHECK (auth_mode IN ('none', 'bearer', 'header')),
+      auth_config TEXT NOT NULL DEFAULT '{}',
+      description TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`);
+    db.exec(`INSERT INTO project_data_sources_mcp
+      SELECT source_id, project_id, name, kind, base_url, auth_mode, auth_config,
+             description, enabled, created_by, created_at, updated_at
+      FROM project_data_sources`);
+    db.exec('DROP TABLE project_data_sources');
+    db.exec('ALTER TABLE project_data_sources_mcp RENAME TO project_data_sources');
+    db.exec('CREATE UNIQUE INDEX uq_project_data_sources_name ON project_data_sources (project_id, name)');
+    db.exec('CREATE INDEX idx_project_data_sources_project ON project_data_sources (project_id, enabled)');
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -345,8 +390,9 @@ export function migrate(db = openStore()) {
   for (const [table, column] of ACTOR_TYPE_COLUMNS) {
     ensureColumn(db, table, column, 'TEXT');
   }
-  ensureContractOrchestrationSuggestionKind(db);
-  ensureDefinitionEventTypes(db);
+ensureContractOrchestrationSuggestionKind(db);
+ensureDataSourceKinds(db);
+ensureDefinitionEventTypes(db);
   ensureClaimLeaseColumns(db);
   ensureImpactSourceColumns(db);
   // 依赖 source_type/source_id 的索引必须在补列之后创建，否则旧库会因缺列启动失败。

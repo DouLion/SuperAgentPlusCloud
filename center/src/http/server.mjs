@@ -30,6 +30,7 @@ import { ROUTES as NOTIFICATION_ROUTES } from './routes/notifications.mjs';
 import { ROUTES as ADMIN_ROUTES } from './routes/admin.mjs';
 import { ROUTES as INTEGRATION_ROUTES } from './routes/integrations.mjs';
 import { ROUTES as REPOSITORY_ROUTES } from './routes/repositories.mjs';
+import { ROUTES as DATA_SOURCE_ROUTES } from './routes/data-sources.mjs';
 import { ROUTES as DIAGRAM_ROUTES } from './routes/diagrams.mjs';
 import { ROUTES as QUESTION_ROUTES } from './routes/questions.mjs';
 import { ROUTES as JUDGMENT_ROUTES } from './routes/judgments.mjs';
@@ -148,7 +149,8 @@ export const ROUTES = [
   ...NOTIFICATION_ROUTES,
   ...ADMIN_ROUTES,
   ...INTEGRATION_ROUTES,
-  ...REPOSITORY_ROUTES,
+...REPOSITORY_ROUTES,
+...DATA_SOURCE_ROUTES,
   ...DIAGRAM_ROUTES,
   ...QUESTION_ROUTES,
   ...JUDGMENT_ROUTES,

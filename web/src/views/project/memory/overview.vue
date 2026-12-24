@@ -12,12 +12,14 @@ import { hrefToPath, shortId8 } from '../../../nav.js';
 import { copyText } from '../../../ids.js';
 import EmptyState from '../../../components/EmptyState.vue';
 import StatusTag from '../../../components/StatusTag.vue';
+import MemoryFindPanel from '../../../components/MemoryFindPanel.vue';
+import MemoryChatPanel from '../../../components/MemoryChatPanel.vue';
 
 const route = useRoute();
 const router = useRouter();
 
-/** 项目 ID 来自路由：/project/:id/memory 深链可直接刷新。 */
-const projectId = computed(() => String(route.params?.id || ''));
+/** 项目 ID：兼容旧深链 /project/:id/memory，现路径从 ?project_id= 取。 */
+const projectId = computed(() => String(route.params?.id || route.query?.project_id || ''));
 
 const loading = ref(false);
 const registry = ref(null);
@@ -634,6 +636,10 @@ onMounted(load);
         命中 {{ queryResult.total }} 条，显示前 {{ queryResult.items.length }} 条
       </div>
     </div>
+
+    <!-- AI 记忆协同：用一句话找回已存在的需求（只读建议，不改业务状态） -->
+    <MemoryChatPanel :project-id="projectId" />
+    <MemoryFindPanel :project-id="projectId" />
 
     <!-- 管理面：看（分层存量/更新/缺口）→ 改（补理由/补来源/标记过期）→ 管（保留策略/导出/归档） -->
     <div class="panel">

@@ -19,6 +19,7 @@ import StatusTag from '../../../components/StatusTag.vue';
 import SuggestionCard from '../../../components/SuggestionCard.vue';
 import EmptyState from '../../../components/EmptyState.vue';
 import IdText from '../../../components/IdText.vue';
+import MemoryBriefPanel from '../../../components/MemoryBriefPanel.vue';
 import { go, memoryTarget } from '../../../nav.js';
 import { useMemoryReturn } from '../../../memory-link.js';
 
@@ -706,6 +707,9 @@ onBeforeUnmount(clearFocus);
           :title="`等级被调整：提交者自报 ${requirement.claimed_level}，最终 ${requirement.final_level}`"
         />
       </div>
+
+      <!-- 记忆协同：接手人先看带出处的简报，再决定信不信、做什么 -->
+      <MemoryBriefPanel :requirement-id="requirementId" />
 
       <el-row :gutter="16">
         <el-col :xs="24" :lg="14">

@@ -311,6 +311,32 @@ export const api = {
   // 记忆管理面：分层总览 / 缺口处理 / 保留策略 / 导出与归档。
   getMemoryOverview: (query) => request('GET', `/memory/overview${queryString(query)}`),
   searchMemory: (query) => request('GET', `/memory/search${queryString(query)}`),
+  // AI 记忆协同：用一句话描述，从各记忆层找回可能已存在的需求（候选不依赖模型，模型判断后落建议）。
+  findMemoryByDescription: (input) => request('POST', '/memory/assist/find', input),
+  // AI 记忆问答：多轮对话，回答只基于项目记忆并带引用（历史由前端保存）。
+  chatWithMemory: (input) => request('POST', '/memory/assist/chat', input),
+  // 项目数据源：AI 助手能查的业务数据（连接信息 + 白名单动作）
+  listDataSources: (projectId) =>
+    request('GET', `/ai/data/sources${queryString({ project_id: projectId })}`),
+  createDataSource: (input) => request('POST', '/ai/data/sources', input),
+  updateDataSource: (id, input) =>
+    request('PATCH', `/ai/data/sources/${encodeURIComponent(id)}`, input),
+  deleteDataSource: (id) =>
+    request('DELETE', `/ai/data/sources/${encodeURIComponent(id)}`),
+  createDataEndpoint: (sourceId, input) =>
+    request('POST', `/ai/data/sources/${encodeURIComponent(sourceId)}/endpoints`, input),
+  updateDataEndpoint: (id, input) =>
+    request('PATCH', `/ai/data/endpoints/${encodeURIComponent(id)}`, input),
+  deleteDataEndpoint: (id) =>
+    request('DELETE', `/ai/data/endpoints/${encodeURIComponent(id)}`),
+  listDataEndpoints: (projectId) =>
+    request('GET', `/ai/data/endpoints${queryString({ project_id: projectId })}`),
+  queryData: (input) => request('POST', '/ai/data/query', input),
+  // AI 助手草稿（操作手册 / 需求草稿）：列出与人工采纳
+  listAgentDrafts: (projectId) =>
+    request('GET', `/ai/agent/drafts${queryString({ project_id: projectId })}`),
+  adoptAgentDraft: (draftId, input) =>
+    request('POST', `/ai/agent/drafts/${encodeURIComponent(draftId)}/adopt`, input),
   getMemoryLayerItems: (query) => request('GET', `/memory/layer-items${queryString(query)}`),
   platformMemoryOverview: () => request('GET', '/memory/platform-overview'),
   getMemoryPolicy: (query) => request('GET', `/memory/policy${queryString(query)}`),
@@ -340,6 +366,8 @@ export const api = {
 
   getAiHealth: () => request('GET', '/ai/health'),
   adviseRequirement: (id) => request('POST', `/requirements/${encodeURIComponent(id)}/advice`, {}),
+  memoryBriefRequirement: (id) =>
+    request('POST', `/requirements/${encodeURIComponent(id)}/memory-brief`, {}),
   planRequirement: (id) => request('POST', `/requirements/${encodeURIComponent(id)}/plan`, {}),
 
   // 判断点（方向性需求逐条裁决）

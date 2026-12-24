@@ -16,6 +16,12 @@
 
 import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import {
+  DbGuardError,
+  describeTable,
+  listTables,
+  queryDatabase,
+} from './db.mjs';
 
 export const SERVER_NAME = 'sap-center';
 export const SERVER_VERSION = '0.1.0';
@@ -76,10 +82,22 @@ export class CenterRequestError extends Error {
 export function resolveConfig(env = process.env) {
   const raw = String(env?.CENTER_URL || DEFAULT_CENTER_URL).trim() || DEFAULT_CENTER_URL;
   const timeout = Number(env?.CENTER_TIMEOUT_MS);
+  let dbSources = null;
+  const dbRaw = String(env?.SAP_DB_SOURCES || '').trim();
+  if (dbRaw) {
+    try {
+      const parsed = JSON.parse(dbRaw);
+      dbSources = Array.isArray(parsed) ? parsed : parsed?.sources ?? null;
+    } catch {
+      dbSources = null;
+    }
+  }
   return {
     centerUrl: raw.replace(/\/+$/, ''),
     token: String(env?.SAP_TOKEN || '').trim(),
     actorId: String(env?.SAP_ACTOR_ID || '').trim(),
+    mcpSecret: String(env?.SAP_MCP_SECRET || '').trim(),
+    dbSources,
     timeoutMs: Number.isInteger(timeout) && timeout > 0 ? timeout : DEFAULT_TIMEOUT_MS,
   };
 }
@@ -1041,6 +1059,95 @@ const TOOLS = [
       );
     },
   },
+
+  /* ── 直连数据库（只读）：不经过 Center 的 HTTP 接口 ─────────────── */
+  {
+    name: 'sap_db_sources',
+    description: `列出当前项目可以直接查的数据库源（SQLite / MySQL / 达梦），返回 source_id、类型、库名/文件与只读状态。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…）；缺省用 SAP_DB_SOURCES 里的项目' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const sources = await resolveDbSources(optionalString(args, 'project_id'), ctx);
+      return {
+        sources: sources.map((one) => ({
+          source_id: one.source_id,
+          name: one.name,
+          kind: one.kind,
+          target: one.kind === 'sqlite' ? one.path || one.base_url : `${one.host}:${one.port || 3306}/${one.schema || ''}`,
+          read_only: true,
+          enabled: one.enabled !== false,
+        })),
+      };
+    },
+  },
+  {
+    name: 'sap_db_tables',
+    description: `列出数据库源里的表 / 视图（只读）。用于先摸清有哪些表再写 SQL。`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        source_id: { type: 'string', description: '数据库源 ID；只有一个源时可省略' },
+        project_id: { type: 'string', description: '项目 ID' },
+        limit: { type: 'integer', description: '返回条数上限（≤200）' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const source = await requireDbSource(args, ctx);
+      const result = await listTables(source, { maxRows: optionalInt(args, 'limit') });
+      return { source_id: source.source_id, ...result };
+    },
+  },
+  {
+    name: 'sap_db_schema',
+    description: `看一张表的列定义（列名、类型、是否可空、主键）。写 SQL 前先查它，别猜字段。`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        table: { type: 'string', description: '表名（区分大小写的按库里的原样写）' },
+        source_id: { type: 'string', description: '数据库源 ID；只有一个源时可省略' },
+        project_id: { type: 'string', description: '项目 ID' },
+      },
+      required: ['table'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const source = await requireDbSource(args, ctx);
+      const result = await describeTable(source, requireString(args, 'table'), { maxRows: 200 });
+      return { source_id: source.source_id, table: args.table, ...result };
+    },
+  },
+  {
+    name: 'sap_db_query',
+    description: `直接对数据库执行一条只读 SQL（SQLite 用 Node 内置驱动，MySQL/达梦走本机客户端）。只允许 SELECT / WITH / SHOW / DESC / EXPLAIN；写操作、多语句、SELECT…INTO 一律拒绝；没写 LIMIT 会自动补。`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sql: { type: 'string', description: '只读 SQL，单条，最多 4000 字符' },
+        source_id: { type: 'string', description: '数据库源 ID；只有一个源时可省略' },
+        project_id: { type: 'string', description: '项目 ID' },
+        max_rows: { type: 'integer', description: '返回行数上限（≤200，默认 200）' },
+      },
+      required: ['sql'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const source = await requireDbSource(args, ctx);
+      const result = await queryDatabase(source, requireString(args, 'sql'), {
+        maxRows: optionalInt(args, 'max_rows'),
+      });
+      return { source_id: source.source_id, ...result };
+    },
+  },
 ];
 
 /** 工具清单（MCP tools/list 用）。 */
@@ -1051,6 +1158,96 @@ export function listTools() {
     inputSchema,
     outputSchema,
   }));
+}
+
+/* ── 直连数据库（只读） ───────────────────────────────────────────── */
+
+/**
+ * 取这个项目的数据库源。
+ * 优先问 Center（内部接口，带共享密钥，返回完整连接信息）；
+ * 拿不到时回落到环境变量 SAP_DB_SOURCES（JSON 数组），便于单机/离线使用。
+ */
+async function resolveDbSources(projectId, ctx) {
+  if (Array.isArray(ctx.config.dbSources)) {
+    return ctx.config.dbSources.filter(
+      (one) => !projectId || one.project_id === projectId || !one.project_id,
+    );
+  }
+
+  if (!ctx.config.mcpSecret) {
+    throw new ToolFailure({
+      code: 'DB_SECRET_MISSING',
+      error: 'Center 未给 MCP 下发共享密钥（SAP_MCP_SECRET），无法读取数据库连接信息',
+      httpStatus: 500,
+    });
+  }
+
+  let response;
+  try {
+    response = await ctx.fetchImpl(
+      `${ctx.config.centerUrl}${API_PREFIX}/ai/data/db-sources${queryString({ project_id: projectId })}`,
+      {
+        headers: {
+          accept: 'application/json',
+          [PROTOCOL_VERSION_HEADER]: CENTER_PROTOCOL_VERSION,
+          'x-sap-mcp-secret': ctx.config.mcpSecret,
+        },
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+          ? AbortSignal.timeout(ctx.config.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+          : undefined,
+      },
+    );
+  } catch (err) {
+    throw new ToolFailure({
+      code: 'DB_SOURCES_UNREACHABLE',
+      error: `取数据库源失败：${err?.message ?? err}`,
+      httpStatus: 502,
+    });
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new ToolFailure({
+      code: data?.code ?? 'DB_SOURCES_ERROR',
+      error: data?.error ?? `Center 返回 ${response.status}`,
+      httpStatus: response.status,
+    });
+  }
+  return Array.isArray(data?.sources) ? data.sources : [];
+}
+
+async function requireDbSource(args, ctx) {
+  const projectId = optionalString(args, 'project_id');
+  const sourceId = optionalString(args, 'source_id');
+  const sources = await resolveDbSources(projectId, ctx);
+  if (sources.length === 0) {
+    throw new ToolFailure({
+      code: 'DB_SOURCE_EMPTY',
+      error: '这个项目还没有登记数据库源（可在 Center 的「数据源」页添加 SQLite / MySQL / 达梦）',
+      httpStatus: 404,
+    });
+  }
+  if (!sourceId) {
+    if (sources.length === 1) return sources[0];
+    throw new ToolArgumentError(
+      `该项目有 ${sources.length} 个数据库源，请给 source_id：${sources.map((one) => `${one.source_id}(${one.name})`).join('、')}`,
+    );
+  }
+  const found = sources.find((one) => one.source_id === sourceId);
+  if (!found) {
+    throw new ToolFailure({
+      code: 'DB_SOURCE_NOT_FOUND',
+      error: `数据库源不存在：${sourceId}`,
+      httpStatus: 404,
+    });
+  }
+  return found;
+}
+
+function dbFailure(err) {
+  if (err instanceof DbGuardError) {
+    return failureResult({ code: err.code, error: err.message, httpStatus: 400 });
+  }
+  return null;
 }
 
 /* ── 写工具辅助 ───────────────────────────────────────────────────── */
@@ -1172,6 +1369,9 @@ export async function callTool(name, args, options = {}) {
     }
     if (err instanceof CenterRequestError) {
       return failureResult({ code: err.code ?? 'CENTER_ERROR', error: err.message, httpStatus: err.status });
+    }
+    if (err instanceof DbGuardError) {
+      return failureResult({ code: err.code, error: err.message, httpStatus: 400 });
     }
     return failureResult({
       code: 'TOOL_ERROR',

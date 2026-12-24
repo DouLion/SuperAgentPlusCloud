@@ -186,3 +186,73 @@ export async function chatWithRaw({ system, user, responseFormatJson = true } = 
   }
   return { data, raw: content };
 }
+
+/**
+ * 原生工具调用的一轮对话（OpenAI 兼容 /chat/completions 的 tools / tool_calls）。
+ * 不强制 response_format（与 tools 同用时部分服务不兼容）。
+ * @returns {Promise<{ message: object, raw: string }>} message 可能带 tool_calls
+ */
+export async function chatToolTurn({ messages, tools = [], toolChoice = 'auto' } = {}) {
+  if (!aiConfigured()) {
+    throw aiError(
+      'AI_NOT_CONFIGURED',
+      'Center 未配置模型：请设置 SAP_LLM_BASE_URL 与 SAP_LLM_API_KEY',
+    );
+  }
+
+  const { base_url: baseUrl, api_key: apiKey, model, timeout_ms: timeoutMs } = llmConfig();
+  const body = {
+    model,
+    messages,
+    ...(tools.length ? { tools, tool_choice: toolChoice } : {}),
+  };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+  try {
+    response = await globalThis.fetch(`${baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw aiError('AI_REQUEST_FAILED', `模型请求超时（${timeoutMs}ms）`);
+    }
+    throw aiError('AI_REQUEST_FAILED', `模型请求失败：${err.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!response.ok) {
+    let detail = '';
+    try {
+      detail = (await response.text()).trim();
+    } catch {
+      detail = '';
+    }
+    throw aiError(
+      'AI_REQUEST_FAILED',
+      `模型服务返回 HTTP ${response.status}${detail ? `：${detail}` : ''}`,
+    );
+  }
+
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw aiError('AI_BAD_RESPONSE', '模型响应不是合法 JSON');
+  }
+  const message = payload && payload.choices && payload.choices[0]
+    ? payload.choices[0].message
+    : undefined;
+  if (!message || typeof message !== 'object') {
+    throw aiError('AI_BAD_RESPONSE', '模型响应缺少 choices[0].message');
+  }
+  return { message, raw: JSON.stringify(message) };
+}

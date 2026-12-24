@@ -145,6 +145,10 @@ export const AI_SUGGESTION_KINDS = [
   'impact',
   'contract_orchestration',
   'judgment_split',
+  'memory_brief',
+  'memory_lookup',
+  'memory_chat',
+  'agent_draft',
 ];
 
 /** 约定包 / 编排模板共用版本状态。 */

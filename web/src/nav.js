@@ -312,6 +312,7 @@ export function projectNavGroups() {
         { name: 'contracts', path: 'contracts', title: '契约与制品' },
         { name: 'materials', path: 'materials', title: '材料与提取' },
         { name: 'diagrams', path: 'diagrams', title: '流程图' },
+        { name: 'data-sources', path: 'data-sources', title: '数据源' },
       ],
     },
     {

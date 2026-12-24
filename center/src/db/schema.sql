@@ -336,7 +336,8 @@ CREATE TABLE IF NOT EXISTS ai_suggestions (
   requirement_id TEXT,
   change_id      TEXT,
   kind           TEXT NOT NULL CHECK (kind IN (
-                   'assessment', 'task_plan', 'impact', 'contract_orchestration', 'judgment_split'
+                   'assessment', 'task_plan', 'impact', 'contract_orchestration', 'judgment_split',
+                   'memory_brief', 'memory_lookup', 'memory_chat', 'agent_draft'
                  )),
   payload        TEXT NOT NULL,
   raw_response   TEXT,
@@ -732,6 +733,51 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_project_repositories_url
   ON project_repositories (project_id, url);
 CREATE INDEX IF NOT EXISTS idx_project_repositories_project
   ON project_repositories (project_id, status);
+
+-- 项目数据源：AI 助手「有手有脚」的数据入口。
+-- 只登记连接信息（地址 + 鉴权），真正的查询由 Center 服务端发起，模型只看到工具名和结果。
+CREATE TABLE IF NOT EXISTS project_data_sources (
+  source_id     TEXT PRIMARY KEY,
+  project_id    TEXT NOT NULL REFERENCES projects (project_id),
+  name          TEXT NOT NULL,
+  kind          TEXT NOT NULL DEFAULT 'http'
+                CHECK (kind IN ('http', 'sqlite', 'mysql', 'dm')),
+  base_url      TEXT NOT NULL,
+  auth_mode     TEXT NOT NULL DEFAULT 'none'
+                CHECK (auth_mode IN ('none', 'bearer', 'header')),
+  auth_config   TEXT NOT NULL DEFAULT '{}',
+  description   TEXT,
+  enabled       INTEGER NOT NULL DEFAULT 1,
+  created_by    TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_data_sources_name
+  ON project_data_sources (project_id, name);
+CREATE INDEX IF NOT EXISTS idx_project_data_sources_project
+  ON project_data_sources (project_id, enabled);
+
+-- 数据源里可被 AI 调用的「查询动作」：只允许白名单里的 path，模型不能自己拼 URL。
+CREATE TABLE IF NOT EXISTS project_data_endpoints (
+  endpoint_id   TEXT PRIMARY KEY,
+  source_id     TEXT NOT NULL REFERENCES project_data_sources (source_id),
+  project_id    TEXT NOT NULL REFERENCES projects (project_id),
+  name          TEXT NOT NULL,
+  method        TEXT NOT NULL DEFAULT 'GET'
+                CHECK (method IN ('GET', 'POST')),
+  path          TEXT NOT NULL,
+  summary       TEXT,
+  param_schema  TEXT NOT NULL DEFAULT '{}',
+  result_hint   TEXT,
+  enabled       INTEGER NOT NULL DEFAULT 1,
+  created_at    TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_data_endpoints_name
+  ON project_data_endpoints (project_id, name);
+CREATE INDEX IF NOT EXISTS idx_project_data_endpoints_source
+  ON project_data_endpoints (source_id, enabled);
 
 -- 外部工具只读事实（G 枝）------------------------------------------------------
 -- 外部事实只是证据：可以引用、可以关联到任务，但不改变任何业务状态。
