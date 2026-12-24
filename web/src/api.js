@@ -332,6 +332,9 @@ export const api = {
   listDataEndpoints: (projectId) =>
     request('GET', `/ai/data/endpoints${queryString({ project_id: projectId })}`),
   queryData: (input) => request('POST', '/ai/data/query', input),
+  // 运行期配置：除 SAP_CENTER_PORT/HOST/DB 之外的配置都在数据库里
+  listSettings: () => request('GET', '/settings'),
+  updateSettings: (values) => request('PATCH', '/settings', { values }),
   // AI 助手草稿（操作手册 / 需求草稿）：列出与人工采纳
   listAgentDrafts: (projectId) =>
     request('GET', `/ai/agent/drafts${queryString({ project_id: projectId })}`),

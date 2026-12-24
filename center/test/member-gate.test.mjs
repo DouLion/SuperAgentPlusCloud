@@ -11,6 +11,7 @@ import { addMember, issueCredential } from '../src/db/actors.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
 import { assertProjectMember } from '../src/auth/policy.mjs';
 import { createServer } from '../src/server.mjs';
+import { testSettings } from './setup-env.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-member-gate-${process.pid}-${Date.now()}.db`);
 let db;
@@ -22,10 +23,10 @@ let outsider;
 let outsider2;
 let project;
 
-const ORIGINAL_ENV = process.env.SAP_ROLE_ENFORCEMENT;
+const ORIGINAL_ENV = testSettings['security.role_enforcement'];
 
 test.before(async () => {
-  process.env.SAP_ROLE_ENFORCEMENT = 'on';
+  testSettings['security.role_enforcement'] = 'on';
   db = openStore(dbPath);
   admin = createActor(db, { type: 'human', display_name: '管理员', is_admin: 1, username: 'admin' });
   owner = createActor(db, { type: 'human', display_name: '项目负责人', username: 'owner' });
@@ -43,8 +44,7 @@ test.before(async () => {
 test.after(async () => {
   await new Promise((resolve) => server.close(resolve));
   db.close();
-  if (ORIGINAL_ENV === undefined) delete process.env.SAP_ROLE_ENFORCEMENT;
-  else process.env.SAP_ROLE_ENFORCEMENT = ORIGINAL_ENV;
+  testSettings['security.role_enforcement'] = ORIGINAL_ENV;
   await import('node:fs/promises').then((fs) => fs.rm(dbPath, { force: true }));
 });
 
@@ -80,12 +80,12 @@ test('门禁：项目成员可以写，非成员被拒，管理员放行', () =>
 });
 
 test('门禁：开关关闭时整条规则不生效', () => {
-  process.env.SAP_ROLE_ENFORCEMENT = 'off';
+  testSettings['security.role_enforcement'] = 'off';
   try {
     const outsiderToken = issueCredential(db, outsider.actor_id, {}).token;
     assert.equal(assertProjectMember(db, reqWith(outsiderToken), project.project_id).member, true);
   } finally {
-    process.env.SAP_ROLE_ENFORCEMENT = 'on';
+    testSettings['security.role_enforcement'] = 'on';
   }
 });
 

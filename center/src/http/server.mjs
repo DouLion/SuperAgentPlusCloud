@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { WEB_DIST } from '../config.mjs';
+import { webDist } from '../config.mjs';
 import { ROUTES as PROJECT_ROUTES } from './routes/projects.mjs';
 import { ROUTES as TRUNK_ROUTES } from './routes/trunk.mjs';
 import { ROUTES as CHANGE_ROUTES } from './routes/changes.mjs';
@@ -31,6 +31,7 @@ import { ROUTES as ADMIN_ROUTES } from './routes/admin.mjs';
 import { ROUTES as INTEGRATION_ROUTES } from './routes/integrations.mjs';
 import { ROUTES as REPOSITORY_ROUTES } from './routes/repositories.mjs';
 import { ROUTES as DATA_SOURCE_ROUTES } from './routes/data-sources.mjs';
+import { ROUTES as SETTINGS_ROUTES } from './routes/settings.mjs';
 import { ROUTES as DIAGRAM_ROUTES } from './routes/diagrams.mjs';
 import { ROUTES as QUESTION_ROUTES } from './routes/questions.mjs';
 import { ROUTES as JUDGMENT_ROUTES } from './routes/judgments.mjs';
@@ -151,6 +152,7 @@ export const ROUTES = [
   ...INTEGRATION_ROUTES,
 ...REPOSITORY_ROUTES,
 ...DATA_SOURCE_ROUTES,
+...SETTINGS_ROUTES,
   ...DIAGRAM_ROUTES,
   ...QUESTION_ROUTES,
   ...JUDGMENT_ROUTES,
@@ -212,8 +214,8 @@ npm --prefix web run build</pre>
 </body>
 </html>`;
 
-/** 把 URL pathname 解析为 WEB_DIST 内的安全相对路径；越界返回 null。 */
-function resolveSafePath(pathname) {
+/** 把 URL pathname 解析为前端产物目录内的安全相对路径；越界返回 null。 */
+function resolveSafePath(pathname, dist) {
   let decoded;
   try {
     decoded = decodeURIComponent(pathname);
@@ -222,8 +224,8 @@ function resolveSafePath(pathname) {
   }
   const normalized = path.normalize(decoded).replace(/^[/\\]+/, '');
   if (normalized.includes('\0')) return null;
-  const resolved = path.resolve(WEB_DIST, normalized);
-  if (resolved !== WEB_DIST && !resolved.startsWith(WEB_DIST + path.sep)) return null;
+  const resolved = path.resolve(dist, normalized);
+  if (resolved !== dist && !resolved.startsWith(dist + path.sep)) return null;
   return resolved;
 }
 
@@ -259,7 +261,7 @@ function acceptsHtml(accept) {
 
 /** 返回 index.html；构建产物缺失时返回友好提示页。 */
 function serveIndexPage(res, method) {
-  const indexFile = path.join(WEB_DIST, 'index.html');
+  const indexFile = path.join(webDist(), 'index.html');
   if (fs.existsSync(indexFile)) {
     const data = fs.readFileSync(indexFile);
     res.writeHead(200, {
@@ -280,8 +282,9 @@ function serveIndexPage(res, method) {
  */
 function serveStatic(res, pathname, accept, method) {
   const isRoot = pathname === '/';
+  const dist = webDist();
 
-  if (!fs.existsSync(WEB_DIST)) {
+  if (!fs.existsSync(dist)) {
     if (isRoot || acceptsHtml(accept)) {
       writeHtml(res, 200, FRIENDLY_HTML);
       return true;
@@ -289,7 +292,7 @@ function serveStatic(res, pathname, accept, method) {
     return false;
   }
 
-  const file = resolveSafePath(pathname);
+  const file = resolveSafePath(pathname, dist);
   if (file && fs.existsSync(file) && fs.statSync(file).isFile()) {
     const data = fs.readFileSync(file);
     res.writeHead(200, {

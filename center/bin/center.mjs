@@ -4,16 +4,33 @@
 
 import { openStore } from '../src/store.mjs';
 import { createServer } from '../src/http/server.mjs';
-import { resolveConfig } from '../src/config.mjs';
+import {
+  readConfigFile,
+  resolveConfig,
+  setSettingsProvider,
+  setSettingsWriter,
+} from '../src/config.mjs';
 import { ensureBootstrapAdmin } from '../src/db/actors.mjs';
 import { getDefaultLlmModelWithSecret } from '../src/db/llm.mjs';
 import { setActiveLlmModel } from '../src/config.mjs';
+import { importLegacyConfig, readSettings, setSetting } from '../src/db/settings.mjs';
 
 // 未初始化时也正常启动（开箱即用），设置向导在 /setup。
 const resolved = resolveConfig();
 const { port, host, db } = resolved;
 
 const dbHandle = openStore(db.path, { type: db.type });
+
+// 配置进库：旧 config.json 只迁一次，之后一律以 settings 表为准。
+const legacy = readConfigFile();
+if (legacy.exists) {
+  const migrated = importLegacyConfig(dbHandle, legacy.values, 'bootstrap');
+  if (migrated.imported > 0) {
+    console.log(`已从 config.json 迁入 ${migrated.imported} 项配置到数据库（之后不再读该文件）`);
+  }
+}
+setSettingsProvider(() => readSettings(dbHandle));
+setSettingsWriter((key, value) => setSetting(dbHandle, key, value, 'bootstrap'));
 // 测试阶段：保证有一个可登录的管理员账号（admin / 123），已存在则不动。
 ensureBootstrapAdmin(dbHandle);
 // 启动时加载 LLM 管理页选中的模型；没有则继续用环境变量 / config.json。

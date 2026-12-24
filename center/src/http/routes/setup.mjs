@@ -12,11 +12,11 @@ export const ROUTES = [
   {
     method: 'POST',
     pattern: '/setup/init',
-    handler: ({ body }) => initSetup(body || {}),
+    handler: ({ body, db }) => initSetup(body || {}, process.env, db),
   },
   {
     method: 'POST',
     pattern: '/setup',
-    handler: ({ body }) => updateSetup(body || {}),
+    handler: ({ body, db }) => updateSetup(body || {}, process.env, db),
   },
 ];

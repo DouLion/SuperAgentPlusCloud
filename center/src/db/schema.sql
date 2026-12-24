@@ -1008,3 +1008,13 @@ CREATE TABLE IF NOT EXISTS incidents (
 CREATE INDEX IF NOT EXISTS idx_incidents_project ON incidents (project_id);
 CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents (status);
 CREATE INDEX IF NOT EXISTS idx_incidents_severity ON incidents (severity);
+
+-- 运行期配置：除 SAP_CENTER_PORT / SAP_CENTER_HOST / SAP_CENTER_DB 三个启动变量外，
+-- 其余配置全部存在这里（键名用点分，如 llm.model、security.auth_mode）。
+-- 目标：部署时只要有一个数据库，不再拷贝配置文件。
+CREATE TABLE IF NOT EXISTS settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL DEFAULT 'null',
+  updated_by TEXT,
+  updated_at TEXT NOT NULL
+);

@@ -9,6 +9,7 @@ import {
   resolveConfig,
   writeConfigFile,
 } from './config.mjs';
+import { setSettings } from './db/settings.mjs';
 
 /** 构造带 code 的 400 校验错误。 */
 function invalid(code, message) {
@@ -113,8 +114,12 @@ export function setupStatus(env = process.env) {
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {object} setupStatus
  */
-export function initSetup(values = {}, env = process.env) {
+export function initSetup(values = {}, env = process.env, db = null) {
   validate(values);
+  if (db) {
+    setSettings(db, flattenSettings(values), 'setup');
+    return setupStatus(env);
+  }
   const existing = readConfigFile(env);
   const merged = mergeValues(existing.values);
   const next = mergeValues({ ...merged, ...values, initialized: true });
@@ -128,8 +133,12 @@ export function initSetup(values = {}, env = process.env) {
  * @param {object} [values]
  * @param {NodeJS.ProcessEnv} [env]
  */
-export function updateSetup(values = {}, env = process.env) {
+export function updateSetup(values = {}, env = process.env, db = null) {
   validate(values);
+  if (db) {
+    setSettings(db, flattenSettings(values), 'setup');
+    return { status: setupStatus(env), needs_restart: [] };
+  }
   const existing = readConfigFile(env);
   const before = mergeValues(existing.values);
   const next = mergeValues({ ...before, ...values });
@@ -143,6 +152,18 @@ export function updateSetup(values = {}, env = process.env) {
 
   writeConfigFile(next, env);
   return { status: setupStatus(env), needs_restart: needsRestart };
+}
+
+/** 把 { llm: {...}, security: {...} } 摊成 settings 表的点分键。 */
+function flattenSettings(values = {}) {
+  const flat = {};
+  for (const [section, value] of Object.entries(values)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    for (const [key, item] of Object.entries(value)) {
+      if (item !== undefined) flat[`${section}.${key}`] = item;
+    }
+  }
+  return flat;
 }
 
 /** 供路由/测试使用的配置文件路径。 */

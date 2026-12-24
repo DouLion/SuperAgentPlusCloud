@@ -19,6 +19,7 @@ import {
   listConventionPacks,
 } from '../src/store.mjs';
 import { extractFromMaterial } from '../src/ai/materials.mjs';
+import { testSettings } from './setup-env.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-materials-test-${process.pid}-${Date.now()}.db`);
 const ENV_KEYS = ['SAP_LLM_BASE_URL', 'SAP_LLM_API_KEY', 'SAP_LLM_MODEL', 'SAP_LLM_TIMEOUT_MS'];
@@ -56,15 +57,15 @@ test.afterEach(() => {
 });
 
 function configureModel() {
-  process.env.SAP_LLM_BASE_URL = 'https://llm.example';
-  process.env.SAP_LLM_API_KEY = 'test-key';
-  process.env.SAP_LLM_MODEL = 'test-model';
-  process.env.SAP_LLM_TIMEOUT_MS = '5000';
+  testSettings['llm.base_url'] = 'https://llm.example';
+  testSettings['llm.api_key'] = 'test-key';
+  testSettings['llm.model'] = 'test-model';
+  testSettings['llm.timeout_ms'] = Number('5000');
 }
 
 function unconfigureModel() {
-  delete process.env.SAP_LLM_BASE_URL;
-  delete process.env.SAP_LLM_API_KEY;
+  testSettings['llm.base_url'] = '';
+  testSettings['llm.api_key'] = '';
 }
 
 function fakeModel(payload) {

@@ -30,6 +30,7 @@ import {
 import { createToolRuntime } from '../src/ai/tool-registry.mjs';
 import { runToolLoop } from '../src/ai/tool-loop.mjs';
 import { createServer } from '../src/server.mjs';
+import { testSettings } from './setup-env.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -109,16 +110,16 @@ test.afterEach(() => {
 });
 
 function configureModel() {
-  process.env.SAP_LLM_BASE_URL = 'https://llm.example';
-  process.env.SAP_LLM_API_KEY = 'test-key';
-  process.env.SAP_LLM_MODEL = 'test-model';
+  testSettings['llm.base_url'] = 'https://llm.example';
+  testSettings['llm.api_key'] = 'test-key';
+  testSettings['llm.model'] = 'test-model';
 }
 
 function unconfigureModel() {
-  delete process.env.SAP_LLM_BASE_URL;
-  delete process.env.SAP_LLM_API_KEY;
-  delete process.env.SAP_LLM_MODEL;
-  delete process.env.SAP_LLM_TIMEOUT_MS;
+  testSettings['llm.base_url'] = '';
+  testSettings['llm.api_key'] = '';
+  testSettings['llm.model'] = 'deepseek-chat';
+  testSettings['llm.timeout_ms'] = 30000;
 }
 
 function mockModel(handler) {

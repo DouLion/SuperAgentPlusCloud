@@ -5,8 +5,12 @@
 ## 目录约定
 
 - `bin/center.mjs`：进程入口，只负责启动、环境变量、优雅退出。
-- `src/config.mjs`：启动配置只认三个环境变量——`CENTER_PORT` / `CENTER_HOST` / `CENTER_DB`
-  （LLM 等运行期配置逐步挪进数据库，不再往这里加新变量、也不再新增配置文件）。
+- 配置分两层，**不要再新增环境变量或配置文件**：
+  - 启动只认三个环境变量：`SAP_CENTER_PORT` / `SAP_CENTER_HOST` / `SAP_CENTER_DB`
+    （用 `SAP_` 前缀避免和别的环境撞名；旧的 `CENTER_*` 仅作迁移期兼容）。
+  - 其余全部在数据库 `settings` 表：读写走 `src/db/settings.mjs`，界面在「平台设置 → 运行配置」，
+    HTTP 是 `GET/PATCH /settings`。加配置项先往 `SETTING_DEFAULTS` 里登记。
+  - 旧 `config.json` 只在首次启动时迁一次（`importLegacyConfig`），之后不再读。
 - `src/http/server.mjs`：HTTP 服务、路由匹配、JSON 收发、错误映射。
 - `src/http/routes/*.mjs`：按领域拆分路由（projects / trunk / requirements / tasks / submissions / changes）。
 - `src/db/store.mjs`：连接、迁移、重置；`src/db/schema.sql` 是唯一建表来源。
@@ -15,7 +19,7 @@
 - `src/db/{conventions,workflows,definition-events}.mjs`：T12 约定包、编排模板与全局定义事件。
 - `src/db/artifacts.mjs`、`src/contracts/openapi.mjs`：T13 项目制品、OpenAPI 校验、同源文档与 Mock。
 - `src/ai/`：模型接入（T8），只产出建议，不产生已生效状态。T14 未授权前不得让 AI 自动创建任务。
-- 前端产物：Center 直接托管 `web/dist`（`http/server.mjs` 的 `serveStatic`，目录由 `WEB_DIST` 决定），
+- 前端产物：Center 直接托管 `web/dist`（`http/server.mjs` 的 `serveStatic`，目录由 `webDist()` 读配置决定），
   center 里不另存一份构建产物。
 - `src/store.mjs`、`src/server.mjs`：兼容旧引用的**门面**，新代码请直接引用 `db/*` 与 `http/*`。
 - `test/*.test.mjs`：按层新增测试文件，如 `test/requirement.test.mjs`。

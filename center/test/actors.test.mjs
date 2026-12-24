@@ -23,6 +23,7 @@ import { createProject, createTask, openStore } from '../src/store.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
 import { createServer } from '../src/server.mjs';
 import { assertCan } from '../src/auth/policy.mjs';
+import { testSettings } from './setup-env.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-actors-${process.pid}-${Date.now()}.db`);
 let db;
@@ -187,8 +188,8 @@ test('已撤销的 token 返回 401，不降级为 legacy', async () => {
 });
 
 test('SAP_AUTH_MODE=required：写操作无 token 401，读操作仍可匿名', async () => {
-  const previous = process.env.SAP_AUTH_MODE;
-  process.env.SAP_AUTH_MODE = 'required';
+  const previous = testSettings['security.auth_mode'];
+  testSettings['security.auth_mode'] = 'required';
   try {
     const requirement = createRequirement(db, {
       project_id: project.project_id, raw_text: 'required 模式', author: 'system',
@@ -202,8 +203,8 @@ test('SAP_AUTH_MODE=required：写操作无 token 401，读操作仍可匿名', 
     const read = await fetch(`${base}/sap-cloud/api/requirements/${requirement.requirement_id}`);
     assert.equal(read.status, 200, '读操作不应被强制鉴权');
   } finally {
-    if (previous === undefined) delete process.env.SAP_AUTH_MODE;
-    else process.env.SAP_AUTH_MODE = previous;
+    if (previous === undefined) delete testSettings['security.auth_mode'];
+    else testSettings['security.auth_mode'] = previous;
   }
 });
 

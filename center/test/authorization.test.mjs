@@ -26,6 +26,9 @@ import {
 import { assertCan, assertProjectRole, projectRoles } from '../src/auth/policy.mjs';
 import { initSetup, setupStatus } from '../src/setup.mjs';
 import { resolveConfig } from '../src/config.mjs';
+import { setSettingsProvider } from '../src/config.mjs';
+import { readSettings } from '../src/db/settings.mjs';
+import { withSettings } from './setup-env.mjs';
 
 function tempDb(name) {
   return path.join(os.tmpdir(), `sap-authz-${name}-${process.pid}-${Date.now()}.db`);
@@ -36,18 +39,19 @@ function reqWith(token) {
 }
 
 /** 临时切换环境变量并在结束后恢复。 */
+// 配置已搬进数据库：测试不再改环境变量，改内存里的那份配置。
+const ENV_TO_SETTING = {
+  SAP_ROLE_ENFORCEMENT: 'security.role_enforcement',
+  SAP_AUTH_MODE: 'security.auth_mode',
+};
+
 function withEnv(patch, fn) {
-  const backup = {};
-  for (const key of Object.keys(patch)) backup[key] = process.env[key];
-  Object.assign(process.env, patch);
-  try {
-    return fn();
-  } finally {
-    for (const key of Object.keys(patch)) {
-      if (backup[key] === undefined) delete process.env[key];
-      else process.env[key] = backup[key];
-    }
+  const overrides = {};
+  for (const [key, value] of Object.entries(patch)) {
+    const setting = ENV_TO_SETTING[key];
+    if (setting) overrides[setting] = value;
   }
+  return withSettings(overrides, fn);
 }
 
 test('主体：首个创建的主体自动成为管理员', () => {
@@ -278,22 +282,21 @@ test('评审：自审被标记，且角色强制开启时责任人也需评审�
 });
 
 test('安全配置：setup 写入后 resolveConfig 读回一致', () => {
-  const configPath = path.join(os.tmpdir(), `sap-config-${process.pid}-${Date.now()}.json`);
-  const env = { SAP_CONFIG_PATH: configPath };
+  // 配置已进库：setup 写 settings 表，resolveConfig 从同一张表读回
+  const settingsDb = openStore(path.join(os.tmpdir(), `sap-cfg-${process.pid}-${Date.now()}.db`));
+  setSettingsProvider(() => readSettings(settingsDb));
   try {
-    initSetup({
-      initialized: true,
-      security: { auth_mode: 'required', role_enforcement: 'on' },
-    }, env);
-    const status = setupStatus(env);
+    initSetup({ security: { auth_mode: 'required', role_enforcement: 'on' } }, process.env, settingsDb);
+    const status = setupStatus();
     assert.equal(status.security.auth_mode, 'required');
     assert.equal(status.security.role_enforcement, 'on');
 
-    const resolved = resolveConfig(env);
+    const resolved = resolveConfig();
     assert.equal(resolved.security.auth_mode, 'required');
     assert.equal(resolved.security.role_enforcement, 'on');
   } finally {
-    fs.rmSync(configPath, { force: true });
+    setSettingsProvider(() => ({}));
+    settingsDb.close();
   }
 });
 

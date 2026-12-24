@@ -7,6 +7,7 @@ import { api, errorMessage } from '../../../api.js';
 import { refreshAiHealth } from '../../../appState.js';
 import ActorPicker from '../../../components/ActorPicker.vue';
 import EmptyState from '../../../components/EmptyState.vue';
+import RuntimeSettingsPanel from '../../../components/RuntimeSettingsPanel.vue';
 import { copyText, shortId } from '../../../ids.js';
 import {
   PROJECT_INIT_COMMAND,
@@ -609,6 +610,8 @@ const restartHint = () => {
 
 <template>
   <div class="settings-page">
+    <RuntimeSettingsPanel />
+
     <el-card class="settings-card card-gap" shadow="never">
       <h2 class="settings-title">项目工作区</h2>
       <div class="settings-hint">

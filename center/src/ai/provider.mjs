@@ -107,7 +107,7 @@ export async function chatWithRaw({ system, user, responseFormatJson = true } = 
   if (!aiConfigured()) {
     throw aiError(
       'AI_NOT_CONFIGURED',
-      'Center 未配置模型：请设置 SAP_LLM_BASE_URL 与 SAP_LLM_API_KEY',
+      'Center 未配置模型：请到「平台设置」里填模型服务地址与 API Key',
     );
   }
 
@@ -196,7 +196,7 @@ export async function chatToolTurn({ messages, tools = [], toolChoice = 'auto' }
   if (!aiConfigured()) {
     throw aiError(
       'AI_NOT_CONFIGURED',
-      'Center 未配置模型：请设置 SAP_LLM_BASE_URL 与 SAP_LLM_API_KEY',
+      'Center 未配置模型：请到「平台设置」里填模型服务地址与 API Key',
     );
   }
 

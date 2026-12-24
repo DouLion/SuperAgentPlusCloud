@@ -23,6 +23,7 @@ import { createSubmissionComment } from '../src/db/submission-comments.mjs';
 import { buildReviewContext, reviewPermissionDetail } from '../src/db/review-context.mjs';
 import { ROUTES as REVIEW_ROUTES } from '../src/http/routes/review.mjs';
 import { createServer } from '../src/server.mjs';
+import { testSettings } from './setup-env.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-review-context-${process.pid}-${Date.now()}.db`);
 let db;
@@ -208,16 +209,16 @@ test('Review Context：can_review_detail 覆盖六种 code', () => {
   const submissionId = seed.submission.submission_id;
 
   // 1) not_authenticated：required 模式且没有 token
-  const previousAuthMode = process.env.SAP_AUTH_MODE;
-  process.env.SAP_AUTH_MODE = 'required';
+  const previousAuthMode = testSettings['security.auth_mode'];
+  testSettings['security.auth_mode'] = 'required';
   try {
     const anonymous = buildReviewContext(db, submissionId, {});
     assert.equal(anonymous.can_review, false);
     assert.equal(anonymous.can_review_detail.code, 'not_authenticated');
     assert.equal(anonymous.can_comment, false);
   } finally {
-    if (previousAuthMode === undefined) delete process.env.SAP_AUTH_MODE;
-    else process.env.SAP_AUTH_MODE = previousAuthMode;
+    if (previousAuthMode === undefined) delete testSettings['security.auth_mode'];
+    else testSettings['security.auth_mode'] = previousAuthMode;
   }
 
   // 2) actor_inactive：显式 actor_id 指向停用主体
@@ -236,15 +237,15 @@ test('Review Context：can_review_detail 覆盖六种 code', () => {
   // 3) not_project_member：开启角色强制后，无项目角色的人员主体
   const outsider = createActor(db, { type: 'human', display_name: ` outsider-${tag()}`.trim() });
   const outsiderToken = issueCredential(db, outsider.actor_id, { label: 'test' }).token;
-  const previousRoleEnforcement = process.env.SAP_ROLE_ENFORCEMENT;
-  process.env.SAP_ROLE_ENFORCEMENT = 'on';
+  const previousRoleEnforcement = testSettings['security.role_enforcement'];
+  testSettings['security.role_enforcement'] = 'on';
   try {
     const noRole = buildReviewContext(db, submissionId, { req: authedReq(outsiderToken) });
     assert.equal(noRole.can_review_detail.code, 'not_project_member');
     assert.deepEqual(noRole.can_review_detail.required_roles.sort(), ['owner', 'reviewer']);
   } finally {
-    if (previousRoleEnforcement === undefined) delete process.env.SAP_ROLE_ENFORCEMENT;
-    else process.env.SAP_ROLE_ENFORCEMENT = previousRoleEnforcement;
+    if (previousRoleEnforcement === undefined) delete testSettings['security.role_enforcement'];
+    else testSettings['security.role_enforcement'] = previousRoleEnforcement;
   }
 
   // 4) self_review：评审者就是提交者

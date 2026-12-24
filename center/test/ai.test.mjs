@@ -24,6 +24,7 @@ import {
   suggestImpacts,
 } from '../src/ai/advisor.mjs';
 import { createServer } from '../src/server.mjs';
+import { testSettings } from './setup-env.mjs';
 
 /** 评估固定格式必填字段：缺任一项 AI_BAD_RESPONSE。 */
 const ASSESS_FORMAT = {
@@ -78,17 +79,21 @@ test.afterEach(() => {
 
 /** 配置一个可用的假模型。 */
 function configureModel() {
-  process.env.SAP_LLM_BASE_URL = 'https://llm.example';
-  process.env.SAP_LLM_API_KEY = 'test-key';
-  process.env.SAP_LLM_MODEL = 'test-model';
+  Object.assign(testSettings, {
+    'llm.base_url': 'https://llm.example',
+    'llm.api_key': 'test-key',
+    'llm.model': 'test-model',
+  });
 }
 
 /** 清空模型配置。 */
 function unconfigureModel() {
-  delete process.env.SAP_LLM_BASE_URL;
-  delete process.env.SAP_LLM_API_KEY;
-  delete process.env.SAP_LLM_MODEL;
-  delete process.env.SAP_LLM_TIMEOUT_MS;
+  Object.assign(testSettings, {
+    'llm.base_url': '',
+    'llm.api_key': '',
+    'llm.model': 'deepseek-chat',
+    'llm.timeout_ms': 30000,
+  });
 }
 
 /** 注入假 fetch；handler 返回 { status, body }。 */

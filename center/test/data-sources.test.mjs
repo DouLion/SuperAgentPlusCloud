@@ -25,6 +25,7 @@ import {
 } from '../src/ai/data-query.mjs';
 import { createToolRuntime } from '../src/ai/tool-registry.mjs';
 import { chatWithMemory } from '../src/ai/memory-assist.mjs';
+import { testSettings } from './setup-env.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-data-sources-test-${process.pid}-${Date.now()}.db`);
 const originalFetch = globalThis.fetch;
@@ -36,6 +37,12 @@ let mockBase;
 let lastRequest = null;
 
 test.before(async () => {
+  // 配置已进库：测试改内存里的那份配置（不再依赖开发机上的 config.json）
+  Object.assign(testSettings, {
+    'llm.base_url': 'https://llm.example',
+    'llm.api_key': 'test-key',
+    'llm.model': 'test-model',
+  });
   db = openStore(dbPath);
   const project = createProject(db, { name: '数据源测试项目' });
   projectId = project.project_id;

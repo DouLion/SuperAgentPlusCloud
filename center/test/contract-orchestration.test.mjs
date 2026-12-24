@@ -12,6 +12,7 @@ import {
 } from '../src/store.mjs';
 import { suggestContractOrchestration, adoptContractOrchestration } from '../src/ai/contract-orchestration.mjs';
 import { createServer } from '../src/server.mjs';
+import { testSettings } from './setup-env.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-t14-${process.pid}-${Date.now()}.db`);
 const originalFetch = globalThis.fetch;
@@ -23,10 +24,10 @@ const GOOD = {
 };
 
 test.before(() => {
-  process.env.SAP_LLM_BASE_URL = 'https://llm.example'; process.env.SAP_LLM_API_KEY = 'key';
+  testSettings['llm.base_url'] = 'https://llm.example'; testSettings['llm.api_key'] = 'key';
   db = openStore(dbPath);
 });
-test.after(() => { globalThis.fetch = originalFetch; db.close(); fs.rmSync(dbPath, { force: true }); delete process.env.SAP_LLM_BASE_URL; delete process.env.SAP_LLM_API_KEY; });
+test.after(() => { globalThis.fetch = originalFetch; db.close(); fs.rmSync(dbPath, { force: true }); testSettings['llm.base_url'] = ''; testSettings['llm.api_key'] = ''; });
 test.afterEach(() => { globalThis.fetch = originalFetch; });
 
 function seed() {
