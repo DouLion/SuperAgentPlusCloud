@@ -5,9 +5,8 @@
 ## 目录约定
 
 - `bin/center.mjs`：进程入口，只负责启动、环境变量、优雅退出。
-- `src/config.mjs`：配置集中读取与三层合并（环境变量 > `center/config.json` > 默认值）。
-  环境变量：`CENTER_PORT` / `CENTER_HOST` / `CENTER_DB` / `SAP_CONFIG_PATH` / `SAP_WEB_DIST` /
-  `SAP_AUTH_MODE` / `SAP_ROLE_ENFORCEMENT` / `SAP_MCP_SECRET` / `SAP_LLM_*`。
+- `src/config.mjs`：启动配置只认三个环境变量——`CENTER_PORT` / `CENTER_HOST` / `CENTER_DB`
+  （LLM 等运行期配置逐步挪进数据库，不再往这里加新变量、也不再新增配置文件）。
 - `src/http/server.mjs`：HTTP 服务、路由匹配、JSON 收发、错误映射。
 - `src/http/routes/*.mjs`：按领域拆分路由（projects / trunk / requirements / tasks / submissions / changes）。
 - `src/db/store.mjs`：连接、迁移、重置；`src/db/schema.sql` 是唯一建表来源。
