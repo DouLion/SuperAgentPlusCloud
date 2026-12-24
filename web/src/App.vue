@@ -6,6 +6,7 @@ import { api, errorMessage, getToken, setToken } from './api.js';
 import { appState, refreshAiHealth } from './appState.js';
 import { clearCurrentActor, setCurrentActor, useActor } from './actor.js';
 import { projectNavGroups, globalNavGroups, go, shortId8, normalizeProjectId } from './nav.js';
+import { THEMES, currentTheme, toggleTheme } from './theme.js';
 import ActorPicker from './components/ActorPicker.vue';
 import FeedbackDialog from './components/FeedbackDialog.vue';
 
@@ -399,6 +400,10 @@ const appVersion = computed(
     || 'unknown',
 );
 const feedbackProjectId = computed(() => selectedProjectId.value || '');
+/** 主题：两套变量在 styles.css，切换只改 <html data-theme>（theme.js）。 */
+const themeLabel = computed(
+  () => THEMES.find((one) => one.value === currentTheme.value)?.label || '浅宣纸',
+);
 const feedbackActorId = computed(() => actorId.value || '');
 const feedbackPageUrl = computed(() => buildPageUrl());
 const feedbackBrowser = computed(() => buildBrowserLabel());
@@ -559,6 +564,14 @@ function onFeedbackSuccess(payload) {
               </div>
             </div>
           </el-popover>
+
+          <!-- 主题：浅宣纸 / 高对比度，两套变量在 styles.css 里 -->
+          <el-tooltip :content="`主题：${themeLabel}（点击切换）`" placement="bottom">
+            <el-button size="small" text @click="toggleTheme">
+              <el-icon><Sunny v-if="currentTheme === 'paper'" /><Moon v-else /></el-icon>
+              {{ themeLabel }}
+            </el-button>
+          </el-tooltip>
 
           <el-tag
             v-loading="aiLoading"

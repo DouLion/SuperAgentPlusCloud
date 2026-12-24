@@ -6,8 +6,12 @@ import 'element-plus/dist/index.css';
 import './styles.css';
 import App from './App.vue';
 import router from './router.js';
+import { initTheme } from './theme.js';
 
 const app = createApp(App);
+
+// 主题在挂载前应用：刷新后不会先闪一下默认主题
+initTheme();
 
 for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
   app.component(key, component);
