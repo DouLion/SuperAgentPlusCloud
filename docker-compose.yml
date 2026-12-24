@@ -31,6 +31,8 @@ services:
       SAP_WEB_DIST: /app/web/dist
       # agent 写脚本的地方（可写），不要指向只读的代码目录
       SAP_AGENT_ROOT: /opt/agent
+      # TzxProject 根目录（数据/服务/网页都在这下面），agent 靠它找工作区
+      SAP_TZXPROJECT_ROOT: /TzxProject
       # 需要限制访问来源时打开（默认 optional：无 token 走 legacy）。
       # SAP_AUTH_MODE: required
     volumes:
@@ -44,6 +46,8 @@ services:
       - ./data:/data
       # ── agent 的工作目录：脚本、临时产物 ──
       - ./agent:/opt/agent
+      # ── TzxProject 整个目录：Dats 数据 / Svrs 后台服务 / Webs 网页 ──
+      - ${SAP_TZXPROJECT_ROOT:-D:/TzxProject}:/TzxProject
     healthcheck:
       test:
         - CMD
