@@ -1,4 +1,4 @@
-// 主题切换：浅宣纸（默认）/ 高对比度。
+// 主题切换：护眼（默认）/ 醒目。
 //
 // 两套主题的变量都定义在 styles.css 的 [data-theme='paper'] / [data-theme='contrast']，
 // 切换就是改 <html data-theme>，并把选择记到 localStorage（键 sap.theme）。
@@ -7,8 +7,8 @@
 import { ref } from 'vue';
 
 export const THEMES = [
-  { value: 'paper', label: '浅宣纸' },
-  { value: 'contrast', label: '高对比度' },
+  { value: 'paper', label: '护眼' },
+  { value: 'contrast', label: '醒目' },
 ];
 
 const STORAGE_KEY = 'sap.theme';
@@ -18,7 +18,7 @@ function normalize(value) {
   return value === 'contrast' ? 'contrast' : DEFAULT_THEME;
 }
 
-/** 读本地保存的主题；没保存过用浅宣纸。 */
+/** 读本地保存的主题；没保存过用护眼。 */
 export function readTheme() {
   try {
     return normalize(localStorage.getItem(STORAGE_KEY));

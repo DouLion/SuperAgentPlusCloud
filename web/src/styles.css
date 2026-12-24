@@ -1,4 +1,4 @@
-/* 主题一：浅宣纸（默认）——暖色低饱和，长时间看不累 */
+/* 主题一：护眼（默认）——暖色低饱和，长时间看不累 */
 :root,
 [data-theme='paper'] {
   /* 宣纸背景色阶：明度差控制在 4%–8%，靠色差分层，不靠边界线 */
@@ -77,7 +77,7 @@
   --el-select-bg-color: var(--paper-inset);
 }
 
-/* 主题二：高对比度——投影、强光、视力障碍 */
+/* 主题二：醒目——投影、强光、视力障碍 */
 [data-theme='contrast'] {
   --sap-bg: #ffffff;
   --sap-bg-main: #ffffff;
@@ -120,6 +120,13 @@
   --sap-success: #006600;
   --sap-warning: #8a5a00;
   --sap-danger: #cc0000;
+
+  /* 醒目模式不能有宣纸残留：这些档位不跟着 --paper-* 走，必须显式覆盖 */
+  --sap-bg-soft: #f0f0f0;
+  --sap-bg-canvas: #e6e6e6;
+  --sap-bg-main: #ffffff;
+  --sap-bg-card: #ffffff;
+  --sap-bg-inset: #f0f0f0;
 
   --el-color-primary: #0033cc;
   --el-color-primary-light-3: #4d75dd;
