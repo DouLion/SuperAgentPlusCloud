@@ -736,9 +736,10 @@ export function listLayerItems(db, input = {}) {
   if (layerId === 'shared') {
     add(
       db.prepare(
-        `SELECT * FROM convention_packs WHERE scope = 'team'${projectSql ? ' AND project_id = ?' : ''}
+        // 团队约定是跨项目的：不按 project_id 过滤（团队包本来就没有 project_id）
+        `SELECT * FROM convention_packs WHERE scope = 'team'
          ORDER BY created_at DESC LIMIT ?`,
-      ).all(...projectParams, limit),
+      ).all(limit),
       (row) => ({
         type: 'convention_pack', type_label: '团队约定', id: row.pack_id, title: row.name,
         snippet: String(row.description || '').slice(0, 200), status: row.status,
