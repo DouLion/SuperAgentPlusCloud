@@ -310,6 +310,8 @@ export const api = {
   getMemoryHealth: (query) => request('GET', `/memory/health${queryString(query)}`),
   // 记忆管理面：分层总览 / 缺口处理 / 保留策略 / 导出与归档。
   getMemoryOverview: (query) => request('GET', `/memory/overview${queryString(query)}`),
+  searchMemory: (query) => request('GET', `/memory/search${queryString(query)}`),
+  platformMemoryOverview: () => request('GET', '/memory/platform-overview'),
   getMemoryPolicy: (query) => request('GET', `/memory/policy${queryString(query)}`),
   setMemoryPolicy: (input) => request('PUT', '/memory/policy', input),
   fillMemoryGap: (input) => request('POST', '/memory/gaps/fill', input),

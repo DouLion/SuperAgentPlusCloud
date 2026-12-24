@@ -20,7 +20,10 @@ import Contracts from './views/project/design/contracts.vue';
 import Materials from './views/project/design/materials.vue';
 import Diagrams from './views/project/design/diagrams.vue';
 import Lifecycle from './views/project/delivery/lifecycle.vue';
-import Memory from './views/project/delivery/memory.vue';
+import MemoryOverview from './views/project/memory/overview.vue';
+import MemoryLayers from './views/project/memory/layers.vue';
+import PlatformMemoryOverview from './views/platform/memory/overview.vue';
+import PlatformMemoryLayers from './views/platform/memory/layers.vue';
 import Workload from './views/project/delivery/workload.vue';
 import Team from './views/project/members/team.vue';
 
@@ -63,6 +66,19 @@ const routes = [
   { path: '/platform/relay/token', name: 'relay-token', component: PlatformToken, meta: { title: '令牌' } },
   { path: '/platform/relay/ip-guard', name: 'ip-guard', component: IpGuard, meta: { title: '来源管控' } },
   { path: '/platform/setting', name: 'settings', component: Settings, meta: { title: '设置' } },
+  // 记忆（平台侧）：跨项目记忆总览 + 分层定义
+  {
+    path: '/platform/memory/overview',
+    name: 'platform-memory-overview',
+    component: PlatformMemoryOverview,
+    meta: { title: '记忆总览' },
+  },
+  {
+    path: '/platform/memory/layers',
+    name: 'platform-memory-layers',
+    component: PlatformMemoryLayers,
+    meta: { title: '记忆分层' },
+  },
 
   // ── 全局页：跨项目，深链直接可用 ────────────────────────────────────────
   { path: '/today', name: 'today', component: Today, meta: { title: '今日待办' } },
@@ -118,7 +134,19 @@ const routes = [
 
   // 成果与发布
   { path: '/project/delivery/lifecycle', name: 'lifecycle', component: Lifecycle, meta: { title: '立项与发布' } },
-  { path: '/project/delivery/memory', name: 'memory', component: Memory, meta: { title: '记忆健康' } },
+  // 记忆（项目侧）：总览（统计 + 检索 + 缺口治理）/ 分层（九层定义与策略）
+  {
+    path: '/project/memory/overview',
+    name: 'memory',
+    component: MemoryOverview,
+    meta: { title: '记忆总览' },
+  },
+  {
+    path: '/project/memory/layers',
+    name: 'memory-layers',
+    component: MemoryLayers,
+    meta: { title: '记忆分层' },
+  },
   { path: '/project/delivery/workload', name: 'workload', component: Workload, meta: { title: '工作负载' } },
 
   // 成员
@@ -151,7 +179,7 @@ const routes = [
     ['materials', 'design/materials'],
     ['diagrams', 'design/diagrams'],
     ['lifecycle', 'delivery/lifecycle'],
-    ['memory', 'delivery/memory'],
+    ['memory', 'memory/overview'],
     ['workload', 'delivery/workload'],
     ['team', 'members/team'],
   ].map(([from, to]) => ({

@@ -365,3 +365,237 @@ export function archiveMemory(db, input = {}) {
   }
   return { dry_run: false, layer_id: layerId, days, cutoff, archived: rows.length, items: rows };
 }
+
+/**
+ * 跨记忆检索：一次查全部记忆来源，按层归类。
+ * 用途：记忆域「总览」页的查询框——想找什么直接搜，不用先知道它在哪一层。
+ */
+export function searchMemory(db, input = {}) {
+  const keyword = String(pick(input, 'q', 'keyword') ?? '').trim();
+  const projectId = pick(input, 'project_id', 'projectId') ?? null;
+  const layer = pick(input, 'layer') ?? '';
+  const limit = Math.min(Number(pick(input, 'limit') ?? 30) || 30, 100);
+  if (!keyword) return { query: '', total: 0, items: [] };
+
+  const like = `%${keyword}%`;
+  const projectSql = projectId ? ' AND project_id = ?' : '';
+  const projectParams = projectId ? [projectId] : [];
+  const items = [];
+
+  const push = (rows, mapper) => {
+    for (const row of rows) items.push(mapper(row));
+  };
+
+  // L4/L5 主干条目
+  if (!layer || layer === 'authority' || layer === 'domain') {
+    push(
+      db.prepare(
+        `SELECT * FROM trunk_items
+         WHERE (statement LIKE ? OR rationale LIKE ?)${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(like, like, ...projectParams, limit),
+      (row) => ({
+        layer: row.kind === 'business_rule' || row.kind === 'capability' ? 'domain' : 'authority',
+        type: 'trunk_item',
+        type_label: '主干条目',
+        id: row.item_id,
+        title: row.statement,
+        snippet: String(row.rationale || '').slice(0, 200),
+        status: row.status,
+        project_id: row.project_id,
+        updated_at: row.created_at,
+        href: `/sap-cloud/project/goals-consensus/consensus?project_id=${row.project_id}&item=${row.item_id}`,
+      }),
+    );
+  }
+
+  // L4 材料
+  if (!layer || layer === 'domain') {
+    push(
+      db.prepare(
+        `SELECT * FROM materials
+         WHERE (title LIKE ? OR content LIKE ? OR source_ref LIKE ?)${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(like, like, like, ...projectParams, limit),
+      (row) => ({
+        layer: 'domain',
+        type: 'material',
+        type_label: '材料',
+        id: row.material_id,
+        title: row.title,
+        snippet: String(row.content || '').slice(0, 200),
+        status: '',
+        project_id: row.project_id,
+        updated_at: row.created_at,
+        href: `/sap-cloud/project/design/materials?project_id=${row.project_id}`,
+      }),
+    );
+  }
+
+  // L5 需求 / 决定 / 任务
+  if (!layer || layer === 'authority') {
+    push(
+      db.prepare(
+        `SELECT * FROM requirements
+         WHERE (raw_text LIKE ? OR claimed_reason LIKE ?)${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(like, like, ...projectParams, limit),
+      (row) => ({
+        layer: 'authority',
+        type: 'requirement',
+        type_label: '需求',
+        id: row.requirement_id,
+        title: row.raw_text,
+        snippet: String(row.claimed_reason || '').slice(0, 200),
+        status: row.status,
+        project_id: row.project_id,
+        updated_at: row.created_at,
+        href: `/sap-cloud/project/requirements/detail/${row.requirement_id}?project_id=${row.project_id}`,
+      }),
+    );
+    push(
+      db.prepare(
+        `SELECT d.*, r.project_id AS project_id FROM decisions d
+         JOIN requirements r ON r.requirement_id = d.requirement_id
+         WHERE (d.reason LIKE ? OR d.conclusion LIKE ?)${projectSql ? ' AND r.project_id = ?' : ''}
+         ORDER BY d.created_at DESC LIMIT ?`,
+      ).all(like, like, ...projectParams, limit),
+      (row) => ({
+        layer: 'authority',
+        type: 'decision',
+        type_label: '决定',
+        id: row.decision_id,
+        title: row.conclusion,
+        snippet: String(row.reason || '').slice(0, 200),
+        status: '',
+        project_id: row.project_id,
+        updated_at: row.created_at,
+        href: `/sap-cloud/project/requirements/queue?project_id=${row.project_id}`,
+      }),
+    );
+    push(
+      db.prepare(
+        `SELECT * FROM tasks
+         WHERE (purpose LIKE ? OR done_when LIKE ?)${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(like, like, ...projectParams, limit),
+      (row) => ({
+        layer: 'authority',
+        type: 'task',
+        type_label: '任务',
+        id: row.task_id,
+        title: row.purpose,
+        snippet: String(row.done_when || '').slice(0, 200),
+        status: row.status,
+        project_id: row.project_id,
+        updated_at: row.updated_at || row.created_at,
+        href: `/sap-cloud/project/execution/task-detail/${row.task_id}?project_id=${row.project_id}`,
+      }),
+    );
+  }
+
+  // L6 反馈
+  if (!layer || layer === 'experience') {
+    push(
+      db.prepare(
+        `SELECT * FROM feedback_items
+         WHERE (title LIKE ? OR body LIKE ?)${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(like, like, ...projectParams, limit),
+      (row) => ({
+        layer: 'experience',
+        type: 'feedback',
+        type_label: '反馈',
+        id: row.feedback_id,
+        title: row.title,
+        snippet: String(row.body || '').slice(0, 200),
+        status: row.status,
+        project_id: row.project_id,
+        updated_at: row.updated_at || row.created_at,
+        href: `/sap-cloud/feedback?project_id=${row.project_id}`,
+      }),
+    );
+  }
+
+  // L5/L7 约定包
+  if (!layer || layer === 'authority' || layer === 'shared') {
+    push(
+      db.prepare(
+        `SELECT * FROM convention_packs
+         WHERE (name LIKE ? OR description LIKE ? OR rules LIKE ?)${projectSql}
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(like, like, like, ...projectParams, limit),
+      (row) => ({
+        layer: row.scope === 'team' ? 'shared' : 'authority',
+        type: 'convention_pack',
+        type_label: row.scope === 'team' ? '团队约定' : '约定包',
+        id: row.pack_id,
+        title: row.name,
+        snippet: String(row.description || row.rules || '').slice(0, 200),
+        status: row.status,
+        project_id: row.project_id,
+        updated_at: row.created_at,
+        href: row.scope === 'team'
+          ? '/sap-cloud/platform/consensus'
+          : `/sap-cloud/project/design/contracts?project_id=${row.project_id}`,
+      }),
+    );
+  }
+
+  const sorted = items.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  return {
+    query: keyword,
+    layer: layer || 'all',
+    total: sorted.length,
+    items: sorted.slice(0, limit),
+  };
+}
+
+/** 平台侧：跨项目记忆统计（每层总量 + 覆盖项目数）。 */
+export function buildPlatformMemoryOverview(db) {
+  const projects = db.prepare('SELECT project_id, name FROM projects ORDER BY created_at').all();
+  // 每个项目只算一次总览，再汇总到层
+  const overviews = projects.map((project) => ({
+    project,
+    overview: buildMemoryOverview(db, { project_id: project.project_id }),
+  }));
+  const perProject = overviews.map(({ project, overview }) => ({
+    project_id: project.project_id,
+    name: project.name,
+    ...overview.totals,
+  }));
+  const layers = (readMemoryRegistry().layers || []).map((layer) => {
+    let items = 0;
+    let gaps = 0;
+    let covered = 0;
+    for (const { overview } of overviews) {
+      const row = overview.layers.find((one) => one.id === layer.id);
+      if (!row) continue;
+      if (row.manageable) {
+        items += row.count ?? 0;
+        gaps += row.gaps ?? 0;
+        if ((row.count ?? 0) > 0) covered += 1;
+      }
+    }
+    return {
+      id: layer.id,
+      label: layer.label,
+      storage: layer.storage,
+      retention: layer.retention,
+      items,
+      gaps,
+      covered_projects: covered,
+    };
+  });
+  return {
+    generated_at: nowIso(),
+    projects: perProject,
+    layers,
+    totals: {
+      projects: projects.length,
+      layers: layers.length,
+      items: layers.reduce((sum, one) => sum + one.items, 0),
+      gaps: layers.reduce((sum, one) => sum + one.gaps, 0),
+    },
+  };
+}

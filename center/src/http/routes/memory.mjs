@@ -11,9 +11,11 @@ import { buildMemoryHealth, readMemoryRegistry } from '../../db/memory.mjs';
 import {
   archiveMemory,
   buildMemoryOverview,
+  buildPlatformMemoryOverview,
   exportMemory,
   fillMemoryGap,
   getMemoryPolicy,
+  searchMemory,
   setMemoryPolicy,
   supersedeMemoryItem,
 } from '../../db/memory-manage.mjs';
@@ -49,6 +51,23 @@ export const ROUTES = [
     handler: ({ url, db }) => buildMemoryOverview(db, {
       project_id: url.searchParams.get('project_id') ?? url.searchParams.get('projectId') ?? undefined,
     }),
+  },
+  {
+    // 跨记忆检索：主干 / 材料 / 需求 / 决定 / 任务 / 反馈 / 约定包，一次查完按层归类。
+    method: 'GET',
+    pattern: '/memory/search',
+    handler: ({ url, db }) => searchMemory(db, {
+      q: url.searchParams.get('q') ?? url.searchParams.get('keyword') ?? '',
+      project_id: url.searchParams.get('project_id') ?? url.searchParams.get('projectId') ?? null,
+      layer: url.searchParams.get('layer') ?? '',
+      limit: url.searchParams.get('limit') ?? 30,
+    }),
+  },
+  {
+    // 平台侧：跨项目记忆统计（每层总量 + 覆盖项目数）。
+    method: 'GET',
+    pattern: '/memory/platform-overview',
+    handler: ({ db }) => buildPlatformMemoryOverview(db),
   },
   {
     method: 'GET',

@@ -238,6 +238,14 @@ export function globalNavGroups() {
       route: 'settings',
       items: [],
     },
+    {
+      title: '记忆',
+      icon: 'Collection',
+      items: [
+        { name: 'platform-memory-overview', path: 'overview', title: '总览' },
+        { name: 'platform-memory-layers', path: 'layers', title: '记忆分层' },
+      ],
+    },
   ];
 }
 
@@ -304,8 +312,16 @@ export function projectNavGroups() {
       icon: 'Flag',
       items: [
         { name: 'lifecycle', path: 'lifecycle', title: '立项与发布' },
-        { name: 'memory', path: 'memory', title: '记忆健康' },
         { name: 'workload', path: 'workload', title: '工作负载' },
+      ],
+    },
+    {
+      title: '记忆',
+      path: 'memory',
+      icon: 'Collection',
+      items: [
+        { name: 'memory', path: 'overview', title: '总览' },
+        { name: 'memory-layers', path: 'layers', title: '记忆分层' },
       ],
     },
     {
