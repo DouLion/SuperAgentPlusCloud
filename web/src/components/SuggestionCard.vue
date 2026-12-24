@@ -27,13 +27,13 @@ defineProps({
 
 <style scoped>
 .suggestion-card {
-  border-left: 4px solid #909399;
-  background: #f4f8ff;
+  border-left: 4px solid var(--sap-muted);
+  background: var(--sap-primary-soft);
 }
 
 .suggestion-body {
   min-height: 18px;
-  color: #606266;
+  color: var(--sap-text-2);
   font-size: 13px;
 }
 </style>

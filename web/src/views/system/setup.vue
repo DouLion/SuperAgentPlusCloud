@@ -195,7 +195,7 @@ async function finish() {
 }
 
 .setup-card {
-  border: 1px solid #e4e7ed;
+  border: 1px solid var(--sap-border);
 }
 
 .setup-title {
@@ -220,6 +220,6 @@ async function finish() {
   justify-content: flex-end;
   gap: 8px;
   padding-top: 12px;
-  border-top: 1px solid #f0f2f5;
+  border-top: 1px solid var(--sap-border-soft);
 }
 </style>

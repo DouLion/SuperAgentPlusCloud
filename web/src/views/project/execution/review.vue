@@ -1011,7 +1011,7 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   padding: 8px 10px;
   margin-bottom: 8px;
-  background: #f0f9eb;
+  background: var(--el-color-success-light-9);
 }
 
 .confirmed-card__head {
@@ -1039,7 +1039,7 @@ onBeforeUnmount(() => {
 
 .comment-card--agent {
   border-color: var(--el-color-warning);
-  background: #fdf6ec;
+  background: var(--el-color-warning-light-9);
 }
 
 .comment-card__head {

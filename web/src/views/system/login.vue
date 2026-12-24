@@ -352,7 +352,7 @@ onMounted(() => {
   margin-top: var(--sap-gap);
   font-size: var(--sap-font-md);
   font-weight: 500;
-  color: #fff;
+  color: var(--sap-bg-card);
   background: var(--sap-primary);
   border: none;
   border-radius: var(--sap-radius);

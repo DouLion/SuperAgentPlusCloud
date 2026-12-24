@@ -337,7 +337,7 @@ onBeforeUnmount(() => {
 }
 
 :deep(mark) {
-  background: var(--el-color-warning-light-7, #fdf6ec);
+  background: var(--el-color-warning-light-7, var(--el-color-warning-light-9));
   color: inherit;
   padding: 0 1px;
   border-radius: 2px;

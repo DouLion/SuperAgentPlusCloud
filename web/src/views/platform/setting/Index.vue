@@ -1063,7 +1063,7 @@ const restartHint = () => {
 }
 
 .settings-card {
-  border: 1px solid #e4e7ed;
+  border: 1px solid var(--sap-border);
 }
 
 .settings-title {

@@ -291,7 +291,7 @@ onMounted(async () => {
   padding: 0 4px;
   font-size: var(--sap-font-xs);
   line-height: 16px;
-  color: #fff;
+  color: var(--sap-bg-card);
   background: var(--sap-primary);
   border-radius: 8px;
 }

@@ -636,7 +636,7 @@ onMounted(async () => {
 }
 
 .insight-card {
-  background: #fff;
+  background: var(--sap-bg-card);
   border: 1px solid var(--sap-border-soft);
   border-radius: var(--sap-radius);
   padding: 12px 14px;

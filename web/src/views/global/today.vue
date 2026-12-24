@@ -820,14 +820,14 @@ function onQuickCreated(created) {
 }
 
 .project-card {
-  background: #fcfcfd;
-  border: 1px solid #e4e7ed;
+  background: var(--sap-bg-card);
+  border: 1px solid var(--sap-border);
   border-radius: 6px;
   padding: 10px 12px;
 }
 
 .project-card:hover {
-  border-color: #a0cfff;
+  border-color: var(--el-color-primary-light-5);
 }
 
 .project-card__name {
@@ -849,7 +849,7 @@ function onQuickCreated(created) {
 }
 
 .project-prefix {
-  color: #409eff;
+  color: var(--el-color-primary);
   font-weight: 600;
 }
 </style>

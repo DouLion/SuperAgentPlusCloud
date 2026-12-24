@@ -1355,7 +1355,7 @@ onBeforeUnmount(() => {
 }
 
 .stat-card {
-  background: #fff;
+  background: var(--sap-bg-card);
   border: 1px solid var(--sap-border-soft);
   border-radius: var(--sap-radius);
   padding: 10px 12px;
@@ -1369,7 +1369,7 @@ onBeforeUnmount(() => {
 
 .stat-card.is-active {
   border-color: var(--sap-primary);
-  box-shadow: 0 0 0 2px rgba(64, 158, 255, 0.15);
+  box-shadow: 0 0 0 2px var(--el-color-primary-light-7);
 }
 
 .stat-card--total {
@@ -1534,7 +1534,7 @@ onBeforeUnmount(() => {
 }
 
 .feedback-card {
-  background: #fff;
+  background: var(--sap-bg-card);
   border: 1px solid var(--sap-border-soft);
   border-radius: var(--sap-radius);
   padding: 12px 14px;

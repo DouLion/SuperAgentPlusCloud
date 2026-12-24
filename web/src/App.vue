@@ -917,8 +917,8 @@ function onFeedbackSuccess(payload) {
   padding: 10px 18px;
   border: none;
   border-radius: 999px;
-  background: var(--sap-primary, #409eff);
-  color: #fff;
+  background: var(--sap-primary, var(--el-color-primary));
+  color: var(--sap-bg-card);
   font-size: 14px;
   line-height: 1;
   cursor: pointer;

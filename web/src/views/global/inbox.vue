@@ -433,7 +433,7 @@ onMounted(() => {
 
 <style scoped>
 .project-prefix {
-  color: #409eff;
+  color: var(--el-color-primary);
   font-weight: 600;
 }
 

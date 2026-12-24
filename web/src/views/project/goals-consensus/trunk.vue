@@ -866,7 +866,7 @@ onBeforeUnmount(clearFlash);
   line-height: 1.2;
   padding: 0 3px;
   border-radius: 4px;
-  color: #fff;
+  color: var(--sap-bg-card);
   background: var(--el-color-danger);
 }
 

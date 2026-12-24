@@ -1338,17 +1338,17 @@ onMounted(async () => {
 }
 .rule-group-title {
   margin-left: 8px;
-  color: #909399;
+  color: var(--sap-muted);
   font-size: 12px;
 }
 .rule-row {
   padding: 6px 0;
-  border-bottom: 1px dashed #ebeef5;
+  border-bottom: 1px dashed var(--sap-border-soft);
 }
 .rule-key {
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
-  color: #606266;
+  color: var(--sap-text-2);
 }
 .rule-title {
   font-weight: 600;
@@ -1356,12 +1356,12 @@ onMounted(async () => {
 }
 .rule-value {
   font-size: 12px;
-  color: #909399;
+  color: var(--sap-muted);
   word-break: break-all;
 }
 .rule-rationale {
   font-size: 12px;
-  color: #606266;
+  color: var(--sap-text-2);
 }
 .dag-node {
   display: flex;
@@ -1386,7 +1386,7 @@ onMounted(async () => {
 .json-view {
   max-height: 360px;
   overflow: auto;
-  background: #f5f7fa;
+  background: var(--sap-bg-soft);
   padding: 10px;
   border-radius: 4px;
   font-size: 12px;
