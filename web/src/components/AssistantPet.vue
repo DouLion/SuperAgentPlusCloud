@@ -260,7 +260,7 @@ let pollTimer = null;
 let celebrateTimer = null;
 
 // 干完活让看板娘得意几秒（邪魅笑那套动画），到点再回到打瞌睡
-function celebrate(ms = 4000) {
+function celebrate(ms = 20000) {
   happyUntil.value = Date.now() + ms;
   if (celebrateTimer) clearTimeout(celebrateTimer);
   celebrateTimer = setTimeout(() => {
