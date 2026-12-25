@@ -442,7 +442,7 @@ onMounted(load);
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="授权码" width="300">
+        <el-table-column label="授权码" width="410">
           <template #default="{ row }">
             <template v-if="row.credential">
               <span v-if="isAdmin" class="credential-full">
