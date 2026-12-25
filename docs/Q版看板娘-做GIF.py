@@ -1,16 +1,34 @@
-﻿"""Build transparent looping GIFs from static sprites.
+"""Build transparent looping GIFs from static sprites (rembg-cut sources).
+
+Two things keep the edges clean:
+  * the source PNGs are cut with rembg (u2net + alpha matting), not a flood fill;
+  * every downscale goes through premultiplied alpha, so the background colour
+    can never bleed into the rim while the sprite is resized.
 
 Motion: a smooth displacement field (breathing + sway) applied with bilinear
-resampling, so the character art is never redrawn or distorted. Effects are
-composited on top: a pulsing snot bubble + Zzz for sleepy, alternating
-thinking / head-scratch poses with a bobbing question mark for busy, and
-orbiting sparkles for done.
+resampling. Effects are composited on top: a pulsing snot bubble + Zzz for
+sleepy, alternating thinking / head-scratch poses with a bobbing question mark
+for busy, and orbiting sparkles for done.
 """
 import argparse
 import math
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
+
+
+# ------------------------------------------------------------------ resize
+def resize_premultiplied(img, size, resample=Image.LANCZOS):
+    """Downscale RGBA without letting the transparent area tint the edges."""
+    a = np.asarray(img, dtype=np.float32)
+    alpha = a[..., 3:4] / 255.0
+    pre = np.concatenate([a[..., :3] * alpha, a[..., 3:4]], axis=2)
+    small = Image.fromarray(pre.clip(0, 255).astype(np.uint8), "RGBA").resize(size, resample)
+    b = np.asarray(small, dtype=np.float32)
+    out_a = b[..., 3:4]
+    safe = np.where(out_a > 0.5, out_a, 1.0)
+    rgb = np.clip(b[..., :3] / safe * 255.0, 0, 255)
+    return Image.fromarray(np.concatenate([rgb, out_a], axis=2).astype(np.uint8), "RGBA")
 
 
 # ------------------------------------------------------------------ warp
@@ -35,7 +53,6 @@ def warp_alpha(img, t, amp_y=0.011, amp_x=0.0035):
     w, h = img.size
     bob = amp_y * h * math.sin(2 * math.pi * t)
     sway = amp_x * w * math.sin(2 * math.pi * t + math.pi / 2)
-
     return mesh_warp(
         img,
         lambda x, y: sway * (0.4 + 0.6 * y / h),
@@ -53,14 +70,12 @@ def alpha_bbox(img):
 
 # --------------------------------------------------------------- effects
 def snot_bubble(size):
-    """Translucent snot bubble: soft blue-white ball with a highlight."""
     s = size * 4
     im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     m = s * 0.04
     d.ellipse([m, m, s - m, s - m], fill=(226, 242, 255, 175), outline=(176, 214, 246, 235),
               width=max(2, int(s * 0.035)))
-    # inner shading so it reads as a sphere
     d.ellipse([s * 0.26, s * 0.24, s * 0.62, s * 0.52], fill=(255, 255, 255, 210))
     d.ellipse([s * 0.60, s * 0.58, s * 0.80, s * 0.74], fill=(198, 226, 250, 130))
     return im.resize((size, size), Image.LANCZOS)
@@ -77,7 +92,6 @@ def zzz_sprite(size, color=(150, 172, 214, 230)):
 
 
 def question_sprite(size, color=(126, 156, 208, 240)):
-    """Chunky question mark drawn with strokes so it survives downscaling."""
     s = size * 4
     im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -117,42 +131,36 @@ def paste(base, sprite, xy, alpha=1.0):
 
 # ------------------------------------------------------------------ build
 def build_gif(srcs, dst, kind, frames=60, size=440, fps=10):
-    """srcs: list of sprite paths. busy alternates between two poses."""
     bases = []
     for s in srcs:
         im = Image.open(s).convert("RGBA")
         im = im.crop(alpha_bbox(im))
         fit = int(size * 0.78)
-        im.thumbnail((fit, fit), Image.LANCZOS)
+        scale = min(fit / im.width, fit / im.height)
+        im = resize_premultiplied(im, (max(1, int(im.width * scale)), max(1, int(im.height * scale))))
         canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         canvas.alpha_composite(im, ((size - im.width) // 2, size - im.height - int(size * 0.04)))
         bases.append(canvas)
 
     W = H = size
-    bb = alpha_bbox(bases[0])
-    top_y = bb[1]
+    top_y = alpha_bbox(bases[0])[1]
     cx = W // 2
 
     out = []
     for i in range(frames):
         t = i / frames
         if kind == "busy" and len(bases) > 1:
-            # swap pose every half cycle, cross-faded over a few frames
             phase = (t * 2) % 1.0
-            idx = 0 if phase < 0.5 else 1
-            fr = warp_alpha(bases[idx], t).convert("RGBA")
+            fr = warp_alpha(bases[0 if phase < 0.5 else 1], t).convert("RGBA")
         else:
             fr = warp_alpha(bases[0], t).convert("RGBA")
 
         if kind == "sleepy":
-            # pulsing snot bubble hanging from the nose
             pulse = 0.5 + 0.5 * math.sin(2 * math.pi * t * 2)
             sz = int(W * (0.075 + 0.035 * pulse))
-            b = snot_bubble(sz)
             bx = cx + int(W * 0.01) + int(W * 0.012 * math.sin(2 * math.pi * t * 2))
             by = top_y + int(H * 0.235) - int(H * 0.012 * pulse)
-            paste(fr, b, (bx, by), 0.95)
-            # Zzz rising above the head
+            paste(fr, snot_bubble(sz), (bx, by), 0.95)
             for k in range(3):
                 ph = (t + k / 3) % 1.0
                 a = math.sin(math.pi * ph) ** 0.8
@@ -162,11 +170,9 @@ def build_gif(srcs, dst, kind, frames=60, size=440, fps=10):
                 paste(fr, s, (x, y), a * 0.95)
 
         elif kind == "busy":
-            # question mark bobbing over the head
             bob = math.sin(2 * math.pi * t * 2)
             q = question_sprite(int(W * 0.16))
             paste(fr, q, (cx + int(W * 0.13), top_y - int(H * 0.03) + int(H * 0.02 * bob)), 0.95)
-            # small thought dots trailing toward the head
             for k in range(3):
                 ph = (t + k / 3) % 1.0
                 a = math.sin(math.pi * ph) ** 0.7
@@ -201,4 +207,3 @@ if __name__ == "__main__":
     a = ap.parse_args()
     n, d = build_gif(a.src, a.dst, a.kind, a.frames, a.size)
     print(f"{d}  frames={n}")
-
