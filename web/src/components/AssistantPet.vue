@@ -222,6 +222,26 @@ function onContextMenu(event) {
   menuOpen.value = !menuOpen.value;
 }
 
+// 窗口变小后，之前记住的位置可能跑到屏幕外：夹回可视范围
+function clampAll() {
+  if (petPos.value) {
+    const w = petRef.value?.offsetWidth ?? 120;
+    const h = petRef.value?.offsetHeight ?? 120;
+    savePos({
+      left: Math.min(Math.max(petPos.value.left, 8), Math.max(8, window.innerWidth - w - 8)),
+      top: Math.min(Math.max(petPos.value.top, 8), Math.max(8, window.innerHeight - h - 8)),
+    });
+  }
+  if (panelPos.value) {
+    const w = panelRef.value?.offsetWidth ?? 760;
+    const h = panelRef.value?.offsetHeight ?? 340;
+    savePanelPos({
+      left: Math.min(Math.max(panelPos.value.left, 8), Math.max(8, window.innerWidth - w - 8)),
+      top: Math.min(Math.max(panelPos.value.top, 8), Math.max(8, window.innerHeight - h - 8)),
+    });
+  }
+}
+
 // ── 对话：服务端会话（文件存储，一人多会话）────────────────────────
 // 会话文件在 data/agent-sessions/<session_id>/ 下；消息、运行状态、实时步骤都在服务端。
 // 浏览器只记「当前打开的是哪个会话」这个指针。
@@ -647,10 +667,13 @@ onMounted(() => {
   loadHistory();
   window.addEventListener('keydown', onKeydown);
   window.addEventListener('sap:assistant-open-session', onAssistantSessionEvent);
+  window.addEventListener('resize', clampAll);
+  nextTick(clampAll);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
   window.removeEventListener('sap:assistant-open-session', onAssistantSessionEvent);
+  window.removeEventListener('resize', clampAll);
   window.removeEventListener('pointermove', onPointerMove);
   window.removeEventListener('pointerup', onPointerUp);
   if (celebrateTimer) clearTimeout(celebrateTimer);
@@ -867,7 +890,7 @@ onBeforeUnmount(() => {
     </div>
 
     <aside class="assistant__pet" title="按住拖动面板" @pointerdown="onPanelPointerDown">
-      <AssistantPetSprite :mood="mood" :size="96" />
+      <AssistantPetSprite :mood="mood" :size="176" />
       <span class="assistant__pet-label">{{ petLabel }}</span>
     </aside>
 
@@ -1063,18 +1086,18 @@ onBeforeUnmount(() => {
   bottom: 84px;
   z-index: 2001;
   display: grid;
-  /* 左列：聊天 + 输入；右列：按钮行 + 看板娘通高（负责人草图） */
-  grid-template-columns: minmax(0, 1fr) 112px;
+  /* 以看板娘 180×180 方块为锚点：右列 180 宽，其余围绕它排 */
+  grid-template-columns: minmax(0, 1fr) 180px;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:
     'chat actions'
     'chat pet'
-    'composer pet';
+    'composer composer';
   gap: var(--sap-gap);
   padding: var(--sap-gap);
   /* 扁长：宽大于高，只有一条细边 */
   width: min(760px, calc(100vw - 32px));
-  height: min(420px, calc(100vh - 120px));
+  height: min(340px, calc(100vh - 120px));
   border: 1px solid var(--sap-border);
   border-radius: var(--sap-radius);
   background: var(--sap-bg-card);
@@ -1108,14 +1131,16 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-/* 看板娘站位：右侧整条通高，尺寸给足，不再挤在标题栏里 */
+/* 看板娘：180×180 正方形，布局以它为锚点 */
 .assistant__pet {
   grid-area: pet;
+  position: relative;
+  align-self: center;
+  width: 180px;
+  height: 180px;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--sap-gap);
   border: 1px solid var(--sap-border);
   border-radius: var(--sap-radius-sm);
   background: var(--sap-bg-soft);
@@ -1124,8 +1149,16 @@ onBeforeUnmount(() => {
 }
 
 .assistant__pet-label {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--sap-bg-card);
   font-size: var(--sap-font-xs);
   color: var(--sap-text-3);
+  white-space: nowrap;
 }
 
 .assistant__list {
