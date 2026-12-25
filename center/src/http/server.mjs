@@ -50,6 +50,7 @@ import { ROUTES as LIFECYCLE_ROUTES } from './routes/lifecycle.mjs';
 import { ROUTES as LLM_ROUTES } from './routes/llm.mjs';
 import { ROUTES as LLM_GRANT_ROUTES } from './routes/llm-grants.mjs';
 import { ROUTES as ACTOR_IP_ROUTES } from './routes/actor-ips.mjs';
+import { ROUTES as MEETING_ROUTES } from './routes/meetings.mjs';
 import { RELAY_ROUTES } from './routes/relay.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
@@ -172,6 +173,7 @@ export const ROUTES = [
   ...LLM_GRANT_ROUTES,
   ...ACTOR_IP_ROUTES,
   ...RELAY_ROUTES,
+  ...MEETING_ROUTES,
 ];
 
 /** 面板与接口的统一前缀（见 docs/08 §1）。 */

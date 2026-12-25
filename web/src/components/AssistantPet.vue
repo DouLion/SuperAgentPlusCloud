@@ -356,52 +356,85 @@ function onPaste(event) {
   addFilesFromList(picked);
 }
 
-// ── 语音输入（浏览器 SpeechRecognition）──────────────────────────────
+// ── 语音输入：浏览器录音 → Qwen3-ASR 转文字（走 /ai/asr）──────────────
 const listening = ref(false);
-let recognition = null;
-let voiceBase = '';
+const transcribing = ref(false);
+let voiceRecorder = null;
+let voiceStream = null;
+let voiceChunks = [];
 
-function toggleVoice() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    ElMessage.warning('当前浏览器不支持语音识别，请用 Chrome / Edge');
-    return;
-  }
+async function toggleVoice() {
+  if (transcribing.value) return;
   if (listening.value) {
     try {
-      recognition?.stop();
+      voiceRecorder?.stop();
     } catch {
       // 忽略
     }
     return;
   }
-  recognition = new SR();
-  recognition.lang = 'zh-CN';
-  recognition.continuous = true;
-  recognition.interimResults = true;
-  voiceBase = input.value;
-  recognition.onstart = () => {
-    listening.value = true;
-  };
-  recognition.onresult = (event) => {
-    let text = '';
-    for (let i = 0; i < event.results.length; i += 1) text += event.results[i][0].transcript;
-    input.value = `${voiceBase}${voiceBase && text ? ' ' : ''}${text}`;
-  };
-  recognition.onerror = (event) => {
-    listening.value = false;
-    ElMessage.warning(`语音识别出错：${event.error || '未知错误'}`);
-  };
-  recognition.onend = () => {
-    listening.value = false;
-    recognition = null;
-  };
-  try {
-    recognition.start();
-  } catch (err) {
-    listening.value = false;
-    ElMessage.warning(`语音输入启动失败：${err.message}`);
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    ElMessage.warning('当前浏览器不支持录音（需要 localhost 或 HTTPS）');
+    return;
   }
+  try {
+    voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    if (err?.name === 'NotFoundError') ElMessage.warning('没有找到麦克风设备（这台机器没检测到录音设备）');
+    else if (err?.name === 'NotAllowedError') ElMessage.warning('麦克风权限被拒绝：请在浏览器地址栏里允许使用麦克风');
+    else ElMessage.warning(`麦克风不可用：${err.message}`);
+    return;
+  }
+  voiceChunks = [];
+  voiceRecorder = new MediaRecorder(voiceStream);
+  voiceRecorder.ondataavailable = (event) => {
+    if (event.data && event.data.size) voiceChunks.push(event.data);
+  };
+  voiceRecorder.onstop = async () => {
+    listening.value = false;
+    try {
+      voiceStream?.getTracks?.().forEach((track) => track.stop());
+    } catch {
+      // 忽略
+    }
+    voiceStream = null;
+    const blob = new Blob(voiceChunks, { type: voiceRecorder?.mimeType || 'audio/webm' });
+    if (blob.size < 600) return;
+    transcribing.value = true;
+    try {
+      const base64 = await readFileBase64(blob);
+      const result = await api.transcribeVoice({ audio_base64: base64, mime: 'audio/webm' });
+      const text = String(result.text || '').trim();
+      if (!text) {
+        ElMessage.info('没听出文字，再说一次试试');
+        return;
+      }
+      input.value = `${input.value}${input.value ? ' ' : ''}${text}`;
+    } catch (err) {
+      ElMessage.warning(errorMessage(err, '语音识别失败'));
+    } finally {
+      transcribing.value = false;
+    }
+  };
+  voiceRecorder.start();
+  listening.value = true;
+}
+
+/** 会议文件页「唤醒 AI」→ 在助手面板里打开那个会话 */
+async function openAssistantSession(sessionId) {
+  if (!sessionId) return;
+  open.value = true;
+  try {
+    await loadSessions();
+    await openSession(sessionId);
+  } catch (err) {
+    ElMessage.warning(errorMessage(err, '打开 AI 会话失败'));
+  }
+}
+
+function onAssistantSessionEvent(event) {
+  const sessionId = event?.detail?.sessionId;
+  if (sessionId) openAssistantSession(sessionId);
 }
 
 function removeFile(index) {
@@ -533,9 +566,11 @@ function onKeydown(event) {
 onMounted(() => {
   loadHistory();
   window.addEventListener('keydown', onKeydown);
+  window.addEventListener('sap:assistant-open-session', onAssistantSessionEvent);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('sap:assistant-open-session', onAssistantSessionEvent);
   window.removeEventListener('pointermove', onPointerMove);
   window.removeEventListener('pointerup', onPointerUp);
 });
@@ -775,8 +810,8 @@ onBeforeUnmount(() => {
         />
         <div class="assistant__send">
           <el-button size="small" :disabled="busy" @click="pickFile">附件</el-button>
-          <el-button size="small" :disabled="busy" @click="toggleVoice">
-            {{ listening ? '停止语音' : '语音' }}
+          <el-button size="small" :disabled="busy || transcribing" @click="toggleVoice">
+            {{ transcribing ? '转写中…' : listening ? '停止语音' : '语音' }}
           </el-button>
           <el-button v-if="busy" size="small" type="danger" plain @click="stopRun">停止</el-button>
           <el-button v-else size="small" type="primary" @click="send">发送</el-button>

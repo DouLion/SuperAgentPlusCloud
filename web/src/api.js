@@ -325,6 +325,17 @@ export const api = {
   stopAgentSession: (id) =>
     request('POST', `/ai/agent/sessions/${encodeURIComponent(id)}/stop`, {}),
   deleteAgentSession: (id) => request('DELETE', `/ai/agent/sessions/${encodeURIComponent(id)}`),
+  // 会议：音频录制（分块上传 → Qwen3-ASR 转写）+ 会议文件 + 唤醒 AI
+  listMeetings: (projectId) => request('GET', `/meetings${queryString({ project_id: projectId })}`),
+  createMeeting: (input) => request('POST', '/meetings', input),
+  getMeeting: (id) => request('GET', `/meetings/${encodeURIComponent(id)}`),
+  renameMeeting: (id, input) => request('PATCH', `/meetings/${encodeURIComponent(id)}`, input),
+  deleteMeeting: (id) => request('DELETE', `/meetings/${encodeURIComponent(id)}`),
+  uploadMeetingChunk: (id, input) => request('POST', `/meetings/${encodeURIComponent(id)}/chunks`, input),
+  finishMeeting: (id) => request('POST', `/meetings/${encodeURIComponent(id)}/finish`, {}),
+  askMeeting: (id, question) => request('POST', `/meetings/${encodeURIComponent(id)}/ask`, { question }),
+  // AI 助手语音输入：浏览器录音 → Qwen3-ASR 转文字
+  transcribeVoice: (input) => request('POST', '/ai/asr', input),
   // 项目数据源：AI 助手能查的业务数据（连接信息 + 白名单动作）
   listDataSources: (projectId) =>
     request('GET', `/ai/data/sources${queryString({ project_id: projectId })}`),

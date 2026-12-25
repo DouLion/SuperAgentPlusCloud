@@ -347,5 +347,14 @@ export function projectNavGroups() {
       icon: 'UserFilled',
       items: [{ name: 'team', path: 'team', title: '团队' }],
     },
+    {
+      title: '会议',
+      path: 'meeting',
+      icon: 'Microphone',
+      items: [
+        { name: 'meeting-record', path: 'record', title: '音频录制' },
+        { name: 'meeting-files', path: 'files', title: '会议文件' },
+      ],
+    },
   ];
 }

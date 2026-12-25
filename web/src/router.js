@@ -20,6 +20,8 @@ import Contracts from './views/project/design/contracts.vue';
 import Materials from './views/project/design/materials.vue';
 import DataSources from './views/project/design/data-sources.vue';
 import Diagrams from './views/project/design/diagrams.vue';
+import MeetingRecord from './views/project/meeting/record.vue';
+import MeetingFiles from './views/project/meeting/files.vue';
 import Lifecycle from './views/project/delivery/lifecycle.vue';
 import MemoryOverview from './views/project/memory/overview.vue';
 import PlatformMemoryOverview from './views/platform/memory/overview.vue';
@@ -147,6 +149,10 @@ const routes = [
   { path: '/project/design/materials', name: 'materials', component: Materials, meta: { title: '材料与提取' } },
   { path: '/project/design/diagrams', name: 'diagrams', component: Diagrams, meta: { title: '流程图' } },
   { path: '/project/design/data-sources', name: 'data-sources', component: DataSources, meta: { title: '数据源' } },
+
+  // 会议
+  { path: '/project/meeting/record', name: 'meeting-record', component: MeetingRecord, meta: { title: '音频录制' } },
+  { path: '/project/meeting/files', name: 'meeting-files', component: MeetingFiles, meta: { title: '会议文件' } },
 
   // 成果与发布
   { path: '/project/delivery/lifecycle', name: 'lifecycle', component: Lifecycle, meta: { title: '立项与发布' } },
