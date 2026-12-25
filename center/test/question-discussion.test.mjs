@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createQuestion,
   addQuestionComment,
@@ -21,16 +21,16 @@ const dbPath = path.join(os.tmpdir(), `sap-question-talk-${process.pid}-${Date.n
 
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
 
-test('问题：登记时可带场景与参与人', () => {
+test('问题：登记时可带场景与参与人', async () => {
   const project = createProject(db, { name: '问题协作项目' });
   const question = createQuestion(db, {
     project_id: project.project_id,
@@ -54,7 +54,7 @@ test('问题：登记时可带场景与参与人', () => {
   );
 });
 
-test('问题：讨论只追加，详情带 comments 与 comment_count', () => {
+test('问题：讨论只追加，详情带 comments 与 comment_count', async () => {
   const project = createProject(db, { name: '问题讨论项目' });
   const question = createQuestion(db, { project_id: project.project_id, text: '数据从哪来' });
 
@@ -77,7 +77,7 @@ test('问题：讨论只追加，详情带 comments 与 comment_count', () => {
   assert.equal(detail.status, 'open');
 });
 
-test('问题：讨论内容不可修改（数据库层无更新接口，重复追加才是新记录）', () => {
+test('问题：讨论内容不可修改（数据库层无更新接口，重复追加才是新记录）', async () => {
   const project = createProject(db, { name: '问题不可改项目' });
   const question = createQuestion(db, { project_id: project.project_id, text: '是否要灰度' });
 
@@ -93,7 +93,7 @@ test('问题：讨论内容不可修改（数据库层无更新接口，重复�
   assert.throws(() => addQuestionComment(db, question.question_id, { author: 'alice' }), /缺少必填字段/);
 });
 
-test('问题：列表仍可按项目与状态过滤', () => {
+test('问题：列表仍可按项目与状态过滤', async () => {
   const project = createProject(db, { name: '问题列表项目' });
   createQuestion(db, { project_id: project.project_id, text: 'A' });
   createQuestion(db, { project_id: project.project_id, text: 'B' });

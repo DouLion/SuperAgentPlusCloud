@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore, createActor } from '../src/store.mjs';
+import { openStoreAsync, createActor } from '../src/store.mjs';
 import {
   ensureBootstrapAdmin,
   findActorByUsername,
@@ -22,7 +22,7 @@ let server;
 let base;
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   ensureBootstrapAdmin(db);
   server = createServer(db);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -35,7 +35,7 @@ test.after(async () => {
   await import('node:fs/promises').then((fs) => fs.rm(dbPath, { force: true }));
 });
 
-test('密码：scrypt 哈希可校验，错误密码被拒', () => {
+test('密码：scrypt 哈希可校验，错误密码被拒', async () => {
   const stored = hashPassword('123');
   assert.match(stored, /^[0-9a-f]{32}:[0-9a-f]{64}$/);
   assert.equal(verifyPassword('123', stored), true);
@@ -47,7 +47,7 @@ test('密码：scrypt 哈希可校验，错误密码被拒', () => {
   assert.notEqual(hashPassword('123'), hashPassword('123'));
 });
 
-test('引导管理员：admin / 123 可登录，重复调用不重建', () => {
+test('引导管理员：admin / 123 可登录，重复调用不重建', async () => {
   const actor = findActorByUsername(db, 'admin');
   assert.ok(actor);
   assert.equal(actor.is_admin, 1);
@@ -68,7 +68,7 @@ test('引导管理员：admin / 123 可登录，重复调用不重建', () => {
   assert.equal(loginByPassword(db, { username: 'admin', password: '' }), null);
 });
 
-test('创建主体：非 admin 不允许密码登录（统一走授权码）；用户名重复 409', () => {
+test('创建主体：非 admin 不允许密码登录（统一走授权码）；用户名重复 409', async () => {
   const created = createActor(db, {
     type: 'human',
     display_name: '成员乙',

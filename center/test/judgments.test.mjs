@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createRequirement, createDecision, getRequirement } from '../src/db/requirements.mjs';
 import {
@@ -21,9 +21,9 @@ import {
 } from '../src/db/judgments.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-judgments-${process.pid}-${Date.now()}.db`);
-const db = openStore(dbPath);
+const db = await openStoreAsync(dbPath);
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -38,7 +38,7 @@ function seedRequirement(kind = 'change') {
   return { project, requirement };
 }
 
-test('批量登记判断点，汇总为未决', () => {
+test('批量登记判断点，汇总为未决', async () => {
   const { requirement } = seedRequirement();
   const created = addJudgments(db, requirement.requirement_id, [
     { text: '预警应按指标类型通用化' },
@@ -51,7 +51,7 @@ test('批量登记判断点，汇总为未决', () => {
   assert.deepEqual(summary, { total: 2, reasonable: 0, unreasonable: 0, undecided: 2 });
 });
 
-test('逐条裁决并汇总', () => {
+test('逐条裁决并汇总', async () => {
   const { requirement } = seedRequirement();
   const [first, second] = addJudgments(db, requirement.requirement_id, [
     { text: '预警应按指标类型通用化' },
@@ -70,7 +70,7 @@ test('逐条裁决并汇总', () => {
   assert.ok(stored.judged_at);
 });
 
-test('裁决必须给理由与署名', () => {
+test('裁决必须给理由与署名', async () => {
   const { requirement } = seedRequirement();
   const [row] = addJudgments(db, requirement.requirement_id, [{ text: '统一推送' }]);
 
@@ -88,7 +88,7 @@ test('裁决必须给理由与署名', () => {
   );
 });
 
-test('方向性需求未拆判断点时不能通过，也不能改级', () => {
+test('方向性需求未拆判断点时不能通过，也不能改级', async () => {
   const { requirement } = seedRequirement();
 
   // P13：判断点不再强制门禁，未建判断点也能通过。
@@ -101,7 +101,7 @@ test('方向性需求未拆判断点时不能通过，也不能改级', () => {
   assert.ok(decision);
 });
 
-test('方向性需求仍有未决判断点时不能通过，并列出未决项', () => {
+test('方向性需求仍有未决判断点时不能通过，并列出未决项', async () => {
   // P13：方向性需求已并入 change；只要建了判断点，未决项仍必须裁决。
   const { requirement } = seedRequirement();
   const [first, second] = addJudgments(db, requirement.requirement_id, [
@@ -131,7 +131,7 @@ test('方向性需求仍有未决判断点时不能通过，并列出未决项',
   assert.equal(getRequirement(db, requirement.requirement_id).status, 'accepted');
 });
 
-test('非方向性需求不受判断点门禁影响', () => {
+test('非方向性需求不受判断点门禁影响', async () => {
   const { requirement } = seedRequirement('bug');
   const decision = createDecision(db, {
     requirement_id: requirement.requirement_id,
@@ -145,7 +145,7 @@ test('非方向性需求不受判断点门禁影响', () => {
   assert.doesNotThrow(() => assertDirectionJudged(db, getRequirement(db, requirement.requirement_id)));
 });
 
-test('重复主张被拒绝，删除后不再计入汇总', () => {
+test('重复主张被拒绝，删除后不再计入汇总', async () => {
   const { requirement } = seedRequirement();
   addJudgment(db, { requirement_id: requirement.requirement_id, text: '统一推送' });
   assert.throws(
@@ -158,7 +158,7 @@ test('重复主张被拒绝，删除后不再计入汇总', () => {
   assert.equal(judgmentSummary(db, requirement.requirement_id).total, 0);
 });
 
-test('判断点必须挂在真实需求上', () => {
+test('判断点必须挂在真实需求上', async () => {
   assert.throws(
     () => addJudgment(db, { requirement_id: 'req_missing', text: '不存在的需求' }),
     (err) => err.code === 'REQUIREMENT_NOT_FOUND',

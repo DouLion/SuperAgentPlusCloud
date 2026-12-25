@@ -6,16 +6,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createTrunkItem, confirmTrunkItem } from '../src/db/trunk.mjs';
 import { createRequirement, createAssessment } from '../src/db/requirements.mjs';
 import { createTask, getTask, taskConcernCoverage } from '../src/db/tasks.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-concern-${process.pid}-${Date.now()}.db`);
-const db = openStore(dbPath);
+const db = await openStoreAsync(dbPath);
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -62,7 +62,7 @@ function addTask(projectId, requirementId, itemId, concern) {
   });
 }
 
-test('关注点写入并按枚举校验', () => {
+test('关注点写入并按枚举校验', async () => {
   const { project, item, requirement } = seed();
   const task = addTask(project.project_id, requirement.requirement_id, item.item_id, 'data_source');
   assert.equal(task.concern, 'data_source');
@@ -76,7 +76,7 @@ test('关注点写入并按枚举校验', () => {
   );
 });
 
-test('跨模块需求缺少数据来源时报告缺口', () => {
+test('跨模块需求缺少数据来源时报告缺口', async () => {
   const { project, item, requirement } = seed([
     { type: 'module', ref: 'order', note: '列表展示' },
     { type: 'module', ref: 'customer', note: '客户等级来源' },
@@ -88,7 +88,7 @@ test('跨模块需求缺少数据来源时报告缺口', () => {
   assert.deepEqual(coverage.missing, ['data_source', 'processing']);
 });
 
-test('跨模块需求补齐关注点后无缺口', () => {
+test('跨模块需求补齐关注点后无缺口', async () => {
   const { project, item, requirement } = seed([
     { type: 'module', ref: 'order', note: '列表展示' },
     { type: 'module', ref: 'customer', note: '客户等级来源' },
@@ -102,7 +102,7 @@ test('跨模块需求补齐关注点后无缺口', () => {
   assert.equal(coverage.concerns.find((one) => one.concern === 'data_source').covered, true);
 });
 
-test('单模块需求不强制关注点，缺失列表为空', () => {
+test('单模块需求不强制关注点，缺失列表为空', async () => {
   const { project, item, requirement } = seed([
     { type: 'module', ref: 'order', note: '只改列表组件' },
   ]);
@@ -113,7 +113,7 @@ test('单模块需求不强制关注点，缺失列表为空', () => {
   assert.deepEqual(coverage.missing, []);
 });
 
-test('覆盖计算只统计该需求下的任务', () => {
+test('覆盖计算只统计该需求下的任务', async () => {
   const { project, item, requirement } = seed([
     { type: 'module', ref: 'a', note: 'x' },
     { type: 'module', ref: 'b', note: 'y' },

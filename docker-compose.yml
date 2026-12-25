@@ -8,11 +8,92 @@
 #   docker compose up -d --build   # 起容器
 #   docker compose logs -f center  # 看日志
 #
+# 数据库：center 支持 sqlite / postgres / mysql 三种，由 SAP_CENTER_DB 决定。
+#   默认 sqlite：不依赖任何外部服务，直接开跑。
+#   切 PostgreSQL：docker compose up -d postgres
+#                 然后 SAP_CENTER_DB=postgres://sap:sap@host.docker.internal:5433/sap docker compose up -d center
+#   切 MySQL：     docker compose up -d mysql
+#                 然后 SAP_CENTER_DB=mysql://sap:sap@host.docker.internal:3307/sap docker compose up -d center
+#   自检：npm run db:doctor（连库、建表、验证读写与事务回滚）
+#
 # 校验：docker compose config
 
 name: superagentplus-cloud
 
 services:
+  # ── PostgreSQL：容器名 SAP-PostgreSQL ────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: SAP-PostgreSQL
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${SAP_PG_DATABASE:-sap}
+      POSTGRES_USER: ${SAP_PG_USER:-sap}
+      POSTGRES_PASSWORD: ${SAP_PG_PASSWORD:-sap}
+      TZ: Asia/Shanghai
+      # UTF8 + C locale：中文与排序行为可预期。
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+      # 数据放子目录：挂载点根目录里的 .gitkeep 会让 initdb 认为目录非空。
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - log_statement=none
+    ports:
+      # 5433 → 5432：避开宿主机可能已有的 5432。
+      - "${SAP_PG_PORT:-5433}:5432"
+    volumes:
+      - ./data/pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ── MySQL：容器名 SAP-MySQL ──────────────────────────────────────────
+  mysql:
+    image: mysql:8.4
+    container_name: SAP-MySQL
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${SAP_MYSQL_DATABASE:-sap}
+      MYSQL_USER: ${SAP_MYSQL_USER:-sap}
+      MYSQL_PASSWORD: ${SAP_MYSQL_PASSWORD:-sap}
+      MYSQL_ROOT_PASSWORD: ${SAP_MYSQL_ROOT_PASSWORD:-saproot}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --max-connections=200
+      # 本项目用 TEXT 存 JSON 与长文本，行格式保持 DYNAMIC 以支持更长的索引前缀。
+      - --innodb-default-row-format=DYNAMIC
+      - --sql-mode=STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION
+    ports:
+      # 3307 → 3306：避开宿主机可能已有的 3306。
+      - "${SAP_MYSQL_PORT:-3307}:3306"
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   center:
     build:
       context: .
@@ -31,7 +112,11 @@ services:
       # 启动只认这三个变量（SAP_ 前缀避免和别的环境撞名）；其余配置在数据库 settings 表里。
       SAP_CENTER_PORT: "8787"
       SAP_CENTER_HOST: "0.0.0.0"
-      SAP_CENTER_DB: /data/center.db
+      # 数据库：sqlite 文件路径，或 postgres:// / mysql:// 连接串。
+      # 换库只改这一行，业务代码不用动（方言层见 center/src/db/dialect.mjs）。
+      SAP_CENTER_DB: ${SAP_CENTER_DB:-/data/center.db}
+      # 连接串能自动识别类型时不必填；需要显式指定时打开。
+      # SAP_CENTER_DB_TYPE: postgres
       SAP_WEB_DIST: /app/web/dist
       # agent 写脚本的地方（可写），不要指向只读的代码目录
       SAP_AGENT_ROOT: /opt/agent
@@ -42,6 +127,9 @@ services:
     volumes:
       # ── 代码：宿主机 → 容器（改完重启容器即可，不用重新构建镜像）──
       - ./package.json:/app/package.json
+      - ./package-lock.json:/app/package-lock.json
+      # 依赖：pg / mysql2 由镜像构建时安装；这里与宿主机保持一致，方便本地与容器跑同一份代码
+      - ./node_modules:/app/node_modules
       - ./center:/app/center
       - ./client:/app/client
       - ./mcp-center:/app/mcp-center

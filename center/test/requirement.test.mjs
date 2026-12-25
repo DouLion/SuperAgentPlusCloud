@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   getProject,
   listProjects,
@@ -37,16 +37,16 @@ const ASSESS_OPTIONS = [
   { name: '按方案实施', tradeoff: '需要改动', recommended: true },
 ];
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
 
-test('项目：创建、查询、列表与状态校验', () => {
+test('项目：创建、查询、列表与状态校验', async () => {
   const project = createProject(db, {
     name: 'T2 演示项目',
     purpose: '跑通需求到决定链路',
@@ -60,7 +60,7 @@ test('项目：创建、查询、列表与状态校验', () => {
   assert.throws(() => createProject(db, { name: 'x', status: 'bogus' }), /非法的项目状态/);
 });
 
-test('需求：建项目 → 建需求，原文与 JSON 字段往返一致', () => {
+test('需求：建项目 → 建需求，原文与 JSON 字段往返一致', async () => {
   const project = createProject(db, { name: '需求项目' });
   const attachments = ['docs/材料A.md', 'meeting/2026-11-18'];
   const relatedItemIds = ['item_a', 'item_b'];
@@ -96,7 +96,7 @@ test('需求：建项目 → 建需求，原文与 JSON 字段往返一致', () 
   assert.equal(getRequirement(db, 'req_missing'), null);
 });
 
-test('需求：未填等级不报错，默认状态 submitted；缺必填字段与不存在项目抛错', () => {
+test('需求：未填等级不报错，默认状态 submitted；缺必填字段与不存在项目抛错', async () => {
   const project = createProject(db, { name: '无等级项目' });
   const requirement = createRequirement(db, {
     project_id: project.project_id,
@@ -115,7 +115,7 @@ test('需求：未填等级不报错，默认状态 submitted；缺必填字段�
   );
 });
 
-test('需求状态更新：合法枚举、非法值与不存在 ID 抛错', () => {
+test('需求状态更新：合法枚举、非法值与不存在 ID 抛错', async () => {
   const project = createProject(db, { name: '状态项目' });
   const requirement = createRequirement(db, {
     project_id: project.project_id,
@@ -140,7 +140,7 @@ test('需求状态更新：合法枚举、非法值与不存在 ID 抛错', () =
   );
 });
 
-test('评估：创建后需求状态自动变为 assessed，字段往返一致', () => {
+test('评估：创建后需求状态自动变为 assessed，字段往返一致', async () => {
   const project = createProject(db, { name: '评估项目' });
   const requirement = createRequirement(db, {
     project_id: project.project_id,
@@ -205,7 +205,7 @@ test('评估：创建后需求状态自动变为 assessed，字段往返一致',
   );
 });
 
-test('评估（P14）：主干改为可选来源，无关联也能评估', () => {
+test('评估（P14）：主干改为可选来源，无关联也能评估', async () => {
   const project = createProject(db, { name: '评估关联项目' });
   const requirement = createRequirement(db, {
     project_id: project.project_id,
@@ -246,7 +246,7 @@ test('评估（P14）：主干改为可选来源，无关联也能评估', () =>
   assert.deepEqual(withItem.related_item_ids, [item.item_id]);
 });
 
-test('决定：accepted 缺 confirmed_by 抛错；缺 final_level 抛错', () => {
+test('决定：accepted 缺 confirmed_by 抛错；缺 final_level 抛错', async () => {
   const project = createProject(db, { name: '决定校验项目' });
   const requirement = createRequirement(db, {
     project_id: project.project_id,
@@ -297,7 +297,7 @@ test('决定：accepted 缺 confirmed_by 抛错；缺 final_level 抛错', () =>
   );
 });
 
-test('决定：relevelled 写入后需求为 accepted 且等级按 final_level 记录', () => {
+test('决定：relevelled 写入后需求为 accepted 且等级按 final_level 记录', async () => {
   const project = createProject(db, { name: '改级项目' });
   const requirement = createRequirement(db, {
     project_id: project.project_id,
@@ -326,7 +326,7 @@ test('决定：relevelled 写入后需求为 accepted 且等级按 final_level �
   assert.equal(listDecisions(db, requirement.requirement_id).length, 1);
 });
 
-test('决定：rejected 写入后需求为 rejected；needs_info/deferred 落到 needs_info', () => {
+test('决定：rejected 写入后需求为 rejected；needs_info/deferred 落到 needs_info', async () => {
   const project = createProject(db, { name: '拒绝项目' });
 
   const rejectedReq = createRequirement(db, {
@@ -366,7 +366,7 @@ test('决定：rejected 写入后需求为 rejected；needs_info/deferred 落到
   assert.equal(getRequirement(db, infoReq.requirement_id).status, 'needs_info');
 });
 
-test('事件：每次变更都产生事件，时间线按发生时间升序且可过滤', () => {
+test('事件：每次变更都产生事件，时间线按发生时间升序且可过滤', async () => {
   const project = createProject(db, { name: '事件项目' });
   const requirement = createRequirement(db, {
     project_id: project.project_id,

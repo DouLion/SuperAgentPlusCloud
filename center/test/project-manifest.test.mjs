@@ -23,7 +23,7 @@ function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test('manifest：渲染固定字段，缺 --id 时 project_id 为 null', () => {
+test('manifest：渲染固定字段，缺 --id 时 project_id 为 null', async () => {
   const manifest = renderProjectManifest({ name: '订单中心' });
   assert.equal(manifest.version, PROJECT_MANIFEST_VERSION);
   assert.equal(manifest.project_id, null);
@@ -36,7 +36,7 @@ test('manifest：渲染固定字段，缺 --id 时 project_id 为 null', () => {
   });
 });
 
-test('manifest：repos 元素为 { name, url, provider, local_path }', () => {
+test('manifest：repos 元素为 { name, url, provider, local_path }', async () => {
   // 纯路径 → local_path，name 取目录名。
   assert.deepEqual(parseRepoValue('../order'), {
     name: 'order',
@@ -63,7 +63,7 @@ test('manifest：repos 元素为 { name, url, provider, local_path }', () => {
   );
 });
 
-test('manifest：agents 元素为 { agent_id, name, type, on_behalf_of }', () => {
+test('manifest：agents 元素为 { agent_id, name, type, on_behalf_of }', async () => {
   const manifest = renderProjectManifest({
     name: '订单中心',
     agents: ['agent_id=act_agent,name=coder,type=agent,on_behalf_of=act_human'],
@@ -73,7 +73,7 @@ test('manifest：agents 元素为 { agent_id, name, type, on_behalf_of }', () =>
   ]);
 });
 
-test('manifest：只写固定字段，不写任何密钥或令牌', () => {
+test('manifest：只写固定字段，不写任何密钥或令牌', async () => {
   const manifest = renderProjectManifest({
     name: '密钥项目',
     projectId: 'prj_demo',
@@ -96,7 +96,7 @@ test('manifest：只写固定字段，不写任何密钥或令牌', () => {
   assert.doesNotMatch(text, /"token"|"secret"|"password"|api[_-]?key/i);
 });
 
-test('manifest：写入文件，已存在时不覆盖，--force 才覆盖', () => {
+test('manifest：写入文件，已存在时不覆盖，--force 才覆盖', async () => {
   const dir = tempDir('sap-project-manifest-');
   try {
     const first = writeProjectManifest({ dir, name: '新项目', projectId: 'prj_new' });
@@ -123,7 +123,7 @@ test('manifest：写入文件，已存在时不覆盖，--force 才覆盖', () =
   }
 });
 
-test('manifest：writeProjectAgentsMd 同时写 AGENTS.md 与 sap.project.json', () => {
+test('manifest：writeProjectAgentsMd 同时写 AGENTS.md 与 sap.project.json', async () => {
   const dir = tempDir('sap-project-manifest-');
   try {
     const result = writeProjectAgentsMd({
@@ -155,7 +155,7 @@ test('manifest：writeProjectAgentsMd 同时写 AGENTS.md 与 sap.project.json',
   }
 });
 
-test('manifest：parseArgs 支持 --id、可重复 --repo/--agent 与 --force', () => {
+test('manifest：parseArgs 支持 --id、可重复 --repo/--agent 与 --force', async () => {
   const options = parseArgs([
     '--dir', '/tmp/x',
     '--name', '项目',

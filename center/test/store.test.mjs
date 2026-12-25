@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   migrate,
   reset,
   createTrunkItem,
@@ -26,16 +26,16 @@ const dbPath = path.join(
 
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
 
-test('migrate 幂等：重复执行不报错且表齐全', () => {
+test('migrate 幂等：重复执行不报错且表齐全', async () => {
   assert.doesNotThrow(() => {
     migrate(db);
     migrate(db);
@@ -66,7 +66,7 @@ test('migrate 幂等：重复执行不报错且表齐全', () => {
   }
 });
 
-test('创建并查询主干条目：JSON 字段往返一致', () => {
+test('创建并查询主干条目：JSON 字段往返一致', async () => {
   const project = db
     .prepare(
       'INSERT INTO projects (project_id, name, status, created_at) VALUES (?, ?, ?, ?)',
@@ -107,7 +107,7 @@ test('创建并查询主干条目：JSON 字段往返一致', () => {
   assert.equal(getTrunkItem(db, 'item_not_exist'), null);
 });
 
-test('状态更新：确认并补充生效信息', () => {
+test('状态更新：确认并补充生效信息', async () => {
   const item = createTrunkItem(db, {
     project_id: 'proj_t1',
     kind: 'scope',
@@ -142,7 +142,7 @@ test('状态更新：确认并补充生效信息', () => {
   );
 });
 
-test('事件追加与查询：可过滤、refs 可解析', () => {
+test('事件追加与查询：可过滤、refs 可解析', async () => {
   const event = appendEvent(db, {
     project_id: 'proj_t1',
     object_type: 'trunk_item',
@@ -175,8 +175,8 @@ test('事件追加与查询：可过滤、refs 可解析', () => {
   );
 });
 
-test('重置后表为空，且可再次迁移', () => {
-  reset(db);
+test('重置后表为空，且可再次迁移', async () => {
+  await reset(db);
 
   const tables = ['projects', 'trunk_items', 'requirements', 'events'];
   for (const table of tables) {
@@ -186,5 +186,5 @@ test('重置后表为空，且可再次迁移', () => {
     assert.equal(n, 0, `${table} 未清空`);
   }
 
-  assert.doesNotThrow(() => migrate(db));
+  await assert.doesNotReject(() => migrate(db));
 });

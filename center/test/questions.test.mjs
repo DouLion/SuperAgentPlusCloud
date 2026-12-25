@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createTrunkItem, confirmTrunkItem } from '../src/db/trunk.mjs';
 import { createTask, getTask, openTask } from '../src/db/tasks.mjs';
@@ -22,9 +22,9 @@ import {
 import { listEvents } from '../src/db/events.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-questions-${process.pid}-${Date.now()}.db`);
-const db = openStore(dbPath);
+const db = await openStoreAsync(dbPath);
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -45,7 +45,7 @@ function openExploreTask(projectId, questionId) {
   return openTask(db, task.task_id);
 }
 
-test('登记待决问题并写事件', () => {
+test('登记待决问题并写事件', async () => {
   const { project } = seed();
   const question = createQuestion(db, {
     project_id: project.project_id,
@@ -59,7 +59,7 @@ test('登记待决问题并写事件', () => {
   assert.equal(events[0].event_type, 'question.created');
 });
 
-test('任务可只关联待决问题而开放；问题必须存在且同项目', () => {
+test('任务可只关联待决问题而开放；问题必须存在且同项目', async () => {
   const { project } = seed();
   const question = createQuestion(db, { project_id: project.project_id, text: '边界在哪' });
   const task = openExploreTask(project.project_id, question.question_id);
@@ -94,7 +94,7 @@ test('任务可只关联待决问题而开放；问题必须存在且同项目',
   );
 });
 
-test('交付时 resolve_question：问题转为 answered，结论取提交摘要', () => {
+test('交付时 resolve_question：问题转为 answered，结论取提交摘要', async () => {
   const { project } = seed();
   const question = createQuestion(db, { project_id: project.project_id, text: '是否异步' });
   const task = openExploreTask(project.project_id, question.question_id);
@@ -115,7 +115,7 @@ test('交付时 resolve_question：问题转为 answered，结论取提交摘要
   assert.ok(answered.answered_at);
 });
 
-test('任务没有关联问题却要求 resolve：QUESTION_NOT_LINKED', () => {
+test('任务没有关联问题却要求 resolve：QUESTION_NOT_LINKED', async () => {
   const { project } = seed();
   const item = confirmTrunkItem(db, createTrunkItem(db, {
     project_id: project.project_id, kind: 'capability', statement: '可导出',
@@ -146,7 +146,7 @@ test('任务没有关联问题却要求 resolve：QUESTION_NOT_LINKED', () => {
   assert.equal(getTask(db, task.task_id).status, 'claimed');
 });
 
-test('回答与作废：作废必须给理由，已作废不能再回答', () => {
+test('回答与作废：作废必须给理由，已作废不能再回答', async () => {
   const { project } = seed();
   const question = createQuestion(db, { project_id: project.project_id, text: '要不要多租户' });
   const answered = answerQuestion(db, question.question_id, { answer: '一期不做', answered_by: '负责人' });
@@ -173,7 +173,7 @@ test('回答与作废：作废必须给理由，已作废不能再回答', () =>
   );
 });
 
-test('列表按项目与状态过滤', () => {
+test('列表按项目与状态过滤', async () => {
   const { project } = seed();
   const first = createQuestion(db, { project_id: project.project_id, text: 'A' });
   createQuestion(db, { project_id: project.project_id, text: 'B' });

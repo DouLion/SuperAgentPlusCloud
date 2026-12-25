@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore, createActor, createProject } from '../src/store.mjs';
+import { openStoreAsync, createActor, createProject } from '../src/store.mjs';
 import { createLlmModel } from '../src/db/llm.mjs';
 import { grantModel } from '../src/db/llm-grants.mjs';
 import { addIp, summarizeUsage } from '../src/db/actor-ips.mjs';
@@ -19,7 +19,7 @@ let member;
 let model;
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   admin = createActor(db, { type: 'human', display_name: '管理员', username: 'admin', is_admin: 1 });
   member = createActor(db, { type: 'human', display_name: '成员甲', username: 'member_a' });
   model = createLlmModel(db, {

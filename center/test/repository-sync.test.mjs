@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore, reset } from '../src/db/store.mjs';
+import { openStoreAsync, reset } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { archiveRepository, createRepository } from '../src/db/repositories.mjs';
 import { listFacts } from '../src/db/facts.mjs';
@@ -33,10 +33,10 @@ function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function tempDb() {
+async function tempDb() {
   const file = path.join(os.tmpdir(), `sap-repo-sync-${process.pid}-${Date.now()}-${Math.random()}.db`);
-  const db = openStore(file);
-  reset(db);
+  const db = await openStoreAsync(file);
+  await reset(db);
   return { db, file };
 }
 
@@ -91,7 +91,7 @@ test('读取器：非 git 目录与不存在路径给出稳定错误码', { skip
 });
 
 test('同步：写入提交事实、重复同步幂等、latest_sha 正确', { skip: !GIT }, async () => {
-  const { db, file } = tempDb();
+  const { db, file } = await tempDb();
   const dir = makeRepo(2);
   try {
     const project = createProject(db, { name: '同步项目', created_by: 'owner' });
@@ -125,7 +125,7 @@ test('同步：写入提交事实、重复同步幂等、latest_sha 正确', { s
 });
 
 test('同步：归档仓库被拒绝，缺本地路径被拒绝', { skip: !GIT }, async () => {
-  const { db, file } = tempDb();
+  const { db, file } = await tempDb();
   const dir = makeRepo(1);
   try {
     const project = createProject(db, { name: '归档项目', created_by: 'owner' });
@@ -152,7 +152,7 @@ test('同步：归档仓库被拒绝，缺本地路径被拒绝', { skip: !GIT }
 });
 
 test('核对：已知 sha 判定为已核对，未知 sha 判定为未找到', { skip: !GIT }, async () => {
-  const { db, file } = tempDb();
+  const { db, file } = await tempDb();
   const dir = makeRepo(1);
   try {
     const project = createProject(db, { name: '核对项目', created_by: 'owner' });
@@ -204,7 +204,7 @@ test('核对：已知 sha 判定为已核对，未知 sha 判定为未找到', {
 });
 
 test('HTTP：同步与核对接口返回预期结构', { skip: !GIT }, async () => {
-  const { db, file } = tempDb();
+  const { db, file } = await tempDb();
   const dir = makeRepo(1);
   const server = createServer(db);
   try {

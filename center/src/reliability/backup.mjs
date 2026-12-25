@@ -100,21 +100,24 @@ export function verifyBackup(filePath) {
 /**
  * 运行健康：完整性、关键表行数、outbox 积压、过期未回收租约。
  * 「过期未回收」不等于数据损坏，但意味着读路径还没触发回收。
+ * 异步：PostgreSQL / MySQL 的语句是 Promise，SQLite 是同步值，await 两者都成立。
  */
-export function healthReport(db, now = new Date().toISOString()) {
-  const integrity = db.prepare('PRAGMA integrity_check').all().map((row) => row.integrity_check);
+export async function healthReport(db, now = new Date().toISOString()) {
+  // 完整性检查走方言接口：SQLite 是 PRAGMA integrity_check，PG/MySQL 是各自的探测查询。
+  const integrity = await db.checkIntegrity();
   const tables = {};
   for (const table of HEALTH_TABLES) {
     try {
-      tables[table] = Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n);
+      const row = await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get();
+      tables[table] = Number(row.n);
     } catch {
       tables[table] = -1;
     }
   }
 
-  const outbox = db.prepare(`SELECT COUNT(*) AS pending,
+  const outbox = await db.prepare(`SELECT COUNT(*) AS pending,
       MIN(available_at) AS oldest FROM outbox WHERE delivered_at IS NULL`).get();
-  const expiredLeases = db.prepare(`SELECT COUNT(*) AS n FROM claims
+  const expiredLeases = await db.prepare(`SELECT COUNT(*) AS n FROM claims
     WHERE status = 'active' AND lease_expires_at IS NOT NULL AND lease_expires_at < ?`).get(now);
 
   return {

@@ -132,7 +132,7 @@ function startFakeCenter() {
   });
 }
 
-test('resolveCenterUrl：默认地址与 CENTER_URL 覆盖', () => {
+test('resolveCenterUrl：默认地址与 CENTER_URL 覆盖', async () => {
   assert.equal(resolveCenterUrl({}), DEFAULT_CENTER_URL);
   assert.equal(resolveCenterUrl({ CENTER_URL: 'http://127.0.0.1:9999' }), 'http://127.0.0.1:9999');
   assert.equal(resolveCenterUrl({ CENTER_URL: 'http://127.0.0.1:9999/' }), 'http://127.0.0.1:9999');

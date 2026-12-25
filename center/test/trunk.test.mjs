@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createTrunkItem,
   getTrunkItem,
@@ -26,11 +26,11 @@ const dbPath = path.join(
 
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -48,7 +48,7 @@ function seedProposed() {
   return { project, item };
 }
 
-test('确认：proposed → active，写 confirmed_at/confirmed_by 与 valid_from，并写事件', () => {
+test('确认：proposed → active，写 confirmed_at/confirmed_by 与 valid_from，并写事件', async () => {
   const { project, item } = seedProposed();
 
   assert.throws(
@@ -84,7 +84,7 @@ test('确认：proposed → active，写 confirmed_at/confirmed_by 与 valid_fro
   assert.equal(events[0].actor, 'owner_a');
 });
 
-test('确认：未给 valid_from 时保留原值；重复确认非法流转', () => {
+test('确认：未给 valid_from 时保留原值；重复确认非法流转', async () => {
   const { item } = seedProposed();
   const withValidFrom = createTrunkItem(db, {
     project_id: item.project_id,
@@ -114,7 +114,7 @@ test('确认：未给 valid_from 时保留原值；重复确认非法流转', ()
   );
 });
 
-test('退役：active → retired，写事件；proposed/retired 不可退役', () => {
+test('退役：active → retired，写事件；proposed/retired 不可退役', async () => {
   const { project, item } = seedProposed();
   assert.throws(
     () => retireTrunkItem(db, item.item_id, { confirmed_by: 'owner_a' }),

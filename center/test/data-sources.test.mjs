@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore, createProject } from '../src/store.mjs';
+import { openStoreAsync, createProject } from '../src/store.mjs';
 import {
   createDataEndpoint,
   createDataSource,
@@ -43,7 +43,7 @@ test.before(async () => {
     'llm.api_key': 'test-key',
     'llm.model': 'test-model',
   });
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   const project = createProject(db, { name: '数据源测试项目' });
   projectId = project.project_id;
 
@@ -97,7 +97,7 @@ test.after(async () => {
   fs.rmSync(dbPath, { force: true });
 });
 
-test('数据源：登记后对外只给脱敏视图，token 不回落', () => {
+test('数据源：登记后对外只给脱敏视图，token 不回落', async () => {
   const source = createDataSource(db, {
     project_id: projectId,
     name: '测试后端',
@@ -117,7 +117,7 @@ test('数据源：登记后对外只给脱敏视图，token 不回落', () => {
   assert.equal(JSON.stringify(list).includes('secret-token'), false);
 });
 
-test('数据源：地址非法 / 重名 / 鉴权方式非法都拒绝', () => {
+test('数据源：地址非法 / 重名 / 鉴权方式非法都拒绝', async () => {
   assert.throws(
     () => createDataSource(db, { project_id: projectId, name: 'x', base_url: 'ftp://a' }),
     (error) => error.code === 'DATA_SOURCE_URL_INVALID',
@@ -132,7 +132,7 @@ test('数据源：地址非法 / 重名 / 鉴权方式非法都拒绝', () => {
   );
 });
 
-test('数据动作：路径必须 / 开头、方法白名单、重名拒绝', () => {
+test('数据动作：路径必须 / 开头、方法白名单、重名拒绝', async () => {
   const source = listDataSources(db, projectId)[0];
   assert.throws(
     () => createDataEndpoint(db, { source_id: source.source_id, name: 'a', path: 'api/x' }),
@@ -254,7 +254,7 @@ test('执行查询：未登记的动作不发起请求', async () => {
   assert.match(result.error, /data_endpoints/);
 });
 
-test('脱敏与截断：嵌套 token 全抹、超长结果截断', () => {
+test('脱敏与截断：嵌套 token 全抹、超长结果截断', async () => {
   const cleaned = redact({ a: 1, nested: { password: 'p', list: [{ apiKey: 'k' }, { ok: 1 }] } });
   assert.deepEqual(cleaned, { a: 1, nested: { password: '***', list: [{ apiKey: '***' }, { ok: 1 }] } });
 
@@ -387,7 +387,7 @@ test('项目侧对话：返回项目上下文与数据动作数量', async () =>
   assert.ok(result.context.data_endpoints.some((one) => one.name === 'health'));
 });
 
-test('删除：动作先删、数据源后删，级联清理', () => {
+test('删除：动作先删、数据源后删，级联清理', async () => {
   const source = listDataSources(db, projectId).find((one) => one.name === '无 token');
   const endpoints = listDataEndpoints(db, projectId).filter((one) => one.source_id === source.source_id);
   for (const endpoint of endpoints) deleteDataEndpoint(db, endpoint.endpoint_id);

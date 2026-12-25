@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createActor,
   createTrunkItem,
@@ -38,8 +38,8 @@ let otherItemId;
 let proposedItemId;
 let disabledActorId;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   projectId = createProject(db, { name: '快速改动项目' }).project_id;
   actorId = createActor(db, { type: 'human', display_name: '张三' }).actor_id;
   itemId = createTrunkItem(db, {
@@ -76,7 +76,7 @@ test.before(() => {
   db.prepare("UPDATE actors SET status = 'disabled' WHERE actor_id = ?").run(disabledActorId);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -97,7 +97,7 @@ function baseInput(overrides = {}) {
   };
 }
 
-test('快速改动：事务内一次创建需求/评估/决定/任务并写事件', () => {
+test('快速改动：事务内一次创建需求/评估/决定/任务并写事件', async () => {
   const result = createQuickChange(db, baseInput());
 
   // 返回四个对象。
@@ -155,7 +155,7 @@ test('快速改动：事务内一次创建需求/评估/决定/任务并写事�
   }
 });
 
-test('快速改动：任一步失败整体回滚，不留半成品', () => {
+test('快速改动：任一步失败整体回滚，不留半成品', async () => {
   const count = (sql) => db.prepare(sql).get().n;
   const beforeReq = listRequirements(db, { projectId }).length;
   const beforeAsm = count('SELECT COUNT(*) AS n FROM assessments');
@@ -183,7 +183,7 @@ test('快速改动：任一步失败整体回滚，不留半成品', () => {
   );
 });
 
-test('快速改动：类型白名单，高影响类型返回 422', () => {
+test('快速改动：类型白名单，高影响类型返回 422', async () => {
   // 白名单内的类型都允许。
   for (const kind of QUICK_CHANGE_KINDS) {
     const result = createQuickChange(db, baseInput({ kind, title: `类型 ${kind}` }));
@@ -213,7 +213,7 @@ test('快速改动：类型白名单，高影响类型返回 422', () => {
   );
 });
 
-test('快速改动：校验项目/actor/标题/完成条件/主干条目', () => {
+test('快速改动：校验项目/actor/标题/完成条件/主干条目', async () => {
   // 项目必填与不存在。
   assert.throws(
     () => createQuickChange(db, baseInput({ project_id: undefined })),

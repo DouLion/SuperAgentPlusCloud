@@ -19,7 +19,7 @@ import {
   REVIEW_LIST_STATUSES,
   REVIEW_SLA_HOURS,
 } from '../src/db/reviews.mjs';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createActor, issueCredential } from '../src/db/actors.mjs';
 import { createTask } from '../src/db/tasks.mjs';
@@ -32,8 +32,8 @@ import { createServer } from '../src/server.mjs';
 const dbPath = path.join(os.tmpdir(), `sap-reviews-${process.pid}-${Date.now()}.db`);
 let db;
 
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); fs.rmSync(dbPath, { force: true }); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); fs.rmSync(dbPath, { force: true }); });
 
 function tag() {
   return Math.random().toString(16).slice(2, 8);
@@ -42,7 +42,7 @@ function tag() {
 /** 需要全局空态、精确跨项目计数或改表结构时，单独开一个临时库。 */
 async function withFreshStore(fn) {
   const file = path.join(os.tmpdir(), `sap-reviews-fresh-${process.pid}-${Date.now()}-${tag()}.db`);
-  const store = openStore(file);
+  const store = await openStoreAsync(file);
   try {
     return await fn(store);
   } finally {
@@ -116,7 +116,7 @@ function seedReview(store, submissionId, reviewerId, conclusion, patch = {}) {
   });
 }
 
-test('Review List：awaiting 返回提交维度完整字段', () => {
+test('Review List：awaiting 返回提交维度完整字段', async () => {
   const project = seedProject(db);
   const actor = seedActor(db);
   const itemId = seedItem(db, project.project_id).item_id;
@@ -169,7 +169,7 @@ test('Review List：awaiting 返回提交维度完整字段', () => {
   assert.deepEqual(page.sla, { hours: REVIEW_SLA_HOURS, source: 'default' });
 });
 
-test('Review List：已评审行不因任务状态推进而消失（R1 回归）', () => {
+test('Review List：已评审行不因任务状态推进而消失（R1 回归）', async () => {
   const project = seedProject(db);
   const actor = seedActor(db);
   const itemId = seedItem(db, project.project_id).item_id;
@@ -194,7 +194,7 @@ test('Review List：已评审行不因任务状态推进而消失（R1 回归）
   assert.equal(page.counts.total, 1);
 });
 
-test('Review List：confirmed / rejected / needs_info 取最新评审结论', () => {
+test('Review List：confirmed / rejected / needs_info 取最新评审结论', async () => {
   const project = seedProject(db);
   const reviewer = seedActor(db, '李四');
   const itemId = seedItem(db, project.project_id).item_id;
@@ -244,7 +244,7 @@ test('Review List：confirmed / rejected / needs_info 取最新评审结论', ()
   });
 });
 
-test('Review List：无 review 且任务非 submitted 的行是 superseded（R2 回归）', () => {
+test('Review List：无 review 且任务非 submitted 的行是 superseded（R2 回归）', async () => {
   const project = seedProject(db);
   const actor = seedActor(db);
   const itemId = seedItem(db, project.project_id).item_id;
@@ -280,7 +280,7 @@ test('Review List：无 review 且任务非 submitted 的行是 superseded（R2 
   );
 });
 
-test('Review List：同一提交取最新评审；最新提交无评审时回到 awaiting', () => {
+test('Review List：同一提交取最新评审；最新提交无评审时回到 awaiting', async () => {
   const project = seedProject(db);
   const actor = seedActor(db);
   const itemId = seedItem(db, project.project_id).item_id;
@@ -334,7 +334,7 @@ test('Review List：同一提交取最新评审；最新提交无评审时回到
   );
 });
 
-test('Review List：SLA 只对 awaiting 生效，24 小时为边界', () => {
+test('Review List：SLA 只对 awaiting 生效，24 小时为边界', async () => {
   const project = seedProject(db);
   const actor = seedActor(db);
   const itemId = seedItem(db, project.project_id).item_id;
@@ -478,7 +478,7 @@ test('Review List：project_id=all 跨项目聚合，单项目仍精确过滤', 
   });
 });
 
-test('Review List：sort=submitted_at 倒序，sort=sla 超时优先', () => {
+test('Review List：sort=submitted_at 倒序，sort=sla 超时优先', async () => {
   const project = seedProject(db);
   const actor = seedActor(db);
   const itemId = seedItem(db, project.project_id).item_id;
@@ -513,7 +513,7 @@ test('Review List：sort=submitted_at 倒序，sort=sla 超时优先', () => {
   assert.equal(bySubmitted.total, 3);
 });
 
-test('Review List：分页与 limit / offset 上限', () => {
+test('Review List：分页与 limit / offset 上限', async () => {
   const project = seedProject(db);
   const actor = seedActor(db);
   const itemId = seedItem(db, project.project_id).item_id;
@@ -584,7 +584,7 @@ test('Review List：分页与 limit / offset 上限', () => {
   );
 });
 
-test('Review List：submitter 过滤（含协作者写入形态）', () => {
+test('Review List：submitter 过滤（含协作者写入形态）', async () => {
   const project = seedProject(db);
   const owner = seedActor(db, 'Owner');
   const collaborator = seedActor(db, 'Collaborator');
@@ -631,7 +631,7 @@ test('Review List：submitter 过滤（含协作者写入形态）', () => {
   assert.deepEqual(none.items, []);
 });
 
-test('Review List：错误码与项目校验', () => {
+test('Review List：错误码与项目校验', async () => {
   const project = seedProject(db);
 
   assert.throws(
@@ -719,7 +719,7 @@ test('HTTP：GET /reviews 返回 200 与分页/counts；错误走统一信封', 
   }
 });
 
-test('Review List：submission_index 按任务提交历史 1 起编号', () => {
+test('Review List：submission_index 按任务提交历史 1 起编号', async () => {
   const project = seedProject(db, 'Index 项目');
   const actor = seedActor(db, 'IndexActor');
   const itemId = seedItem(db, project.project_id).item_id;
@@ -755,7 +755,7 @@ test('Review List：submission_index 按任务提交历史 1 起编号', () => {
   assert.equal(latest.items[0].submission_index, 3);
 });
 
-test('Review List：submitter=me 解析当前 actor；缺 actor 400', () => {
+test('Review List：submitter=me 解析当前 actor；缺 actor 400', async () => {
   const project = seedProject(db, 'Me 项目');
   const owner = seedActor(db, 'MeOwner');
   const other = seedActor(db, 'MeOther');

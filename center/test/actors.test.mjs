@@ -19,7 +19,7 @@ import {
   revokeDelegation,
   setActorStatus,
 } from '../src/store.mjs';
-import { createProject, createTask, openStore } from '../src/store.mjs';
+import { createProject, createTask, openStoreAsync } from '../src/store.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
 import { createServer } from '../src/server.mjs';
 import { assertCan } from '../src/auth/policy.mjs';
@@ -51,19 +51,19 @@ async function del(urlPath, token) {
 }
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   project = createProject(db, { name: 'P1 项目' });
   server = createServer(db);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
-test.after(() => {
+test.after(async () => {
   server.close();
   db.close();
 });
 
-test('主体：先建人员；Agent 缺人员责任人被拒绝', () => {
+test('主体：先建人员；Agent 缺人员责任人被拒绝', async () => {
   const human = createActor(db, { type: 'human', display_name: '张三', created_by: 'bootstrap' });
   assert.equal(human.type, 'human');
 
@@ -78,7 +78,7 @@ test('主体：先建人员；Agent 缺人员责任人被拒绝', () => {
   assert.equal(agent.type, 'agent');
 });
 
-test('凭据：签发可用，撤销/过期/停用后失效', () => {
+test('凭据：签发可用，撤销/过期/停用后失效', async () => {
   const human = createActor(db, { type: 'human', display_name: `李四-${Date.now()}` });
   const { credential, token } = issueCredential(db, human.actor_id, { label: 'cli' });
   assert.match(token, /^sap_[0-9a-f]+$/);
@@ -101,7 +101,7 @@ test('凭据：签发可用，撤销/过期/停用后失效', () => {
   assert.equal(findActorByToken(db, third.token), null);
 });
 
-test('策略：Agent 无委派拒绝，有委派放行，撤销后再次拒绝', () => {
+test('策略：Agent 无委派拒绝，有委派放行，撤销后再次拒绝', async () => {
   const owner = createActor(db, { type: 'human', display_name: `王五-${Date.now()}` });
   const agent = createActor(db, {
     type: 'agent', display_name: `助手-${Date.now()}`, on_behalf_of: owner.actor_id, project_id: project.project_id,
@@ -208,7 +208,7 @@ test('SAP_AUTH_MODE=required：写操作无 token 401，读操作仍可匿名', 
   }
 });
 
-test('项目成员：角色白名单与幂等更新', () => {
+test('项目成员：角色白名单与幂等更新', async () => {
   const human = createActor(db, { type: 'human', display_name: `成员-${Date.now()}` });
   const member = addMember(db, project.project_id, { actor_id: human.actor_id, roles: ['reviewer'] });
   assert.deepEqual(member.roles, ['reviewer']);

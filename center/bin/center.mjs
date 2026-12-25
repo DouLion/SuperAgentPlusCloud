@@ -2,7 +2,7 @@
 // Center 启动入口：只负责配置读取、启动与优雅退出。
 // 路由见 src/http/server.mjs，存储见 src/db/*，配置见 src/config.mjs。
 
-import { openStore } from '../src/store.mjs';
+import { openStoreAsync } from '../src/store.mjs';
 import { createServer } from '../src/http/server.mjs';
 import {
   readConfigFile,
@@ -20,7 +20,7 @@ import { markInterruptedSessions } from '../src/ai/agent-session.mjs';
 const resolved = resolveConfig();
 const { port, host, db } = resolved;
 
-const dbHandle = openStore(db.path, { type: db.type });
+const dbHandle = await openStoreAsync(db);
 
 // 配置进库：旧 config.json 只迁一次，之后一律以 settings 表为准。
 const legacy = readConfigFile();
@@ -58,7 +58,7 @@ server.on('error', (err) => {
 
 server.listen(port, host, () => {
   console.log(`Center 已启动：http://${host}:${port}`);
-  console.log(`数据库：${db.path}`);
+  console.log(`数据库：${db.type} ${db.type === 'sqlite' ? db.path : db.database ?? ''}`);
   if (!resolved.initialized) {
     console.log('首次使用：打开 /setup 完成初始化（面板会自动跳转）');
   }

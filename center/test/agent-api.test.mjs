@@ -12,7 +12,7 @@ import {
   createTask,
   createTrunkItem,
   issueCredential,
-  openStore,
+  openStoreAsync,
   openTask,
   publishArtifact,
   setCapability,
@@ -85,7 +85,7 @@ async function req(method, urlPath, body, token) {
 }
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   project = createProject(db, { name: 'P4 Agent 项目' });
   human = createActor(db, { type: 'human', display_name: '负责人', created_by: 'bootstrap' });
   humanToken = issueCredential(db, human.actor_id, { label: 'human' }).token;
@@ -139,7 +139,7 @@ test.before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
-test.after(() => {
+test.after(async () => {
   server.close();
   db.close();
 });
@@ -208,7 +208,7 @@ test('deliver：上下文过期被拒，重新取上下文后成功', async () =
   assert.equal(ok.body.submission.task_id, readyTask.task_id);
 });
 
-test('能力：按等级排序，缺少角色能力的不入选', () => {
+test('能力：按等级排序，缺少角色能力的不入选', async () => {
   const helper = createActor(db, {
     type: 'agent', display_name: '助手B', on_behalf_of: human.actor_id, project_id: project.project_id,
   });

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import {
   addEdge,
@@ -20,11 +20,11 @@ import {
   updateDiagram,
 } from '../src/db/diagrams.mjs';
 
-function withDb(fn) {
+async function withDb(fn) {
   const file = path.join(os.tmpdir(), `sap-dia-${process.pid}-${Date.now()}-${Math.random()}.db`);
-  const db = openStore(file);
+  const db = await openStoreAsync(file);
   try {
-    fn(db);
+    await fn(db);
   } finally {
     db.close();
     try { fs.rmSync(file, { force: true }); } catch { /* 忽略清理失败 */ }
@@ -39,7 +39,7 @@ const GRAPH = {
   edges: [{ edge_id: 'e1', from: 'n1', to: 'n2' }],
 };
 
-test('流程图：建主图、加节点与连线、列表带节点数', () => withDb((db) => {
+test('流程图：建主图、加节点与连线、列表带节点数', async () => withDb(async (db) => {
   const project = createProject(db, { name: '图项目' });
   const main = createDiagram(db, { project_id: project.project_id, name: '主流程', kind: 'main' });
   assert.equal(main.kind, 'main');
@@ -56,7 +56,7 @@ test('流程图：建主图、加节点与连线、列表带节点数', () => wi
   assert.equal(list[0].edge_count, 1);
 }));
 
-test('流程图：子图必须带父图与父节点，跨项目父图报错', () => withDb((db) => {
+test('流程图：子图必须带父图与父节点，跨项目父图报错', async () => withDb(async (db) => {
   const project = createProject(db, { name: '子图项目' });
   const other = createProject(db, { name: '另一个项目' });
   const main = createDiagram(db, { project_id: project.project_id, name: '主流程', graph: GRAPH });
@@ -92,7 +92,7 @@ test('流程图：子图必须带父图与父节点，跨项目父图报错', ()
   );
 }));
 
-test('流程图：图结构非法时拒绝写入', () => withDb((db) => {
+test('流程图：图结构非法时拒绝写入', async () => withDb(async (db) => {
   const project = createProject(db, { name: '校验项目' });
   assert.throws(
     () => createDiagram(db, {
@@ -122,7 +122,7 @@ test('流程图：图结构非法时拒绝写入', () => withDb((db) => {
   );
 }));
 
-test('流程图：删除节点同时清边，PATCH 整图替换后时间更新', () => withDb((db) => {
+test('流程图：删除节点同时清边，PATCH 整图替换后时间更新', async () => withDb(async (db) => {
   const project = createProject(db, { name: '删除项目' });
   const main = createDiagram(db, { project_id: project.project_id, name: '主流程', graph: GRAPH });
 
@@ -138,7 +138,7 @@ test('流程图：删除节点同时清边，PATCH 整图替换后时间更新',
   assert.ok(getDiagram(db, main.diagram_id).updated_at >= main.created_at);
 }));
 
-test('流程图：示例包含主图与两张子图，且重复生成不叠加', () => withDb((db) => {
+test('流程图：示例包含主图与两张子图，且重复生成不叠加', async () => withDb(async (db) => {
   const project = createProject(db, { name: '示例项目' });
   const first = seedSample(db, project.project_id);
   assert.equal(first.created, true);

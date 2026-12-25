@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createRequirement,
   createTrunkItem,
@@ -34,11 +34,11 @@ const dbPath = path.join(
 
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -98,7 +98,7 @@ function submit(taskId, submittedBy = 'worker_a', extra = {}) {
   });
 }
 
-test('提交：必填字段与 commit_refs 校验', () => {
+test('提交：必填字段与 commit_refs 校验', async () => {
   const { task } = seedClaimedTask('worker_a');
 
   assert.throws(
@@ -175,7 +175,7 @@ test('提交：必填字段与 commit_refs 校验', () => {
   assert.equal(listSubmissions(db, { task_id: task.task_id }).length, 0);
 });
 
-test('提交：非认领人或无 active 认领一律 SUBMISSION_NOT_ALLOWED', () => {
+test('提交：非认领人或无 active 认领一律 SUBMISSION_NOT_ALLOWED', async () => {
   // 场景一：他人认领中。
   const claimed = seedClaimedTask('worker_a');
   assert.throws(
@@ -212,7 +212,7 @@ test('提交：非认领人或无 active 认领一律 SUBMISSION_NOT_ALLOWED', (
   );
 });
 
-test('提交：任务置 submitted，重复提交生成两条记录且 JSON 字段往返', () => {
+test('提交：任务置 submitted，重复提交生成两条记录且 JSON 字段往返', async () => {
   const { task, claim } = seedClaimedTask('worker_a');
 
   const first = createSubmission(db, {
@@ -247,7 +247,7 @@ test('提交：任务置 submitted，重复提交生成两条记录且 JSON 字�
   assert.equal(listSubmissions(db, { task_id: 'task_missing' }).length, 0);
 });
 
-test('评审：confirm 缺 criterion_results 抛错；带条件结果任务 accepted', () => {
+test('评审：confirm 缺 criterion_results 抛错；带条件结果任务 accepted', async () => {
   const { task } = seedClaimedTask('worker_a');
   const submission = submit(task.task_id);
 
@@ -297,7 +297,7 @@ test('评审：confirm 缺 criterion_results 抛错；带条件结果任务 acce
   assert.equal(listReviews(db, submission.submission_id).length, 1);
 });
 
-test('评审：reject 缺 reason 抛错；带理由任务 rework、原认领释放且可重新认领', () => {
+test('评审：reject 缺 reason 抛错；带理由任务 rework、原认领释放且可重新认领', async () => {
   const { task, claim } = seedClaimedTask('worker_a');
   const submission = submit(task.task_id);
 
@@ -341,7 +341,7 @@ test('评审：reject 缺 reason 抛错；带理由任务 rework、原认领释�
   );
 });
 
-test('评审：needs_info 任务保持 submitted', () => {
+test('评审：needs_info 任务保持 submitted', async () => {
   const { task } = seedClaimedTask('worker_a');
   const submission = submit(task.task_id);
 
@@ -356,7 +356,7 @@ test('评审：needs_info 任务保持 submitted', () => {
   assert.equal(listClaims(db, task.task_id)[0].status, 'active');
 });
 
-test('评审：自审自动标记 self_review=1（缺省与显式 false 都按自动判定）', () => {
+test('评审：自审自动标记 self_review=1（缺省与显式 false 都按自动判定）', async () => {
   const { task } = seedClaimedTask('worker_a');
   const submission = submit(task.task_id);
 
@@ -383,7 +383,7 @@ test('评审：自审自动标记 self_review=1（缺省与显式 false 都按�
   assert.equal(other.self_review, 0);
 });
 
-test('评审：非法结论、不存在提交抛错', () => {
+test('评审：非法结论、不存在提交抛错', async () => {
   const { task } = seedClaimedTask('worker_a');
   const submission = submit(task.task_id);
 
@@ -414,7 +414,7 @@ test('评审：非法结论、不存在提交抛错', () => {
   );
 });
 
-test('事件：提交与各评审结论都写入事件', () => {
+test('事件：提交与各评审结论都写入事件', async () => {
   const { project, item } = seed();
   const makeTask = () => openTask(db, createTask(db, {
     project_id: project.project_id,

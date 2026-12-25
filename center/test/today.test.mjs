@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { buildToday } from '../src/db/today.mjs';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createActor, setActorStatus } from '../src/db/actors.mjs';
 import { createDecision, createRequirement } from '../src/db/requirements.mjs';
@@ -25,8 +25,8 @@ import { createServer } from '../src/server.mjs';
 const dbPath = path.join(os.tmpdir(), `sap-today-${process.pid}-${Date.now()}.db`);
 let db;
 
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); fs.rmSync(dbPath, { force: true }); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); fs.rmSync(dbPath, { force: true }); });
 
 function tag() {
   return Math.random().toString(16).slice(2, 8);
@@ -62,7 +62,7 @@ function seedTask(projectId, itemId, patch = {}) {
   });
 }
 
-test('Today：project_id / actor_id 缺失返回 400 错误码', () => {
+test('Today：project_id / actor_id 缺失返回 400 错误码', async () => {
   const actor = seedActor();
   assert.throws(
     () => buildToday(db, { actor_id: actor.actor_id }),
@@ -76,7 +76,7 @@ test('Today：project_id / actor_id 缺失返回 400 错误码', () => {
   );
 });
 
-test('Today：项目/主体不存在 404，非 active 主体 403', () => {
+test('Today：项目/主体不存在 404，非 active 主体 403', async () => {
   const actor = seedActor();
   assert.throws(
     () => buildToday(db, { project_id: 'prj_missing', actor_id: actor.actor_id }),
@@ -96,7 +96,7 @@ test('Today：项目/主体不存在 404，非 active 主体 403', () => {
   );
 });
 
-test('Today：聚合需要我处理、受阻、待检查影响与 Agent 活动', () => {
+test('Today：聚合需要我处理、受阻、待检查影响与 Agent 活动', async () => {
   const project = seedProject();
   const actor = seedActor();
   const itemId = seedTrunkItem(project.project_id).item_id;
@@ -223,7 +223,7 @@ test('Today：聚合需要我处理、受阻、待检查影响与 Agent 活动',
   assert.ok(today.memory.href.startsWith('/sap-cloud/project/'));
 });
 
-test('Today：依赖满足后不再计入受阻', () => {
+test('Today：依赖满足后不再计入受阻', async () => {
   const project = seedProject();
   const actor = seedActor();
   const itemId = seedTrunkItem(project.project_id).item_id;
@@ -245,7 +245,7 @@ test('Today：依赖满足后不再计入受阻', () => {
   assert.ok(!after.blocked.items.some((item) => item.id === blockedTask.task_id));
 });
 
-test('Today：limit 默认 5、最大 20，offset 分页不重复', () => {
+test('Today：limit 默认 5、最大 20，offset 分页不重复', async () => {
   const project = seedProject();
   const actor = seedActor();
   for (let index = 0; index < 8; index += 1) {
@@ -308,7 +308,7 @@ test('Today：limit 默认 5、最大 20，offset 分页不重复', () => {
   );
 });
 
-test('Today：空项目返回空摘要与 counts 0', () => {
+test('Today：空项目返回空摘要与 counts 0', async () => {
   const project = seedProject('空项目');
   const actor = seedActor('空主体');
 
@@ -329,7 +329,7 @@ test('Today：空项目返回空摘要与 counts 0', () => {
   assert.equal(today.memory.memory_health, 0);
 });
 
-test('Today：记忆健康统计陈旧决定与缺失理由', () => {
+test('Today：记忆健康统计陈旧决定与缺失理由', async () => {
   const project = seedProject();
   const actor = seedActor();
 
@@ -369,7 +369,7 @@ test('Today：记忆健康统计陈旧决定与缺失理由', () => {
   assert.equal(today.memory.total_decisions, 1);
 });
 
-test('Today：依赖批量解析，查询次数不随任务数增长', () => {
+test('Today：依赖批量解析，查询次数不随任务数增长', async () => {
   const project = seedProject();
   const actor = seedActor();
   const itemId = seedTrunkItem(project.project_id).item_id;
@@ -444,7 +444,7 @@ test('HTTP：GET /today 返回 200；缺参 400；项目不存在 404', async ()
 
 // P2 §4 / P2-spec §6.6 F20–F25：project_id=all 跨项目聚合。
 
-test('Today：project_id=all 聚合所有 active 项目，counts 与 projects[] 求和一致', () => {
+test('Today：project_id=all 聚合所有 active 项目，counts 与 projects[] 求和一致', async () => {
   const actor = seedActor('跨项目主体');
   const projectA = seedProject('跨项目A');
   const projectB = seedProject('跨项目B');
@@ -588,7 +588,7 @@ test('Today：project_id=all 聚合所有 active 项目，counts 与 projects[] 
   }
 });
 
-test('Today：project_id=all 分页跨项目不重复，单项目行为不变', () => {
+test('Today：project_id=all 分页跨项目不重复，单项目行为不变', async () => {
   const projectA = seedProject('all分页A');
   const projectB = seedProject('all分页B');
   const actor = seedActor('all分页主体');
@@ -630,9 +630,9 @@ test('Today：project_id=all 分页跨项目不重复，单项目行为不变', 
   assert.equal(single.projects, undefined);
 });
 
-test('Today：all 模式在无 active 项目时返回空摘要', () => {
+test('Today：all 模式在无 active 项目时返回空摘要', async () => {
   const file = path.join(os.tmpdir(), `sap-today-fresh-${process.pid}-${Date.now()}-${tag()}.db`);
-  const fresh = openStore(file);
+  const fresh = await openStoreAsync(file);
   try {
     const actor = createActor(fresh, { type: 'human', display_name: `空all-${tag()}` });
     const today = buildToday(fresh, { project_id: 'all', actor_id: actor.actor_id });
@@ -650,9 +650,9 @@ test('Today：all 模式在无 active 项目时返回空摘要', () => {
   }
 });
 
-test('Today：all 模式 projects[] 上限 100，超出置 projects_truncated', () => {
+test('Today：all 模式 projects[] 上限 100，超出置 projects_truncated', async () => {
   const file = path.join(os.tmpdir(), `sap-today-cap-${process.pid}-${Date.now()}-${tag()}.db`);
-  const fresh = openStore(file);
+  const fresh = await openStoreAsync(file);
   try {
     const actor = createActor(fresh, { type: 'human', display_name: `上限-${tag()}` });
     for (let index = 0; index < 101; index += 1) {

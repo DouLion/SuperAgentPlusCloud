@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createRequirement,
   createTrunkItem,
@@ -35,11 +35,11 @@ const dbPath = path.join(
 
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -83,7 +83,7 @@ function seedEffectiveChange(overrides = {}) {
   };
 }
 
-test('变更：必填校验、默认 proposed、proposed_items 生成 proposed 条目并写事件', () => {
+test('变更：必填校验、默认 proposed、proposed_items 生成 proposed 条目并写事件', async () => {
   const project = seed();
 
   assert.throws(
@@ -166,7 +166,7 @@ test('变更：必填校验、默认 proposed、proposed_items 生成 proposed �
   assert.equal(events[0].object_id, change.change_id);
 });
 
-test('变更：proposed → confirmed → in_effect，旧条目 superseded 且指向新条目', () => {
+test('变更：proposed → confirmed → in_effect，旧条目 superseded 且指向新条目', async () => {
   const project = seed();
   const oldItem = activeItem(project.project_id, '旧范围：仅内部使用');
   const change = createTrunkChange(db, {
@@ -257,7 +257,7 @@ test('变更：proposed → confirmed → in_effect，旧条目 superseded 且�
   assert.ok(superseded[0].reason.includes(newItemId));
 });
 
-test('影响项：默认 to_check/pending，字段校验，not_affected 缺 reason 抛错', () => {
+test('影响项：默认 to_check/pending，字段校验，not_affected 缺 reason 抛错', async () => {
   const { project, change } = seedEffectiveChange();
 
   assert.throws(
@@ -329,7 +329,7 @@ test('影响项：默认 to_check/pending，字段校验，not_affected 缺 reas
   assert.equal(updatedEvents[0].object_id, impact.impact_item_id);
 });
 
-test('关闭门槛：to_check 不能关闭，全部处置后可关闭并写事件', () => {
+test('关闭门槛：to_check 不能关闭，全部处置后可关闭并写事件', async () => {
   const { project, change } = seedEffectiveChange();
   const impact = addImpactItem(db, {
     change_id: change.change_id,
@@ -376,7 +376,7 @@ test('关闭门槛：to_check 不能关闭，全部处置后可关闭并写事�
   );
 });
 
-test('关闭门槛：无影响项且无影响声明不能关闭；填写声明后可关闭', () => {
+test('关闭门槛：无影响项且无影响声明不能关闭；填写声明后可关闭', async () => {
   const project = seed();
 
   // 无影响项、无声明：确认并生效后仍不能关闭。

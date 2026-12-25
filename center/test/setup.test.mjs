@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/store.mjs';
+import { openStoreAsync } from '../src/store.mjs';
 import { createServer } from '../src/server.mjs';
 import {
   readConfigFile,
@@ -27,25 +27,25 @@ const configPath = path.join(dir, 'config.json');
 const dbPath = path.join(dir, 'center.db');
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   // 和线上同一条路径：配置从数据库读
   setSettingsProvider(() => readSettings(db));
 });
 
-test.after(() => {
+test.after(async () => {
   setSettingsProvider(() => ({}));
   db.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('readConfigFile：旧配置文件不存在时返回 exists:false（只用于首次迁移）', () => {
+test('readConfigFile：旧配置文件不存在时返回 exists:false（只用于首次迁移）', async () => {
   const result = readConfigFile({ SAP_CONFIG_PATH: configPath });
   assert.equal(result.exists, false);
   assert.deepEqual(result.values, {});
 });
 
-test('resolveConfig：三个启动变量生效，其余来自数据库', () => {
+test('resolveConfig：三个启动变量生效，其余来自数据库', async () => {
   const resolved = resolveConfig({
     SAP_CENTER_PORT: '9100',
     SAP_CENTER_HOST: '127.0.0.1',
@@ -57,7 +57,7 @@ test('resolveConfig：三个启动变量生效，其余来自数据库', () => {
   assert.ok(path.isAbsolute(resolved.db.path));
 });
 
-test('resolveConfig：db.path 兼容 center/data/center.db 写法', () => {
+test('resolveConfig：db.path 兼容 center/data/center.db 写法', async () => {
   const plain = resolveConfig({ SAP_CENTER_DB: 'data/other.db' }).db.path;
   const prefixed = resolveConfig({ SAP_CENTER_DB: 'center/data/other.db' }).db.path;
 
@@ -66,7 +66,7 @@ test('resolveConfig：db.path 兼容 center/data/center.db 写法', () => {
   assert.equal(prefixed.includes(`${path.sep}center${path.sep}center${path.sep}`), false);
 });
 
-test('llmConfig / aiConfigured 跟随数据库配置', () => {
+test('llmConfig / aiConfigured 跟随数据库配置', async () => {
   initSetup({ llm: { base_url: 'https://llm.example', api_key: 'secret', model: 'm2' } }, process.env, db);
   assert.equal(llmConfig().api_key, 'secret');
   assert.equal(aiConfigured(), true);
@@ -80,7 +80,7 @@ test('llmConfig / aiConfigured 跟随数据库配置', () => {
   assert.equal(aiConfigured({ SAP_LLM_BASE_URL: 'https://x', SAP_LLM_API_KEY: 'k' }), false);
 });
 
-test('setupStatus：字段完整且不回显 api_key', () => {
+test('setupStatus：字段完整且不回显 api_key', async () => {
   const secret = 'sk-do-not-leak';
   initSetup({ llm: { base_url: 'https://llm.example', api_key: secret, model: 'm3' } }, process.env, db);
   const status = setupStatus();
@@ -90,7 +90,7 @@ test('setupStatus：字段完整且不回显 api_key', () => {
   assert.equal(JSON.stringify(status).includes(secret), false);
 });
 
-test('initSetup：写入数据库，端口与库路径仍来自环境变量', () => {
+test('initSetup：写入数据库，端口与库路径仍来自环境变量', async () => {
   const status = initSetup(
     { initialized: true },
     { SAP_CENTER_PORT: '8787', SAP_CENTER_DB: dbPath },
@@ -103,7 +103,7 @@ test('initSetup：写入数据库，端口与库路径仍来自环境变量', ()
   assert.equal(readSettings(db)['llm.model'], 'm3');
 });
 
-test('updateSetup：模型改完立即可用；端口不在配置里，不需要重启标记', () => {
+test('updateSetup：模型改完立即可用；端口不在配置里，不需要重启标记', async () => {
   const modelUpdate = updateSetup(
     { llm: { base_url: 'https://llm.example', api_key: 'k', model: 'instant' } },
     process.env,
@@ -118,7 +118,7 @@ test('updateSetup：模型改完立即可用；端口不在配置里，不需要
   assert.equal(portUpdate.status.port, 9300);
 });
 
-test('校验：非法值抛 400 + code', () => {
+test('校验：非法值抛 400 + code', async () => {
   const cases = [
     [{ port: 0 }, 'INVALID_PORT'],
     [{ port: 70000 }, 'INVALID_PORT'],
@@ -135,14 +135,22 @@ test('校验：非法值抛 400 + code', () => {
   }
 });
 
-test('校验：postgres / mysql 可保存，但运行期仍只支持 sqlite', async () => {
-  // 允许提前规划，因此保存不报错。
+test('方言：postgres / mysql 可保存；同步 openStore 只放行 sqlite', async () => {
+  // 类型可以保存（配置层不限制），实际连接由 openStoreAsync 负责。
   const status = initSetup({ db: { type: 'postgres', path: 'pg-placeholder' } }, process.env, db);
   assert.equal(status.db_type, 'sqlite');
 
-  const { openStore: open } = await import('../src/db/store.mjs');
+  const { openStore } = await import('../src/db/store.mjs');
+  const { createDialect } = await import('../src/db/dialect.mjs');
+  assert.equal(typeof openStore, 'function');
+  // 同步入口对异步方言给出明确指引，而不是悄悄失败。
   assert.throws(
-    () => open(path.join(os.tmpdir(), `sap-pg-${process.pid}.db`), { type: 'postgres' }),
+    () => createDialect({ type: 'postgres', database: 'ignored' }),
+    (err) => err.code === 'DB_DIALECT_ASYNC_REQUIRED',
+  );
+  // 未知类型仍然明确拒绝。
+  assert.throws(
+    () => createDialect({ type: 'oracle', database: 'ignored' }),
     (err) => err.code === 'UNSUPPORTED_DB_TYPE',
   );
 });
@@ -204,7 +212,7 @@ test('HTTP：/setup/status 不泄漏密钥，/setup/init 与 /setup 可用', asy
   }
 });
 
-test('config 快照保留既有字段名', () => {
+test('config 快照保留既有字段名', async () => {
   assert.equal(typeof config.port, 'number');
   assert.equal(typeof config.host, 'string');
   assert.equal(typeof config.db_path, 'string');

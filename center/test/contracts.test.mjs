@@ -8,19 +8,19 @@ import path from 'node:path';
 import {
   activateConventionPack, activateWorkflowTemplate, createConventionPack,
   createProject, createWorkflowTemplate, getConventionPack, importConventionPack,
-  listConventionPacks, listDefinitionEvents, openStore, retireConventionPack, retireWorkflowTemplate,
+  listConventionPacks, listDefinitionEvents, openStoreAsync, retireConventionPack, retireWorkflowTemplate,
   seedBuiltInTemplates,
 } from '../src/store.mjs';
 import { createServer } from '../src/server.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-t12-${process.pid}-${Date.now()}.db`);
 let db;
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); fs.rmSync(dbPath, { force: true }); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); fs.rmSync(dbPath, { force: true }); });
 
 const RULES = [{ key: 'api.response', category: 'api', title: '响应统一包络', severity: 'must', value: { fields: ['status', 'message', 'data'] } }];
 
-test('约定包：团队模板激活、导入项目快照、退役且规则独立', () => {
+test('约定包：团队模板激活、导入项目快照、退役且规则独立', async () => {
   const project = createProject(db, { name: '约定项目' });
   const team = createConventionPack(db, {
     name: '团队 API 约定', scope: 'team', rules: RULES, created_by: 'owner',
@@ -45,7 +45,7 @@ test('约定包：团队模板激活、导入项目快照、退役且规则独�
   assert.ok(events.every((event) => event.actor && event.reason));
 });
 
-test('约定包：重复 key、非法 severity、导入非 active 模板被拒', () => {
+test('约定包：重复 key、非法 severity、导入非 active 模板被拒', async () => {
   assert.throws(() => createConventionPack(db, {
     name: 'x', scope: 'team', rules: [RULES[0], RULES[0]], created_by: 'owner',
   }), /重复/);
@@ -58,7 +58,7 @@ test('约定包：重复 key、非法 severity、导入非 active 模板被拒',
   assert.throws(() => importConventionPack(db, draft.pack_id, { project_id: 'x' }), (e) => e.code === 'PACK_NOT_IMPORTABLE');
 });
 
-test('编排模板：DAG 校验、内置 contract-first-api 幂等 seed', () => {
+test('编排模板：DAG 校验、内置 contract-first-api 幂等 seed', async () => {
   assert.throws(() => createWorkflowTemplate(db, {
     name: 'cycle', kind: 'test', created_by: 'owner', nodes: [
       { key: 'a', title: 'A', done_when_template: ['a'], depends_on: ['b'] },

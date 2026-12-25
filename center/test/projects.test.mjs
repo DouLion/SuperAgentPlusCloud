@@ -19,15 +19,15 @@ import {
 } from '../src/db/projects.mjs';
 import { REVIEW_SLA_HOURS } from '../src/db/reviews.mjs';
 import { listEvents } from '../src/db/events.mjs';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { ROUTES as PROJECT_ROUTES } from '../src/http/routes/projects.mjs';
 import { createServer } from '../src/server.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-projects-${process.pid}-${Date.now()}.db`);
 let db;
 
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); fs.rmSync(dbPath, { force: true }); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); fs.rmSync(dbPath, { force: true }); });
 
 function tag() {
   return Math.random().toString(16).slice(2, 8);
@@ -51,7 +51,7 @@ function slaEvents(store, projectId) {
   });
 }
 
-test('PATCH 项目：review_sla_hours 正常更新并写 project.updated 事件', () => {
+test('PATCH 项目：review_sla_hours 正常更新并写 project.updated 事件', async () => {
   const project = seedProject(db);
   assert.equal(project.review_sla_hours, null);
 
@@ -75,7 +75,7 @@ test('PATCH 项目：review_sla_hours 正常更新并写 project.updated 事件'
   assert.equal(updateProject(db, project.project_id, { review_sla_hours: '12' }).review_sla_hours, 12);
 });
 
-test('PATCH 项目：assignment_sla_hours 独立更新并写事件', () => {
+test('PATCH 项目：assignment_sla_hours 独立更新并写事件', async () => {
   const project = seedProject(db);
   const updated = updateProject(db, project.project_id, {
     assignment_sla_hours: 4,
@@ -92,7 +92,7 @@ test('PATCH 项目：assignment_sla_hours 独立更新并写事件', () => {
   );
 });
 
-test('PATCH 项目：workload_capacity 独立更新并校验', () => {
+test('PATCH 项目：workload_capacity 独立更新并校验', async () => {
   const project = seedProject(db);
   const updated = updateProject(db, project.project_id, { workload_capacity: 8, actor: 'act_tester' });
   assert.equal(updated.workload_capacity, 8);
@@ -107,7 +107,7 @@ test('PATCH 项目：workload_capacity 独立更新并校验', () => {
   );
 });
 
-test('PATCH 项目：null 恢复默认 24', () => {
+test('PATCH 项目：null 恢复默认 24', async () => {
   const project = seedProject(db);
   updateProject(db, project.project_id, { review_sla_hours: 96 });
 
@@ -128,7 +128,7 @@ test('PATCH 项目：null 恢复默认 24', () => {
   assert.match(events[0].reason, /恢复默认 24/);
 });
 
-test('PATCH 项目：非法 SLA 抛 PROJECT_SLA_INVALID（400）', () => {
+test('PATCH 项目：非法 SLA 抛 PROJECT_SLA_INVALID（400）', async () => {
   const project = seedProject(db);
 
   for (const bad of [0, -1, 721, 1000, 1.5, 24.5, 'abc', '24.5', true, [], {}]) {
@@ -144,14 +144,14 @@ test('PATCH 项目：非法 SLA 抛 PROJECT_SLA_INVALID（400）', () => {
   assert.equal(slaEvents(db, project.project_id).length, 0);
 });
 
-test('PATCH 项目：项目不存在抛 PROJECT_NOT_FOUND（404）', () => {
+test('PATCH 项目：项目不存在抛 PROJECT_NOT_FOUND（404）', async () => {
   assert.throws(
     () => updateProject(db, 'prj_missing', { review_sla_hours: 24 }),
     (err) => err.code === 'PROJECT_NOT_FOUND' && err.status === 404,
   );
 });
 
-test('PATCH 项目：可选字段 name / purpose / scope_summary / policy_ref', () => {
+test('PATCH 项目：可选字段 name / purpose / scope_summary / policy_ref', async () => {
   const project = seedProject(db);
 
   const updated = updateProject(db, project.project_id, {
@@ -183,7 +183,7 @@ test('PATCH 项目：可选字段 name / purpose / scope_summary / policy_ref', 
   assert.match(events[0].reason, /policy_ref=null/);
 });
 
-test('PATCH 项目：空 body 返回原行且不写事件', () => {
+test('PATCH 项目：空 body 返回原行且不写事件', async () => {
   const project = seedProject(db);
   const before = slaEvents(db, project.project_id).length;
 

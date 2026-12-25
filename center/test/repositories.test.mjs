@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore, reset } from '../src/db/store.mjs';
+import { openStoreAsync, reset } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import {
   archiveRepository,
@@ -19,10 +19,10 @@ import {
 import { createFact, listFacts } from '../src/db/facts.mjs';
 import { createServer } from '../src/http/server.mjs';
 
-function tempDb() {
+async function tempDb() {
   const file = path.join(os.tmpdir(), `sap-repositories-${process.pid}-${Date.now()}-${Math.random()}.db`);
-  const db = openStore(file);
-  reset(db);
+  const db = await openStoreAsync(file);
+  await reset(db);
   return { db, file };
 }
 
@@ -35,8 +35,8 @@ function seedProject(db, name) {
   return createProject(db, { name, created_by: 'owner' });
 }
 
-test('仓库：一个项目可登记多个地址，URL 去重且服务商可推断', () => {
-  const { db, file } = tempDb();
+test('仓库：一个项目可登记多个地址，URL 去重且服务商可推断', async () => {
+  const { db, file } = await tempDb();
   try {
     const project = seedProject(db, '多仓项目');
     const web = createRepository(db, {
@@ -58,8 +58,8 @@ test('仓库：一个项目可登记多个地址，URL 去重且服务商可推�
   }
 });
 
-test('仓库：提交事实按仓库归属，多仓同 sha 不算重复', () => {
-  const { db, file } = tempDb();
+test('仓库：提交事实按仓库归属，多仓同 sha 不算重复', async () => {
+  const { db, file } = await tempDb();
   try {
     const project = seedProject(db, '提交项目');
     const web = createRepository(db, { project_id: project.project_id, name: 'web', url: 'https://github.com/acme/web' });
@@ -96,8 +96,8 @@ test('仓库：提交事实按仓库归属，多仓同 sha 不算重复', () => 
   }
 });
 
-test('仓库：已登记仓库时 git 事实必须指明仓库，跨项目仓库被拒', () => {
-  const { db, file } = tempDb();
+test('仓库：已登记仓库时 git 事实必须指明仓库，跨项目仓库被拒', async () => {
+  const { db, file } = await tempDb();
   try {
     const projectA = seedProject(db, 'A 项目');
     const projectB = seedProject(db, 'B 项目');
@@ -128,8 +128,8 @@ test('仓库：已登记仓库时 git 事实必须指明仓库，跨项目仓库
   }
 });
 
-test('仓库：归档保留提交事实，改名与换地址受唯一约束', () => {
-  const { db, file } = tempDb();
+test('仓库：归档保留提交事实，改名与换地址受唯一约束', async () => {
+  const { db, file } = await tempDb();
   try {
     const project = seedProject(db, '归档项目');
     const repo = createRepository(db, { project_id: project.project_id, name: 'old', url: 'https://gitee.com/acme/old' });
@@ -158,7 +158,7 @@ test('仓库：归档保留提交事实，改名与换地址受唯一约束', ()
 });
 
 test('HTTP：仓库列表、提交查询与事实上报', async () => {
-  const { db, file } = tempDb();
+  const { db, file } = await tempDb();
   const server = createServer(db);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}/sap-cloud/api`;

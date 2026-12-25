@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import {
   createMaterial,
   createProject,
@@ -24,9 +24,9 @@ function tempDb(name) {
   return path.join(os.tmpdir(), `sap-paging-${name}-${process.pid}-${Date.now()}.db`);
 }
 
-function withStore(name, fn) {
+async function withStore(name, fn) {
   const dbPath = tempDb(name);
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     return fn(db);
   } finally {
@@ -35,7 +35,7 @@ function withStore(name, fn) {
   }
 }
 
-test('不分页：没给 page/page_size 时返回数组（老调用方不受影响）', () => {
+test('不分页：没给 page/page_size 时返回数组（老调用方不受影响）', async () => {
   withStore('plain', (db) => {
     const project = createProject(db, { name: '分页项目' });
     for (let i = 0; i < 3; i += 1) {
@@ -47,7 +47,7 @@ test('不分页：没给 page/page_size 时返回数组（老调用方不受影�
   });
 });
 
-test('分页：给了 page/page_size 返回信封，按页切片且 total 正确', () => {
+test('分页：给了 page/page_size 返回信封，按页切片且 total 正确', async () => {
   withStore('paged', (db) => {
     const project = createProject(db, { name: '分页项目 2' });
     for (let i = 0; i < 5; i += 1) {
@@ -68,7 +68,7 @@ test('分页：给了 page/page_size 返回信封，按页切片且 total 正确
   });
 });
 
-test('分页：只给 page 或只给 page_size 时不分页（避免半截参数打乱列表）', () => {
+test('分页：只给 page 或只给 page_size 时不分页（避免半截参数打乱列表）', async () => {
   withStore('half', (db) => {
     const project = createProject(db, { name: '半截参数项目' });
     createTask(db, { project_id: project.project_id, purpose: '唯一任务', done_when: ['完成'] });
@@ -77,7 +77,7 @@ test('分页：只给 page 或只给 page_size 时不分页（避免半截参数
   });
 });
 
-test('分页：过滤条件与分页同时生效', () => {
+test('分页：过滤条件与分页同时生效', async () => {
   withStore('filtered', (db) => {
     const project = createProject(db, { name: '过滤分页项目' });
     const other = createProject(db, { name: '过滤分页项目 B' });
@@ -93,7 +93,7 @@ test('分页：过滤条件与分页同时生效', () => {
   });
 });
 
-test('分页：材料 / 仓库 / 主干变更同样支持', () => {
+test('分页：材料 / 仓库 / 主干变更同样支持', async () => {
   withStore('others', (db) => {
     const project = createProject(db, { name: '其他分页项目' });
     for (let i = 0; i < 3; i += 1) {

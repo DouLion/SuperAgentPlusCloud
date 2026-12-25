@@ -47,6 +47,6 @@ export const ROUTES = [
   {
     method: 'GET',
     pattern: '/admin/health',
-    handler: ({ db }) => healthReport(db),
+    handler: async ({ db }) => healthReport(db),
   },
 ];

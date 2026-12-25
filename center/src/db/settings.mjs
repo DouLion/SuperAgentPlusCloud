@@ -51,7 +51,7 @@ function normalizeValue(key, value) {
 
 /** 读单个配置；没有就用默认值。 */
 export function getSetting(db, key, fallback) {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(String(key));
+  const row = db.prepare('SELECT value FROM settings WHERE setting_key = ?').get(String(key));
   if (!row) return fallback ?? SETTING_DEFAULTS[key];
   const parsed = decodeJson(row.value, null);
   return parsed === null || parsed === undefined ? (fallback ?? SETTING_DEFAULTS[key]) : parsed;
@@ -64,9 +64,9 @@ export function setSetting(db, key, value, actor = 'system') {
   }
   const normalized = normalizeValue(key, value);
   const now = nowIso();
-  db.prepare(`INSERT INTO settings (key, value, updated_by, updated_at)
+  db.prepare(`INSERT INTO settings (setting_key, value, updated_by, updated_at)
               VALUES (?, ?, ?, ?)
-              ON CONFLICT(key) DO UPDATE SET
+              ON CONFLICT(setting_key) DO UPDATE SET
                 value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
     .run(key, encodeJson(normalized), actor, now);
   return { key, value: normalized };
@@ -85,11 +85,12 @@ export function setSettings(db, values = {}, actor = 'system') {
 /** 读全部配置（扁平对象，含默认值）。 */
 export function readSettings(db) {
   const out = { ...SETTING_DEFAULTS };
-  const rows = db.prepare('SELECT key, value FROM settings').all();
+  // 不用 AS key：key 是 MySQL 保留字，别名同样会被解析成关键字。
+  const rows = db.prepare('SELECT setting_key, value FROM settings').all();
   for (const row of rows) {
-    if (!Object.hasOwn(SETTING_DEFAULTS, row.key)) continue;
+    if (!Object.hasOwn(SETTING_DEFAULTS, row.setting_key)) continue;
     const parsed = decodeJson(row.value, null);
-    if (parsed !== null && parsed !== undefined && parsed !== '') out[row.key] = parsed;
+    if (parsed !== null && parsed !== undefined && parsed !== '') out[row.setting_key] = parsed;
   }
   return out;
 }

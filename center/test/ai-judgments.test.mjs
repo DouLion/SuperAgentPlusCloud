@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
 import { listJudgments, judgmentSummary } from '../src/db/judgments.mjs';
@@ -21,15 +21,15 @@ const ISOLATED_CONFIG = path.join(os.tmpdir(), `sap-ai-judgment-config-${process
 
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   for (const key of ENV_KEYS) originalEnv[key] = process.env[key];
   originalEnv.SAP_CONFIG_PATH = process.env.SAP_CONFIG_PATH;
   process.env.SAP_CONFIG_PATH = ISOLATED_CONFIG;
   fs.rmSync(ISOLATED_CONFIG, { force: true });
 });
 
-test.after(() => {
+test.after(async () => {
   for (const key of ENV_KEYS) {
     if (originalEnv[key] === undefined) delete process.env[key];
     else process.env[key] = originalEnv[key];
@@ -42,7 +42,7 @@ test.after(() => {
   fs.rmSync(dbPath, { force: true });
 });
 
-test.afterEach(() => {
+test.afterEach(async () => {
   globalThis.fetch = originalFetch;
 });
 

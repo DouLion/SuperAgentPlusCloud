@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-  openStore, createProject, createActor, createTask, getTask, listTasks, addMember,
+  openStoreAsync, createProject, createActor, createTask, getTask, listTasks, addMember,
 } from '../src/store.mjs';
 import { assignTask, batchAssignTasks, getTaskAttribution, getTaskAttributions, updateTaskSimple } from '../src/db/tasks.mjs';
 import { claimTask } from '../src/db/claims.mjs';
@@ -47,7 +47,7 @@ function submit(taskId, actorId, changedFiles = []) {
 }
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   project = createProject(db, { name: '任务指派项目' });
   alice = createActor(db, { type: 'human', display_name: 'Alice' });
   bob = createActor(db, { type: 'human', display_name: 'Bob' });
@@ -67,7 +67,7 @@ test.after(async () => {
   await import('node:fs/promises').then((fs) => fs.rm(dbPath, { force: true }));
 });
 
-test('指派任务：写入负责人、来源与事件，不改变任务状态', () => {
+test('指派任务：写入负责人、来源与事件，不改变任务状态', async () => {
   const task = seedTask();
   const assigned = assignTask(db, task.task_id, {
     assignee_id: bob.actor_id,
@@ -81,7 +81,7 @@ test('指派任务：写入负责人、来源与事件，不改变任务状态',
   assert.ok(assigned.assigned_at);
 });
 
-test('批量指派：逐条成功/失败，不因单条失败阻断', () => {
+test('批量指派：逐条成功/失败，不因单条失败阻断', async () => {
   const a = seedTask();
   const b = seedTask();
   const result = batchAssignTasks(db, [a.task_id, b.task_id, 'task_missing'], {
@@ -94,7 +94,7 @@ test('批量指派：逐条成功/失败，不因单条失败阻断', () => {
   assert.equal(getTask(db, b.task_id).assignee_id, carol.actor_id);
 });
 
-test('批量指派：支持每条任务指定不同负责人', () => {
+test('批量指派：支持每条任务指定不同负责人', async () => {
   const a = seedTask();
   const b = seedTask();
   const result = batchAssignTasks(db, [], {
@@ -109,7 +109,7 @@ test('批量指派：支持每条任务指定不同负责人', () => {
   assert.equal(getTask(db, b.task_id).assignee_id, carol.actor_id);
 });
 
-test('归因建议：优先本任务提交人，其次同需求/同主干/同路径', () => {
+test('归因建议：优先本任务提交人，其次同需求/同主干/同路径', async () => {
   const requirementTask = seedTask({ requirement_id: null });
   submit(requirementTask.task_id, alice.actor_id, ['src/a.js']);
 
@@ -124,7 +124,7 @@ test('归因建议：优先本任务提交人，其次同需求/同主干/同路
   assert.ok(attribution.suggested);
 });
 
-test('归因建议：本任务直接提交人排第一', () => {
+test('归因建议：本任务直接提交人排第一', async () => {
   const task = seedTask();
   submit(task.task_id, carol.actor_id, ['src/c.js']);
   const attribution = getTaskAttribution(db, task.task_id);
@@ -132,7 +132,7 @@ test('归因建议：本任务直接提交人排第一', () => {
   assert.ok(attribution.suggested.reasons.includes('本任务提交'));
 });
 
-test('批量归因：按 task_ids 返回，缺失任务不抛错', () => {
+test('批量归因：按 task_ids 返回，缺失任务不抛错', async () => {
   const a = seedTask();
   const b = seedTask();
   submit(a.task_id, alice.actor_id);
@@ -144,7 +144,7 @@ test('批量归因：按 task_ids 返回，缺失任务不抛错', () => {
   assert.ok(items[2].error);
 });
 
-test('简单任务自行修改：负责人可改目的/完成条件/简单改动说明', () => {
+test('简单任务自行修改：负责人可改目的/完成条件/简单改动说明', async () => {
   const task = seedTask({ is_simple: true });
   assignTask(db, task.task_id, { assignee_id: bob.actor_id, assigned_by: alice.actor_id });
   const updated = updateTaskSimple(db, task.task_id, {
@@ -159,7 +159,7 @@ test('简单任务自行修改：负责人可改目的/完成条件/简单改动
   assert.equal(updated.is_simple, true);
 });
 
-test('非简单任务：非创建人不能自行修改', () => {
+test('非简单任务：非创建人不能自行修改', async () => {
   const task = seedTask();
   assert.throws(
     () => updateTaskSimple(db, task.task_id, { actor_id: bob.actor_id, purpose: '改一下' }),
@@ -167,7 +167,7 @@ test('非简单任务：非创建人不能自行修改', () => {
   );
 });
 
-test('任务列表：按 assignee_id 过滤并返回 assignee_name', () => {
+test('任务列表：按 assignee_id 过滤并返回 assignee_name', async () => {
   const task = seedTask();
   assignTask(db, task.task_id, { assignee_id: bob.actor_id, assigned_by: alice.actor_id });
   const rows = listTasks(db, { project_id: project.project_id, assignee_id: bob.actor_id });
@@ -176,7 +176,7 @@ test('任务列表：按 assignee_id 过滤并返回 assignee_name', () => {
   assert.ok(rows.find((row) => row.task_id === task.task_id).assignee_name === 'Bob');
 });
 
-test('改派：原负责人变更时写 task.reassigned 事件', () => {
+test('改派：原负责人变更时写 task.reassigned 事件', async () => {
   const task = seedTask();
   assignTask(db, task.task_id, { assignee_id: bob.actor_id, assigned_by: alice.actor_id });
   const reassigned = assignTask(db, task.task_id, {
@@ -193,7 +193,7 @@ test('改派：原负责人变更时写 task.reassigned 事件', () => {
   assert.match(events[0].reason, /Bob 请假/);
 });
 
-test('指派对象必须是项目成员：项目外的人不能接任务', () => {
+test('指派对象必须是项目成员：项目外的人不能接任务', async () => {
   const outsider = createActor(db, { type: 'human', display_name: 'Outsider' });
   const task = seedTask();
 
@@ -223,7 +223,7 @@ test('指派对象必须是项目成员：项目外的人不能接任务', () =>
   );
 });
 
-test('指派 SLA：超过项目阈值后 assignment_overdue 为 true', () => {
+test('指派 SLA：超过项目阈值后 assignment_overdue 为 true', async () => {
   const slaProject = createProject(db, { name: `指派 SLA-${Date.now()}`, assignment_sla_hours: 1 });
   // 被指派的人必须是该项目的成员
   addMember(db, slaProject.project_id, { actor_id: bob.actor_id, roles: ['owner'] });

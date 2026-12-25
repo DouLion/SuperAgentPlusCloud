@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../../center/src/store.mjs';
+import { openStoreAsync } from '../../center/src/store.mjs';
 import { createServer } from '../../center/src/server.mjs';
 import { api } from '../src/api.mjs';
 import { run as runTrunk } from '../src/commands/trunk.mjs';
@@ -20,7 +20,7 @@ import { run as runTrunk } from '../src/commands/trunk.mjs';
 async function startCenter() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sap-e2e-'));
   const dbPath = path.join(dir, 'center.db');
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   const server = createServer(db);
 
   await new Promise((resolve, reject) => {

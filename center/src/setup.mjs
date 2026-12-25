@@ -4,6 +4,7 @@
 
 import {
   DEFAULT_CONFIG,
+  DB_TYPES,
   configFilePath,
   readConfigFile,
   resolveConfig,
@@ -50,12 +51,12 @@ function validate(values) {
   }
 
   const db = values.db || {};
-  // 允许保存三种类型，便于提前规划；运行时只放行已实现的方言（见 db/dialect.mjs）。
-  if (db.type !== undefined && !['sqlite', 'postgres', 'postgresql', 'mysql'].includes(db.type)) {
-    throw invalid('UNSUPPORTED_DB_TYPE', `未知的数据库类型 ${db.type}，可选 sqlite / postgres / mysql`);
+  if (db.type !== undefined && !DB_TYPES.includes(String(db.type).toLowerCase())) {
+    throw invalid('UNSUPPORTED_DB_TYPE', `未知的数据库类型 ${db.type}，可选 ${DB_TYPES.join(' / ')}`);
   }
+  // path 既可以是 SQLite 文件路径，也可以是 postgres:// / mysql:// 连接串。
   if (db.path !== undefined && (typeof db.path !== 'string' || !db.path.trim())) {
-    throw invalid('INVALID_DB_PATH', '数据库路径不能为空');
+    throw invalid('INVALID_DB_PATH', '数据库路径或连接串不能为空');
   }
 
   const llm = values.llm || {};

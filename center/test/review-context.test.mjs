@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
 import { createTrunkItem } from '../src/db/trunk.mjs';
@@ -28,8 +28,8 @@ import { testSettings } from './setup-env.mjs';
 const dbPath = path.join(os.tmpdir(), `sap-review-context-${process.pid}-${Date.now()}.db`);
 let db;
 
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); fs.rmSync(dbPath, { force: true }); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); fs.rmSync(dbPath, { force: true }); });
 
 function tag() {
   return Math.random().toString(16).slice(2, 8);
@@ -97,7 +97,7 @@ function countingDb(target) {
   return { proxy, counter };
 }
 
-test('Review Context：字段齐全，checklist 逐条覆盖，边界与评审资格可判定', () => {
+test('Review Context：字段齐全，checklist 逐条覆盖，边界与评审资格可判定', async () => {
   const seed = seedSubmission();
   const actor = createActor(db, { type: 'human', display_name: `评审者-${tag()}` });
   const pack = createConventionPack(db, {
@@ -170,7 +170,7 @@ test('Review Context：字段齐全，checklist 逐条覆盖，边界与评审�
   assert.ok(Number.isFinite(Date.parse(context.generated_at)));
 });
 
-test('Review Context：最近一次评审覆盖自述结果，证据转成数组', () => {
+test('Review Context：最近一次评审覆盖自述结果，证据转成数组', async () => {
   const seed = seedSubmission();
   createReview(db, {
     submission_id: seed.submission.submission_id,
@@ -189,7 +189,7 @@ test('Review Context：最近一次评审覆盖自述结果，证据转成数组
   assert.equal(context.checklist[1].latest_result, 'uncovered');
 });
 
-test('Review Context：自报但不在 done_when 的检查项单独列出', () => {
+test('Review Context：自报但不在 done_when 的检查项单独列出', async () => {
   const seed = seedSubmission({
     checkResults: [
       { criterion: '接口返回上下文', result: 'pass' },
@@ -204,7 +204,7 @@ test('Review Context：自报但不在 done_when 的检查项单独列出', () =
   assert.equal(context.checklist[2].latest_result, 'fail');
 });
 
-test('Review Context：can_review_detail 覆盖六种 code', () => {
+test('Review Context：can_review_detail 覆盖六种 code', async () => {
   const seed = seedSubmission();
   const submissionId = seed.submission.submission_id;
 
@@ -333,7 +333,7 @@ test('Review Context：提交不存在返回 null / HTTP 404 SUBMISSION_NOT_FOUN
   }
 });
 
-test('Review Context：查询次数不随提交数量增长（无 N+1）', () => {
+test('Review Context：查询次数不随提交数量增长（无 N+1）', async () => {
   const seed = seedSubmission();
   const { proxy, counter } = countingDb(db);
 
@@ -367,7 +367,7 @@ test('Review Context：查询次数不随提交数量增长（无 N+1）', () =>
   assert.ok(withOne <= 20, `单次请求查询数应有限，实际 ${withOne}`);
 });
 
-test('Review Context：submissions / reviews / comments 各限 20 并标记 truncated', () => {
+test('Review Context：submissions / reviews / comments 各限 20 并标记 truncated', async () => {
   const seed = seedSubmission();
   for (let index = 0; index < 21; index += 1) {
     createSubmissionComment(db, {
@@ -383,7 +383,7 @@ test('Review Context：submissions / reviews / comments 各限 20 并标记 trun
   assert.equal(context.truncated.submissions, false);
 });
 
-test('Review Context：reviewers 列出项目成员与角色', () => {
+test('Review Context：reviewers 列出项目成员与角色', async () => {
   const seed = seedSubmission();
   const reviewer = createActor(db, { type: 'human', display_name: `成员-${tag()}` });
   addMember(db, seed.project.project_id, { actor_id: reviewer.actor_id, roles: ['reviewer'] });

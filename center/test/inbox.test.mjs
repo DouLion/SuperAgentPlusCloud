@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { buildInbox } from '../src/db/inbox.mjs';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createActor, setActorStatus } from '../src/db/actors.mjs';
 import { createTask } from '../src/db/tasks.mjs';
@@ -26,8 +26,8 @@ import { createServer } from '../src/server.mjs';
 const dbPath = path.join(os.tmpdir(), `sap-inbox-${process.pid}-${Date.now()}.db`);
 let db;
 
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); fs.rmSync(dbPath, { force: true }); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); fs.rmSync(dbPath, { force: true }); });
 
 function tag() {
   return Math.random().toString(16).slice(2, 8);
@@ -36,7 +36,7 @@ function tag() {
 /** 空态测试需要全局无数据，单独开一个临时库。 */
 async function withFreshStore(fn) {
   const file = path.join(os.tmpdir(), `sap-inbox-fresh-${process.pid}-${Date.now()}-${tag()}.db`);
-  const store = openStore(file);
+  const store = await openStoreAsync(file);
   try {
     return await fn(store);
   } finally {
@@ -95,7 +95,7 @@ function seedNotification(actorId, projectId, refId) {
   });
 }
 
-test('Inbox：actor_id 缺失 400，不存在 404，非 active 403', () => {
+test('Inbox：actor_id 缺失 400，不存在 404，非 active 403', async () => {
   assert.throws(
     () => buildInbox(db, {}),
     (error) => error.code === 'INBOX_ACTOR_REQUIRED' && error.status === 400,
@@ -113,7 +113,7 @@ test('Inbox：actor_id 缺失 400，不存在 404，非 active 403', () => {
   );
 });
 
-test('Inbox：三组聚合，计数与列表 total 同源', () => {
+test('Inbox：三组聚合，计数与列表 total 同源', async () => {
   const project = seedProject();
   const actor = seedActor();
   const itemId = seedTrunkItem(project.project_id).item_id;
@@ -175,7 +175,7 @@ test('Inbox：三组聚合，计数与列表 total 同源', () => {
   assert.equal(impactItem.change_id, change.change_id);
 });
 
-test('Inbox：unread 只过滤通知，不影响待评审与影响', () => {
+test('Inbox：unread 只过滤通知，不影响待评审与影响', async () => {
   const project = seedProject();
   const actor = seedActor();
   const itemId = seedTrunkItem(project.project_id).item_id;
@@ -199,7 +199,7 @@ test('Inbox：unread 只过滤通知，不影响待评审与影响', () => {
   assert.equal(unreadOnly.impact_count, all.impact_count);
 });
 
-test('Inbox：通知只返回该 actor 的', () => {
+test('Inbox：通知只返回该 actor 的', async () => {
   const project = seedProject();
   const actor = seedActor('甲');
   const other = seedActor('乙');
@@ -214,7 +214,7 @@ test('Inbox：通知只返回该 actor 的', () => {
   assert.equal(inbox.unread_count, 1);
 });
 
-test('Inbox：分页 limit / offset / has_more', () => {
+test('Inbox：分页 limit / offset / has_more', async () => {
   const project = seedProject();
   const actor = seedActor();
   for (let index = 0; index < 5; index += 1) {
@@ -287,7 +287,7 @@ test('HTTP：GET /inbox 返回 200；缺 actor_id 400', async () => {
 
 // P2 §5 / P2-spec §6.6 F26–F31：project_id=all|prj_x 跨项目收件箱。
 
-test('Inbox：project_id=all 跨项目，item 带 project_name，projects 摘要计数一致', () => {
+test('Inbox：project_id=all 跨项目，item 带 project_name，projects 摘要计数一致', async () => {
   const projectA = seedProject('InboxAllA');
   const projectB = seedProject('InboxAllB');
   const actor = seedActor('跨项目收件人');
@@ -387,7 +387,7 @@ test('Inbox：project_id=all 跨项目，item 带 project_name，projects 摘要
   assert.equal(sum('impact'), inbox.impacts_to_check.total);
 });
 
-test('Inbox：project_id=prj_x 只返回该项目，total 按项目重算', () => {
+test('Inbox：project_id=prj_x 只返回该项目，total 按项目重算', async () => {
   const projectA = seedProject('InboxOneA');
   const projectB = seedProject('InboxOneB');
   const actor = seedActor('单项目收件人');
@@ -459,7 +459,7 @@ test('Inbox：project_id=prj_x 只返回该项目，total 按项目重算', () =
   assert.equal(inbox.projects[0].counts.review, expectedReview);
 });
 
-test('Inbox：项目不存在 404 PROJECT_NOT_FOUND', () => {
+test('Inbox：项目不存在 404 PROJECT_NOT_FOUND', async () => {
   const actor = seedActor('项目404');
   assert.throws(
     () => buildInbox(db, { actor_id: actor.actor_id, project_id: 'prj_missing' }),
@@ -467,7 +467,7 @@ test('Inbox：项目不存在 404 PROJECT_NOT_FOUND', () => {
   );
 });
 
-test('Inbox：project_id / scope_project_id 为 NULL 归入 [未归属]，不丢弃', () => {
+test('Inbox：project_id / scope_project_id 为 NULL 归入 [未归属]，不丢弃', async () => {
   const actor = seedActor('未归属主体');
   const notification = createNotification(db, {
     actor_id: actor.actor_id,

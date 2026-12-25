@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createRequirement,
   createTrunkItem,
@@ -35,8 +35,8 @@ const FULL = {
   needs_people: ['后端', '数据'],
 };
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   const project = createProject(db, { name: '评估格式项目' });
   const item = createTrunkItem(db, { project_id: project.project_id, kind: 'scope', statement: '范围' });
   itemId = item.item_id;
@@ -48,7 +48,7 @@ test.before(() => {
   requirementId = requirement.requirement_id;
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -62,7 +62,7 @@ function create(patch) {
   });
 }
 
-test('评估格式：完整字段往返一致', () => {
+test('评估格式：完整字段往返一致', async () => {
   const created = create({});
   // P13：旧枚举 feature 自动映射为 improvement。
   assert.equal(created.kind_confirmed, 'improvement');
@@ -75,12 +75,12 @@ test('评估格式：完整字段往返一致', () => {
   assert.equal(created.impact_modules[0].type, 'module');
 });
 
-test('评估格式（P13）：方案可选，不强制「不做」', () => {
+test('评估格式（P13）：方案可选，不强制「不做」', async () => {
   const created = create({ options: [{ name: '只做一次', tradeoff: '治标' }] });
   assert.equal(created.options.length, 1);
 });
 
-test('评估格式：方案缺 name 被拒；空数组允许（暂无备选）', () => {
+test('评估格式：方案缺 name 被拒；空数组允许（暂无备选）', async () => {
   assert.throws(
     () => create({ options: [{ name: '', tradeoff: 'x' }] }),
     (error) => error.code === 'ASSESSMENT_OPTIONS_INVALID',
@@ -89,7 +89,7 @@ test('评估格式：方案缺 name 被拒；空数组允许（暂无备选）',
   assert.deepEqual(empty.options, []);
 });
 
-test('评估格式：风险缺 text 或等级非法被拒', () => {
+test('评估格式：风险缺 text 或等级非法被拒', async () => {
   assert.throws(
     () => create({ risks: [{ level: 'high' }] }),
     (error) => error.code === 'ASSESSMENT_RISKS_INVALID',
@@ -100,7 +100,7 @@ test('评估格式：风险缺 text 或等级非法被拒', () => {
   );
 });
 
-test('评估格式：置信值非法被拒；影响面类型非法被拒', () => {
+test('评估格式：置信值非法被拒；影响面类型非法被拒', async () => {
   assert.throws(
     () => create({ confidence: 'certain' }),
     (error) => error.code === 'ASSESSMENT_CONFIDENCE_INVALID',
@@ -111,7 +111,7 @@ test('评估格式：置信值非法被拒；影响面类型非法被拒', () =>
   );
 });
 
-test('评估格式：旧数据读出为数组（缺省字段不返回 null）', () => {
+test('评估格式：旧数据读出为数组（缺省字段不返回 null）', async () => {
   const rows = listAssessments(db, requirementId);
   assert.ok(rows.length > 0);
   for (const row of rows) {

@@ -10,7 +10,7 @@ import {
   writeProjectAgentsMd,
 } from '../../scripts/init-project-agents.mjs';
 
-test('新项目 AGENTS：渲染定位信息与公共记忆维护原则', () => {
+test('新项目 AGENTS：渲染定位信息与公共记忆维护原则', async () => {
   const content = renderProjectAgentsMd({
     name: '订单中心',
     projectId: 'prj_demo',
@@ -31,7 +31,7 @@ test('新项目 AGENTS：渲染定位信息与公共记忆维护原则', () => {
   assert.doesNotMatch(content, /\{\{[A-Z_]+\}\}/);
 });
 
-test('新项目 AGENTS：根入口与模板保留同一套记忆规则', () => {
+test('新项目 AGENTS：根入口与模板保留同一套记忆规则', async () => {
   const root = fs.readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8');
   const template = fs.readFileSync(new URL('../../docs/templates/project-AGENTS.md', import.meta.url), 'utf8');
   for (const content of [root, template]) {
@@ -45,7 +45,7 @@ test('新项目 AGENTS：根入口与模板保留同一套记忆规则', () => {
   }
 });
 
-test('新项目 AGENTS：只创建缺失文件，已有内容原样保留', () => {
+test('新项目 AGENTS：只创建缺失文件，已有内容原样保留', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sap-project-agents-'));
   try {
     const first = writeProjectAgentsMd({ dir, name: '新项目', projectId: 'prj_new' });
@@ -63,7 +63,7 @@ test('新项目 AGENTS：只创建缺失文件，已有内容原样保留', () =
   }
 });
 
-test('新项目 AGENTS：模板含未知变量时失败，不生成半成品', () => {
+test('新项目 AGENTS：模板含未知变量时失败，不生成半成品', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sap-project-agents-'));
   try {
     const template = path.join(dir, 'template.md');

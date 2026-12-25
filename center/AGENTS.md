@@ -6,11 +6,17 @@
 
 - `bin/center.mjs`：进程入口，只负责启动、环境变量、优雅退出。
 - 配置分两层，**不要再新增环境变量或配置文件**：
-  - 启动只认三个环境变量：`SAP_CENTER_PORT` / `SAP_CENTER_HOST` / `SAP_CENTER_DB`
+  - 启动只认四个环境变量：`SAP_CENTER_PORT` / `SAP_CENTER_HOST` / `SAP_CENTER_DB` / `SAP_CENTER_DB_TYPE`
     （用 `SAP_` 前缀避免和别的环境撞名；旧的 `CENTER_*` 仅作迁移期兼容）。
+  - `SAP_CENTER_DB` 既是 SQLite 文件路径，也是 PostgreSQL / MySQL 连接串
+    （`postgres://user:pass@host:5432/db`、`mysql://user:pass@host:3306/db`）；
+    `SAP_CENTER_DB_TYPE` 只在连接串无法推断类型时才需要。三库切换与方言架构见 `docs/数据库适配层.md`。
   - 其余全部在数据库 `settings` 表：读写走 `src/db/settings.mjs`，界面在「平台设置 → 运行配置」，
     HTTP 是 `GET/PATCH /settings`。加配置项先往 `SETTING_DEFAULTS` 里登记。
   - 旧 `config.json` 只在首次启动时迁一次（`importLegacyConfig`），之后不再读。
+- 数据库适配层：`src/db/dialect.mjs`（选方言 / 解析连接串）、`src/db/sql-rewrite.mjs`（SQL 差异）、
+  `src/db/schema-translate.mjs`（schema.sql → 各库 DDL）、`src/db/dialects/*`（每个库一个实现）。
+  **业务侧只写 SQLite 风格 SQL**，差异在适配层收口；新增数据库只动适配层，`db/*.mjs` 不改。
 - `src/http/server.mjs`：HTTP 服务、路由匹配、JSON 收发、错误映射。
 - `src/http/routes/*.mjs`：按领域拆分路由（projects / trunk / requirements / tasks / submissions / changes）。
 - `src/db/store.mjs`：连接、迁移、重置；`src/db/schema.sql` 是唯一建表来源。
@@ -43,6 +49,11 @@
   写入用 `encodeJson()`，读出用 `decodeJson()`，禁止在 SQL 里手工拼接 JSON。
 - 时间统一 ISO 8601 字符串（`new Date().toISOString()`），不存时间戳数字。
 - 布尔值存 `INTEGER` 0/1（如 `reviews.self_review`）。
+  PostgreSQL 上由方言层翻译成 `BOOLEAN`：写入时 `0/1` → `true/false`，读出时再转回 `0/1`，
+  业务代码不用改。判断「哪些列是布尔」按命名约定：`is_*` / `has_*` / `can_*` / `enabled` /
+  `self_review` / `built_in`。
+- `schema.sql` 里不允许用目标库保留字当列名（`key` 是 MySQL 保留字，历史上因此改过两处列名）；
+  启动时会自检并报 `SCHEMA_RESERVED_WORD`。
 - 每个状态变更都要写 `events`，操作者、时间、理由不得缺失。
 - 状态机以 `schema.sql` 的 CHECK 约束为准，代码层同样校验。
 
@@ -51,11 +62,18 @@
 ```powershell
 npm test
 # 或根目录：node --test center/test/
+
+# 数据库相关（需要外部库时）
+npm run db:doctor            # 连库、建表、读写与事务回滚（跟 SAP_CENTER_DB 走）
+npm run db:smoke             # SQLite 业务冒烟（31 步）
+npm run db:smoke -- all      # 三库业务冒烟（需 PG/MySQL 容器已启动）
 ```
 
 - 用 `node:test` + `node:assert/strict`。
 - 测试库必须落在 `os.tmpdir()`，`after()` 里关闭连接并删除文件。
 - 每层新增功能配一个同名测试文件；不要依赖真实 `data/center.db`。
+- `test/db-smoke.mjs` 需要外部数据库，因此**不进默认 `npm test`**；改方言后手动跑一次三库冒烟。
+- 方言层的纯函数（`sql-rewrite.mjs` / `schema-translate.mjs`）由 `test/dialect.test.mjs` 覆盖，改这两层必须同步更新该测试。
 
 ## 禁止事项
 

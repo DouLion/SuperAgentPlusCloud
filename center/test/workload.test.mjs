@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore, createProject, createActor, createTask, addMember } from '../src/store.mjs';
+import { openStoreAsync, createProject, createActor, createTask, addMember } from '../src/store.mjs';
 import { assignTask } from '../src/db/tasks.mjs';
 import { buildWorkload, buildWorkloadOverview } from '../src/db/workload.mjs';
 import { updateRoleCapacities } from '../src/db/projects.mjs';
@@ -33,7 +33,7 @@ function seedTask(overrides = {}) {
 }
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   project = createProject(db, { name: '工作量项目', assignment_sla_hours: 1, workload_capacity: 3 });
   alice = createActor(db, { type: 'human', display_name: 'Alice' });
   bob = createActor(db, { type: 'human', display_name: 'Bob' });
@@ -51,7 +51,7 @@ test.after(async () => {
   await import('node:fs/promises').then((fs) => fs.rm(dbPath, { force: true }));
 });
 
-test('工作量：按负责人统计 assigned/claimed/submitted/overdue', () => {
+test('工作量：按负责人统计 assigned/claimed/submitted/overdue', async () => {
   const overdueTask = seedTask();
   assignTask(db, overdueTask.task_id, { assignee_id: alice.actor_id, assigned_by: bob.actor_id });
   db.prepare('UPDATE tasks SET assigned_at = ? WHERE task_id = ?')
@@ -86,7 +86,7 @@ test('工作量：按负责人统计 assigned/claimed/submitted/overdue', () => 
   assert.deepEqual(view.analytics.top_reassigned, []);
 });
 
-test('工作量：改派次数进入 analytics 与任务行', () => {
+test('工作量：改派次数进入 analytics 与任务行', async () => {
   const task = seedTask();
   assignTask(db, task.task_id, { assignee_id: alice.actor_id, assigned_by: bob.actor_id });
   assignTask(db, task.task_id, {
@@ -105,7 +105,7 @@ test('工作量：改派次数进入 analytics 与任务行', () => {
   assert.equal(loaded.reassignment_count, 1);
 });
 
-test('工作量：项目不存在 404，缺 project_id 400', () => {
+test('工作量：项目不存在 404，缺 project_id 400', async () => {
   assert.throws(
     () => buildWorkload(db, { project_id: 'prj_missing' }),
     (err) => err.code === 'PROJECT_NOT_FOUND' && err.status === 404,
@@ -132,7 +132,7 @@ test('HTTP：GET /workload 返回 200；缺参与项目不存在走错误信封'
   assert.equal((await notFound.json()).code, 'PROJECT_NOT_FOUND');
 });
 
-test('P9 跨项目负载：汇总多项目容量/负载/超载并按负载率降序', () => {
+test('P9 跨项目负载：汇总多项目容量/负载/超载并按负载率降序', async () => {
   const overview = buildWorkloadOverview(db, { days: 7 });
   assert.equal(overview.days, 7);
   assert.ok(overview.projects.length >= 1);
@@ -151,7 +151,7 @@ test('P9 跨项目负载：汇总多项目容量/负载/超载并按负载率降
   );
 });
 
-test('P9 跨项目负载：days 默认 14、上限 90', () => {
+test('P9 跨项目负载：days 默认 14、上限 90', async () => {
   assert.equal(buildWorkloadOverview(db, {}).days, 14);
   assert.equal(buildWorkloadOverview(db, { days: 999 }).days, 90);
   assert.equal(buildWorkloadOverview(db, { days: 0 }).days, 14);
@@ -167,7 +167,7 @@ test('HTTP：GET /workload/overview 返回 200 与汇总结构', async () => {
   assert.equal(typeof body.totals.capacity, 'number');
 });
 
-test('P9 趋势按本地时区分组（UTC 与 Asia/Shanghai）', () => {
+test('P9 趋势按本地时区分组（UTC 与 Asia/Shanghai）', async () => {
   const task = seedTask();
   assignTask(db, task.task_id, { assignee_id: alice.actor_id, assigned_by: bob.actor_id });
   db.prepare('UPDATE tasks SET assigned_at = ? WHERE task_id = ?')
@@ -181,7 +181,7 @@ test('P9 趋势按本地时区分组（UTC 与 Asia/Shanghai）', () => {
   assert.ok(shanghai.trend.some((day) => day.date === '2026-12-16' && day.assigned >= 1));
 });
 
-test('P10 角色容量覆盖项目容量，多角色取最大', () => {
+test('P10 角色容量覆盖项目容量，多角色取最大', async () => {
   addMember(db, project.project_id, { actor_id: alice.actor_id, roles: ['owner'] });
   addMember(db, project.project_id, { actor_id: bob.actor_id, roles: ['reviewer', 'owner'] });
   const capacities = updateRoleCapacities(db, project.project_id, { owner: 2, reviewer: 4 });
@@ -195,7 +195,7 @@ test('P10 角色容量覆盖项目容量，多角色取最大', () => {
   assert.equal(bobRow.capacity, 4);
 });
 
-test('P10 角色容量校验：非法角色/越界值被拒', () => {
+test('P10 角色容量校验：非法角色/越界值被拒', async () => {
   assert.throws(
     () => updateRoleCapacities(db, project.project_id, { ghost: 3 }),
     (err) => err.code === 'ROLE_CAPACITY_ROLE_INVALID' && err.status === 400,
@@ -210,7 +210,7 @@ test('P10 角色容量校验：非法角色/越界值被拒', () => {
   );
 });
 
-test('P11 趋势支持按周/月聚合且计数守恒', () => {
+test('P11 趋势支持按周/月聚合且计数守恒', async () => {
   const day = buildWorkload(db, { project_id: project.project_id, days: 30, granularity: 'day' });
   const week = buildWorkload(db, { project_id: project.project_id, days: 30, granularity: 'week' });
   const month = buildWorkload(db, { project_id: project.project_id, days: 30, granularity: 'month' });
@@ -231,12 +231,12 @@ test('P11 趋势支持按周/月聚合且计数守恒', () => {
   assert.ok(month.trend.every((row) => /^\d{4}-\d{2}$/.test(row.date)));
 });
 
-test('P11 非法粒度回落到 day', () => {
+test('P11 非法粒度回落到 day', async () => {
   const view = buildWorkload(db, { project_id: project.project_id, granularity: 'quarter' });
   assert.equal(view.granularity, 'day');
 });
 
-test('P12 跨项目总览返回角色容量合计并支持按容量排序', () => {
+test('P12 跨项目总览返回角色容量合计并支持按容量排序', async () => {
   const byLoad = buildWorkloadOverview(db, { days: 7 });
   assert.equal(byLoad.sort, 'load');
   const first = byLoad.projects[0];

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createTrunkItem,
   createTask,
@@ -25,11 +25,11 @@ const dbPath = path.join(
 
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -70,7 +70,7 @@ function submitOn(task, worker = 'worker_a') {
   return { claim: claimed.claim, submission };
 }
 
-test('完成条件：旧字符串读出为对象，命令检查可存可读', () => {
+test('完成条件：旧字符串读出为对象，命令检查可存可读', async () => {
   const legacy = openTaskWith(['接口返回列表']);
   assert.deepEqual(legacy.done_when, [
     { text: '接口返回列表', check: { kind: 'manual' } },
@@ -85,7 +85,7 @@ test('完成条件：旧字符串读出为对象，命令检查可存可读', ()
   assert.deepEqual(fetched.done_when[1].check, { kind: 'manual' });
 });
 
-test('完成条件：命令检查缺 run 时拒绝创建', () => {
+test('完成条件：命令检查缺 run 时拒绝创建', async () => {
   const { project, item } = seed();
   assert.throws(
     () => createTask(db, {
@@ -98,7 +98,7 @@ test('完成条件：命令检查缺 run 时拒绝创建', () => {
   );
 });
 
-test('评审：未覆盖全部完成条件时不能确认', () => {
+test('评审：未覆盖全部完成条件时不能确认', async () => {
   const task = openTaskWith(['接口返回列表', '错误码有测试']);
   const { submission } = submitOn(task);
 
@@ -116,7 +116,7 @@ test('评审：未覆盖全部完成条件时不能确认', () => {
   assert.equal(getTask(db, task.task_id).status, 'submitted');
 });
 
-test('评审：有一条未通过时不能确认', () => {
+test('评审：有一条未通过时不能确认', async () => {
   const task = openTaskWith(['接口返回列表', '错误码有测试']);
   const { submission } = submitOn(task);
 
@@ -134,7 +134,7 @@ test('评审：有一条未通过时不能确认', () => {
   );
 });
 
-test('评审：条目不在完成条件中时拒绝', () => {
+test('评审：条目不在完成条件中时拒绝', async () => {
   const task = openTaskWith(['接口返回列表']);
   const { submission } = submitOn(task);
 
@@ -150,7 +150,7 @@ test('评审：条目不在完成条件中时拒绝', () => {
   );
 });
 
-test('评审：全条件通过时任务 accepted，coverage 正确', () => {
+test('评审：全条件通过时任务 accepted，coverage 正确', async () => {
   const task = openTaskWith([
     { text: '接口返回列表', check: { kind: 'command', run: 'npm test' } },
     '错误码有测试',
@@ -175,7 +175,7 @@ test('评审：全条件通过时任务 accepted，coverage 正确', () => {
   assert.equal(getTask(db, task.task_id).status, 'accepted');
 });
 
-test('评审：打回允许只覆盖部分条件', () => {
+test('评审：打回允许只覆盖部分条件', async () => {
   const task = openTaskWith(['接口返回列表', '错误码有测试']);
   const { submission } = submitOn(task);
 
@@ -192,7 +192,7 @@ test('评审：打回允许只覆盖部分条件', () => {
   assert.equal(getTask(db, task.task_id).status, 'rework');
 });
 
-test('提交：check_results 只做形状校验并原样保存', () => {
+test('提交：check_results 只做形状校验并原样保存', async () => {
   const task = openTaskWith(['接口返回列表']);
   const claimed = claimTask(db, task.task_id, 'worker_a');
   const submission = createSubmission(db, {

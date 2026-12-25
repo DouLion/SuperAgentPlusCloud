@@ -53,20 +53,13 @@ const SUBMITTER_ID_SQL = `CASE
     ELSE s.submitted_by
   END`;
 
-/** projects.review_sla_hours 是否已建列；按 db 实例缓存，避免每请求一次 PRAGMA。 */
-const slaColumnCache = new WeakMap();
-
+/**
+ * projects.review_sla_hours 是否已建列。
+ * 迁移阶段已经把结果记在 db.features 上（见 db/store.mjs），这里同步读取即可——
+ * 保持 buildReviewList 同步，不必把整条评审链路改成 async。
+ */
 function resolveSlaColumn(db) {
-  if (slaColumnCache.has(db)) return slaColumnCache.get(db);
-  let column = null;
-  try {
-    const columns = db.prepare('PRAGMA table_info(projects)').all().map((row) => row.name);
-    if (columns.includes('review_sla_hours')) column = 'p.review_sla_hours';
-  } catch {
-    column = null;
-  }
-  slaColumnCache.set(db, column);
-  return column;
+  return db.features?.review_sla_hours ? 'p.review_sla_hours' : null;
 }
 
 /**
@@ -141,7 +134,7 @@ function timedSql(db, includeHistory) {
   return `SELECT *,
       MAX(0, CAST(ROUND((julianday(?) - julianday(submitted_at)) * 86400.0) AS INTEGER)) AS age_seconds,
       CAST(ROUND((julianday(sla_deadline) - julianday(?)) * 86400.0) AS INTEGER) AS sla_remaining_seconds
-    FROM (${scopeSql(db, includeHistory)})`;
+    FROM (${scopeSql(db, includeHistory)}) AS review_scope`;
 }
 
 function normalizeLimit(value) {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore, createProject, createActor } from '../src/store.mjs';
+import { openStoreAsync, createProject, createActor } from '../src/store.mjs';
 import {
   buildOpsOverview,
   createIncident,
@@ -28,7 +28,7 @@ let server;
 let base;
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   project = createProject(db, { name: '生命周期项目' });
   actor = createActor(db, { type: 'human', display_name: 'Alice' });
   server = createServer(db);
@@ -42,7 +42,7 @@ test.after(async () => {
   await import('node:fs/promises').then((fs) => fs.rm(dbPath, { force: true }));
 });
 
-test('P15 立项：可创建、可更新、不强制闭环', () => {
+test('P15 立项：可创建、可更新、不强制闭环', async () => {
   const created = saveInitiation(db, {
     project_id: project.project_id,
     background: '省级平台需要扩展',
@@ -74,7 +74,7 @@ test('P15 立项：可创建、可更新、不强制闭环', () => {
   );
 });
 
-test('P15 发布：计划→发布→回滚，版本唯一', () => {
+test('P15 发布：计划→发布→回滚，版本唯一', async () => {
   const planned = createRelease(db, {
     project_id: project.project_id,
     version: '1.0.0',
@@ -107,7 +107,7 @@ test('P15 发布：计划→发布→回滚，版本唯一', () => {
   assert.equal(listReleases(db, project.project_id).length, 1);
 });
 
-test('P15 故障：登记、升级、根因、解决', () => {
+test('P15 故障：登记、升级、根因、解决', async () => {
   const created = createIncident(db, {
     project_id: project.project_id,
     title: '短信网关超时',
@@ -141,7 +141,7 @@ test('P15 故障：登记、升级、根因、解决', () => {
   assert.equal(listIncidents(db, { project_id: project.project_id }).length, 1);
 });
 
-test('P15 运维总览：故障与发布聚合', () => {
+test('P15 运维总览：故障与发布聚合', async () => {
   const overview = buildOpsOverview(db, { project_id: project.project_id });
   assert.equal(overview.project_id, project.project_id);
   assert.equal(overview.incidents.total, 1);

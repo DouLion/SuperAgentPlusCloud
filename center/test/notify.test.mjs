@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createActor, addMember } from '../src/db/actors.mjs';
 import { createTrunkItem, confirmTrunkItem } from '../src/db/trunk.mjs';
@@ -17,9 +17,9 @@ import { scanNotifications } from '../src/notify/scan.mjs';
 import { createBackup, healthReport, verifyBackup } from '../src/reliability/backup.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-notify-test-${process.pid}-${Date.now()}.db`);
-const db = openStore(dbPath);
+const db = await openStoreAsync(dbPath);
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -42,7 +42,7 @@ function seedProject() {
   return { project, owner, contributor, reviewer, item };
 }
 
-test('任务开放：contributor 与 owner 收到 task_available，且同一任务不重复', () => {
+test('任务开放：contributor 与 owner 收到 task_available，且同一任务不重复', async () => {
   const { project, owner, contributor, item } = seedProject();
   const task = createTask(db, {
     project_id: project.project_id,
@@ -72,14 +72,14 @@ function openTaskSafe(database, taskId) {
   }
 }
 
-test('新需求：direction/owner 收到 decision_required', () => {
+test('新需求：direction/owner 收到 decision_required', async () => {
   const { project, owner } = seedProject();
   createRequirement(db, { project_id: project.project_id, raw_text: '需要新增导出', author: 'someone' });
   const inbox = listNotifications(db, { actor_id: owner.actor_id });
   assert.ok(inbox.some((row) => row.kind === 'decision_required'));
 });
 
-test('偏好关闭后不再发送，重新开启恢复', () => {
+test('偏好关闭后不再发送，重新开启恢复', async () => {
   const { project, owner, contributor } = seedProject();
   savePrefs(db, contributor.actor_id, [{ kind: 'task_available', enabled: false }]);
   const question = createQuestion(db, { project_id: project.project_id, text: '导出范围待定' });
@@ -94,7 +94,7 @@ test('偏好关闭后不再发送，重新开启恢复', () => {
   assert.equal(ownerInbox.filter((row) => row.kind === 'task_available' && row.ref_id === task.task_id).length, 1);
 });
 
-test('已读：单条与全部标记，未读数随之变化', () => {
+test('已读：单条与全部标记，未读数随之变化', async () => {
   const { project, owner } = seedProject();
   createRequirement(db, { project_id: project.project_id, raw_text: '需求 A', author: 'x' });
   createRequirement(db, { project_id: project.project_id, raw_text: '需求 B', author: 'x' });
@@ -107,7 +107,7 @@ test('已读：单条与全部标记，未读数随之变化', () => {
   assert.equal(unreadCount(db, owner.actor_id), 0);
 });
 
-test('扫描：幂等，重复扫描不增加通知', () => {
+test('扫描：幂等，重复扫描不增加通知', async () => {
   const first = scanNotifications(db);
   const second = scanNotifications(db);
   assert.equal(first.lease_expiring, 0);
@@ -115,7 +115,7 @@ test('扫描：幂等，重复扫描不增加通知', () => {
   assert.equal(second.review_requested, 0);
 });
 
-test('备份：生成文件、只读校验通过、健康报告完整', () => {
+test('备份：生成文件、只读校验通过、健康报告完整', async () => {
   const target = path.join(os.tmpdir(), `sap-backup-${process.pid}-${Date.now()}.db`);
   const backup = createBackup(db, { target });
   assert.ok(fs.existsSync(backup.target));
@@ -126,7 +126,7 @@ test('备份：生成文件、只读校验通过、健康报告完整', () => {
   assert.ok(verified.tables.projects >= 1);
   assert.ok(verified.tables.notifications >= 1);
 
-  const health = healthReport(db);
+  const health = await healthReport(db);
   assert.equal(health.ok, true);
   assert.equal(typeof health.tables.tasks, 'number');
   assert.ok(health.outbox.pending >= 0);
@@ -135,7 +135,7 @@ test('备份：生成文件、只读校验通过、健康报告完整', () => {
   fs.rmSync(backup.target, { force: true });
 });
 
-test('备份：目标已存在时拒绝覆盖', () => {
+test('备份：目标已存在时拒绝覆盖', async () => {
   const target = path.join(os.tmpdir(), `sap-backup-dup-${process.pid}-${Date.now()}.db`);
   createBackup(db, { target });
   assert.throws(() => createBackup(db, { target }), /备份目标已存在/);

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createTrunkItem } from '../src/db/trunk.mjs';
 import { createTask, openTask } from '../src/db/tasks.mjs';
@@ -35,8 +35,8 @@ const dbPath = path.join(os.tmpdir(), `sap-diff-${process.pid}-${Date.now()}.db`
 let db;
 const tempDirs = [];
 
-test.before(() => { db = openStore(dbPath); });
-test.after(() => {
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
   for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true });
@@ -119,7 +119,7 @@ function showOutput({ sha = 'a'.repeat(40), subject = 'subject', patch = '' } = 
   ].join('\n');
 }
 
-test('Diff：sha 必须匹配 ^[0-9a-f]{7,40}$', () => {
+test('Diff：sha 必须匹配 ^[0-9a-f]{7,40}$', async () => {
   assert.ok(SHA_PATTERN.test('abcdef1'));
   assert.ok(SHA_PATTERN.test('a'.repeat(40)));
   for (const bad of ['', 'ABCDEFG', 'abc', 'g'.repeat(40), 'a'.repeat(41), 'a'.repeat(40) + ' ']) {
@@ -127,7 +127,7 @@ test('Diff：sha 必须匹配 ^[0-9a-f]{7,40}$', () => {
   }
 });
 
-test('Diff：truncatePatch 未超限原样返回，超限截断在完整行边界', () => {
+test('Diff：truncatePatch 未超限原样返回，超限截断在完整行边界', async () => {
   const small = 'diff --git a/a.txt b/a.txt\n+one\n';
   const kept = truncatePatch(small);
   assert.equal(kept.truncated, false);
@@ -147,7 +147,7 @@ test('Diff：truncatePatch 未超限原样返回，超限截断在完整行边�
   assert.equal(cut.truncated_at_line, cut.patch.replace(/\n$/, '').split('\n').length + 1);
 });
 
-test('Diff：parseShowOutput 拆出元信息、stat 与 patch', () => {
+test('Diff：parseShowOutput 拆出元信息、stat 与 patch', async () => {
   const patch = [
     'diff --git a/a.txt b/a.txt',
     'index 1111111..2222222 100644',
@@ -166,7 +166,7 @@ test('Diff：parseShowOutput 拆出元信息、stat 与 patch', () => {
   assert.equal(parsed.patch, patch);
 });
 
-test('Diff：detectBinaryFiles 摘出二进制文件路径', () => {
+test('Diff：detectBinaryFiles 摘出二进制文件路径', async () => {
   const patch = [
     'diff --git a/logo.png b/logo.png',
     'index 1111111..2222222 100644',
@@ -176,7 +176,7 @@ test('Diff：detectBinaryFiles 摘出二进制文件路径', () => {
   assert.deepEqual(detectBinaryFiles('diff --git a/a.txt b/a.txt\n+hi\n'), []);
 });
 
-test('Diff：resolveRepositoryRoot 校验绝对路径、存在性与 realpath 前缀', () => {
+test('Diff：resolveRepositoryRoot 校验绝对路径、存在性与 realpath 前缀', async () => {
   assert.throws(
     () => resolveRepositoryRoot('', 'repo'),
     (error) => error.code === 'REPOSITORY_PATH_MISSING' && error.status === 409,
@@ -297,7 +297,7 @@ test('Diff：readCommitPatch 从真实临时仓库读取 patch', async (t) => {
   );
 });
 
-test('Diff：resolveCommitRepository 按 commit_ref → external_fact → repo_match → fallback 解析', () => {
+test('Diff：resolveCommitRepository 按 commit_ref → external_fact → repo_match → fallback 解析', async () => {
   const project = createProject(db, { name: `仓库解析-${tag()}` });
   const other = createProject(db, { name: `其他项目-${tag()}` });
   const sha = 'a'.repeat(40);

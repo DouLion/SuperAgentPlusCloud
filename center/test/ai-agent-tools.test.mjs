@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { openStore, createProject, createRequirement, listAiSuggestions } from '../src/store.mjs';
+import { openStoreAsync, createProject, createRequirement, listAiSuggestions } from '../src/store.mjs';
 import { createArtifact, getArtifact, listArtifacts } from '../src/db/artifacts.mjs';
 import { extractFileText, extractFiles, docxXmlToText } from '../src/ai/file-extract.mjs';
 import {
@@ -23,13 +23,13 @@ const dbPath = path.join(os.tmpdir(), `sap-agent-tools-test-${process.pid}-${Dat
 let db;
 let projectId;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   const project = createProject(db, { name: 'AI 助手干活项目' });
   projectId = project.project_id;
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -109,7 +109,7 @@ function makeDocx(paragraphs) {
 
 // ------------------------------------------------------------ 附件提取
 
-test('附件提取：docx 段落、表格与转义字符都能取成文本', () => {
+test('附件提取：docx 段落、表格与转义字符都能取成文本', async () => {
   const buffer = makeDocx([
     '业主会议纪要 2026-12-20',
     '1. 首页要能导出 Excel，且按当前筛选条件导出。',
@@ -123,14 +123,14 @@ test('附件提取：docx 段落、表格与转义字符都能取成文本', () 
   assert.match(text, /&/);
 });
 
-test('附件提取：表格单元格用制表符、段落换行', () => {
+test('附件提取：表格单元格用制表符、段落换行', async () => {
   const xml = '<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>意见</w:t></w:r></w:p></w:tc>'
     + '<w:tc><w:p><w:r><w:t>负责人</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>';
   const text = docxXmlToText(xml);
   assert.match(text, /意见\t负责人/);
 });
 
-test('附件提取：txt / md 直接取文本，超长截断并标记', () => {
+test('附件提取：txt / md 直接取文本，超长截断并标记', async () => {
   const short = extractFileText({ name: 'notes.txt', text: '业主说首页要加快捷入口' });
   assert.equal(short.text, '业主说首页要加快捷入口');
   assert.equal(short.truncated, false);
@@ -140,7 +140,7 @@ test('附件提取：txt / md 直接取文本，超长截断并标记', () => {
   assert.ok(long.text.length < 70000);
 });
 
-test('附件提取：不支持的类型 / 空文件 / 坏 docx 都给人话错误', () => {
+test('附件提取：不支持的类型 / 空文件 / 坏 docx 都给人话错误', async () => {
   assert.throws(
     () => extractFileText({ name: 'a.pdf', text: 'x' }),
     (error) => error.code === 'FILE_TYPE_UNSUPPORTED' && /docx/.test(error.message),

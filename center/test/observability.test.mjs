@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createRequirement,
   createTrunkItem,
@@ -28,11 +28,11 @@ const dbPath = path.join(os.tmpdir(), `sap-observability-test-${process.pid}-${D
 
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -80,7 +80,7 @@ function iso(ms) {
   return new Date(ms).toISOString();
 }
 
-test('主体在线判定：online / idle / never', () => {
+test('主体在线判定：online / idle / never', async () => {
   const human = createActor(db, { type: 'human', display_name: '在线人' });
   const { token } = issueCredential(db, human.actor_id, { label: 'test' });
   // 模拟刚用过凭据
@@ -104,7 +104,7 @@ test('主体在线判定：online / idle / never', () => {
   assert.equal(typeof byId[human.actor_id].capabilities, 'object');
 });
 
-test('卡住任务：三类都能识别，健康任务不误报', () => {
+test('卡住任务：三类都能识别，健康任务不误报', async () => {
   const now = Date.now();
 
   // 1) lease_expiring：租约 2 分钟后到期，且没有提交
@@ -152,7 +152,7 @@ test('卡住任务：三类都能识别，健康任务不误报', () => {
   assert.deepEqual(kindsFor(healthy.task.task_id), []);
 });
 
-test('流水线指标：字段完整，租约过期率 1/3', () => {
+test('流水线指标：字段完整，租约过期率 1/3', async () => {
   const before = pipelineStats(db, {});
   assert.ok(Object.prototype.hasOwnProperty.call(before, 'tasks_by_status'));
   assert.ok(Object.prototype.hasOwnProperty.call(before, 'avg_claim_latency_ms'));

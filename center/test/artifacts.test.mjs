@@ -19,7 +19,7 @@ import {
   createTrunkItem,
   getArtifact,
   listArtifacts,
-  openStore,
+  openStoreAsync,
   openTask,
   publishArtifact,
   retireArtifact,
@@ -29,8 +29,8 @@ import { activeConventionRules, mockFromContract, renderOpenApiHtml, validateOpe
 
 const dbPath = path.join(os.tmpdir(), `sap-t13-${process.pid}-${Date.now()}.db`);
 let db;
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); fs.rmSync(dbPath, { force: true }); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); fs.rmSync(dbPath, { force: true }); });
 
 const GOOD = {
   openapi: '3.1.0',
@@ -75,7 +75,7 @@ function seedRules(projectId) {
   return activateConventionPack(db, pack.pack_id, { activated_by: 'owner', reason: '测试启用 API 约定' });
 }
 
-test('Artifact：版本、稳定摘要、发布替代与退役保留历史', () => {
+test('Artifact：版本、稳定摘要、发布替代与退役保留历史', async () => {
   const project = seedProject();
   const first = createArtifact(db, { project_id: project.project_id, type: 'api_contract', name: '订单 API', content: GOOD, created_by: 'owner' });
   assert.equal(first.version, 1); assert.match(first.digest, /^[0-9a-f]{64}$/);
@@ -90,7 +90,7 @@ test('Artifact：版本、稳定摘要、发布替代与退役保留历史', () 
   assert.equal(listArtifacts(db, { project_id: project.project_id }).length, 2);
 });
 
-test('OpenAPI：active 项目约定决定校验，引用与响应包络可解引用', () => {
+test('OpenAPI：active 项目约定决定校验，引用与响应包络可解引用', async () => {
   const project = seedProject(); seedRules(project.project_id);
   const rules = activeConventionRules(db, project.project_id);
   const ok = validateOpenApi(GOOD, rules);
@@ -109,7 +109,7 @@ test('OpenAPI：active 项目约定决定校验，引用与响应包络可解引
   assert.ok(result.violations.some((v) => /camelCase/.test(v.message)));
 });
 
-test('文档与 Mock：同一契约生成 HTML 与示例响应', () => {
+test('文档与 Mock：同一契约生成 HTML 与示例响应', async () => {
   const validation = validateOpenApi(GOOD, []);
   const html = renderOpenApiHtml(GOOD, validation);
   assert.match(html, /订单 API/); assert.match(html, /queryOrders/);

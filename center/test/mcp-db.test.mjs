@@ -19,7 +19,7 @@ import { callTool } from '../../mcp-center/server.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-mcp-db-test-${process.pid}-${Date.now()}.db`);
 
-test.before(() => {
+test.before(async () => {
   const db = new DatabaseSync(dbPath);
   db.exec(`
     CREATE TABLE ST_STBPRP_B (STCD TEXT PRIMARY KEY, STNM TEXT, LGTD REAL, LTTD REAL);
@@ -31,7 +31,7 @@ test.before(() => {
   db.close();
 });
 
-test.after(() => {
+test.after(async () => {
   fs.rmSync(dbPath, { force: true });
 });
 
@@ -39,7 +39,7 @@ const source = { source_id: 'dsrc_test', kind: 'sqlite', path: dbPath, enabled: 
 
 // ------------------------------------------------------------------ SQL 守卫
 
-test('SQL 守卫：只读语句放行，没写 LIMIT 的 SELECT 自动补', () => {
+test('SQL 守卫：只读语句放行，没写 LIMIT 的 SELECT 自动补', async () => {
   assert.equal(guardSql('SELECT * FROM TZX_EVENT_B').limitInjected, true);
   assert.match(guardSql('SELECT * FROM TZX_EVENT_B').sql, /LIMIT 200$/);
   assert.equal(guardSql('SELECT * FROM TZX_EVENT_B LIMIT 5').limitInjected, false);
@@ -50,7 +50,7 @@ test('SQL 守卫：只读语句放行，没写 LIMIT 的 SELECT 自动补', () =
   assert.equal(guardSql('SELECT * FROM t', { maxRows: 5 }).sql, 'SELECT * FROM t LIMIT 5');
 });
 
-test('SQL 守卫：写操作 / 多语句 / INTO 全拒绝', () => {
+test('SQL 守卫：写操作 / 多语句 / INTO 全拒绝', async () => {
   for (const sql of [
     'DELETE FROM TZX_EVENT_B',
     'DROP TABLE TZX_EVENT_B',
@@ -82,7 +82,7 @@ test('SQL 守卫：写操作 / 多语句 / INTO 全拒绝', () => {
   );
 });
 
-test('SQL 守卫：字符串里的关键字不算写操作', () => {
+test('SQL 守卫：字符串里的关键字不算写操作', async () => {
   const guarded = guardSql("SELECT * FROM TZX_EVENT_B WHERE EVENT_NM = 'delete from x'");
   assert.match(guarded.sql, /delete from x/);
 });

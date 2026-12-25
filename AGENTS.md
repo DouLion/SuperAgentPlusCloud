@@ -224,8 +224,13 @@
 
 ## 项目补充（负责人维护）
 
-- 技术栈与入口命令：Node.js ≥ 26；尽量不引入第三方依赖，确需引入时先评估必要性、体积与锁版本。`npm run center`、`npm run client -- --help`；前端使用 `npm --prefix web install`、`npm run build`、`npm run web`。
-- 目录与模块边界：`center/` 是 HTTP + SQLite 权威记录，`client/` 只与 Center 交互，`web/` 是 Vue 3 工作台，`docs/` 放设计与项目模板，`scripts/` 放入口工具。`center/AGENTS.md`、`client/AGENTS.md` 对各自目录追加更具体约定。
+- 技术栈与入口命令：Node.js ≥ 26；尽量不引入第三方依赖，确需引入时先评估必要性、体积与锁版本。
+  当前仅有两个运行时依赖：`pg` 与 `mysql2`（数据库方言用，版本锁在 `package.json`）。
+  `npm run center`、`npm run client -- --help`；前端使用 `npm --prefix web install`、`npm run build`、`npm run web`。
+  数据库相关：`npm run db:doctor`（连库自检）、`npm run db:smoke [-- all]`（业务冒烟）。
+- 数据库：Center 支持 SQLite / PostgreSQL / MySQL，由 `SAP_CENTER_DB`（文件路径或连接串）选择；
+  方言架构见 `docs/数据库适配层.md`，容器见 `docker-compose.yml` 的 `SAP-PostgreSQL` / `SAP-MySQL`。
+- 目录与模块边界：`center/` 是 HTTP + 数据库权威记录，`client/` 只与 Center 交互，`web/` 是 Vue 3 工作台，`docs/` 放设计与项目模板，`scripts/` 放入口工具。`center/AGENTS.md`、`client/AGENTS.md` 对各自目录追加更具体约定。
 - 禁止触碰范围与高风险区域：主干、决定、契约的已确认状态；身份授权、租约/fencing、幂等与迁移约束。AI 辅助，人决策、人担责；不得静默覆盖历史记录；禁止把建议直接写成确认态。
 - 数据优先：结构化数据进数据库，大文件/二进制进文件系统 + 数据库存元数据；数据质量 > 功能数量，数据采集 > 数据展示。
 - 阶段不硬卡：立项/需求/设计/开发/验收/发布/运维/复盘都要有入口和记录，但不强制闭环；缺上游产物不阻塞下游协同开发。

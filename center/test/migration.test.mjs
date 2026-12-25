@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openStore } from '../src/store.mjs';
+import { openStoreAsync } from '../src/store.mjs';
 
 function tmpDb(name) {
   return path.join(os.tmpdir(), `sap-migration-${name}-${process.pid}-${Date.now()}.db`);
@@ -65,10 +65,10 @@ const LEGACY_WITHOUT_TARGET = `
   );
 `;
 
-test('旧库升级：重建 impact_items 时保留 target_id 与历史数据', () => {
+test('旧库升级：重建 impact_items 时保留 target_id 与历史数据', async () => {
   const file = tmpDb('rebuild');
   seedLegacyImpactTable(file, LEGACY_WITH_TARGET);
-  const db = openStore(file);
+  const db = await openStoreAsync(file);
   try {
     const columns = db.prepare('PRAGMA table_info(impact_items)').all().map((c) => c.name);
     assert.ok(columns.includes('source_type'));
@@ -99,10 +99,10 @@ test('旧库升级：重建 impact_items 时保留 target_id 与历史数据', (
   }
 });
 
-test('已迁移但缺 target_id 的库：自动补列并可写入', () => {
+test('已迁移但缺 target_id 的库：自动补列并可写入', async () => {
   const file = tmpDb('addcol');
   seedLegacyImpactTable(file, LEGACY_WITHOUT_TARGET);
-  const db = openStore(file);
+  const db = await openStoreAsync(file);
   try {
     const columns = db.prepare('PRAGMA table_info(impact_items)').all().map((c) => c.name);
     assert.ok(columns.includes('target_id'), '缺列的旧库应被补上 target_id');

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject, createTrunkItem } from '../src/store.mjs';
 import {
   archiveMemory,
@@ -21,9 +21,9 @@ function tempDb(name) {
   return path.join(os.tmpdir(), `sap-memory-${name}-${process.pid}-${Date.now()}.db`);
 }
 
-function withStore(name, fn) {
+async function withStore(name, fn) {
   const dbPath = tempDb(name);
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     return fn(db);
   } finally {
@@ -32,7 +32,7 @@ function withStore(name, fn) {
   }
 }
 
-test('分层总览：层数由 registry 决定，Center 只认领自己持有的层', () => {
+test('分层总览：层数由 registry 决定，Center 只认领自己持有的层', async () => {
   withStore('overview', (db) => {
     const project = createProject(db, { name: '记忆总览项目' });
     createTrunkItem(db, {
@@ -63,7 +63,7 @@ test('分层总览：层数由 registry 决定，Center 只认领自己持有的
   });
 });
 
-test('缺口补齐：写理由与来源，并留事件', () => {
+test('缺口补齐：写理由与来源，并留事件', async () => {
   withStore('fill', (db) => {
     const project = createProject(db, { name: '缺口补齐项目' });
     const item = createTrunkItem(db, {
@@ -89,7 +89,7 @@ test('缺口补齐：写理由与来源，并留事件', () => {
   });
 });
 
-test('缺口补齐：理由与来源都为空时拒绝', () => {
+test('缺口补齐：理由与来源都为空时拒绝', async () => {
   withStore('fill-empty', (db) => {
     const project = createProject(db, { name: '缺口校验项目' });
     const item = createTrunkItem(db, {
@@ -105,7 +105,7 @@ test('缺口补齐：理由与来源都为空时拒绝', () => {
   });
 });
 
-test('过期标记：active → superseded；已退役的不能再标记', () => {
+test('过期标记：active → superseded；已退役的不能再标记', async () => {
   withStore('supersede', (db) => {
     const project = createProject(db, { name: '过期标记项目' });
     const item = createTrunkItem(db, {
@@ -127,7 +127,7 @@ test('过期标记：active → superseded；已退役的不能再标记', () =>
   });
 });
 
-test('保留策略：按层覆盖并读回；缺 retention 时拒绝', () => {
+test('保留策略：按层覆盖并读回；缺 retention 时拒绝', async () => {
   withStore('policy', (db) => {
     const project = createProject(db, { name: '保留策略项目' });
     const saved = setMemoryPolicy(db, project.project_id, 'authority', {
@@ -146,7 +146,7 @@ test('保留策略：按层覆盖并读回；缺 retention 时拒绝', () => {
   });
 });
 
-test('批量归档：先预览再执行，超期 active 主干被标记 superseded', () => {
+test('批量归档：先预览再执行，超期 active 主干被标记 superseded', async () => {
   withStore('archive', (db) => {
     const project = createProject(db, { name: '归档项目' });
     const old = createTrunkItem(db, {
@@ -189,7 +189,7 @@ test('批量归档：先预览再执行，超期 active 主干被标记 supersed
   });
 });
 
-test('批量归档：该层没配归档天数时拒绝执行', () => {
+test('批量归档：该层没配归档天数时拒绝执行', async () => {
   withStore('archive-nopolicy', (db) => {
     const project = createProject(db, { name: '归档无策略项目' });
     assert.throws(
@@ -199,7 +199,7 @@ test('批量归档：该层没配归档天数时拒绝执行', () => {
   });
 });
 
-test('导出：按层给出 Center 持有的记录，并带上保留策略', () => {
+test('导出：按层给出 Center 持有的记录，并带上保留策略', async () => {
   withStore('export', (db) => {
     const project = createProject(db, { name: '导出项目' });
     createTrunkItem(db, {

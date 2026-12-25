@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   activateConventionPack, createConventionPack, createDecision, createProject,
-  createRequirement, createTrunkItem, listArtifacts, listTasks, openStore,
+  createRequirement, createTrunkItem, listArtifacts, listTasks, openStoreAsync,
   seedBuiltInTemplates,
 } from '../src/store.mjs';
 import { suggestContractOrchestration, adoptContractOrchestration } from '../src/ai/contract-orchestration.mjs';
@@ -23,12 +23,12 @@ const GOOD = {
   paths: { '/orders/query': { post: { operationId: 'queryOrders', responses: { '200': { content: { 'application/json': { schema: { type: 'object', required: ['status', 'message', 'data'], properties: { status: { type: 'integer', const: 1 }, message: { type: 'string' }, data: { type: 'array', items: { type: 'object' } } } } } } } } } } },
 };
 
-test.before(() => {
+test.before(async () => {
   testSettings['llm.base_url'] = 'https://llm.example'; testSettings['llm.api_key'] = 'key';
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
 });
-test.after(() => { globalThis.fetch = originalFetch; db.close(); fs.rmSync(dbPath, { force: true }); testSettings['llm.base_url'] = ''; testSettings['llm.api_key'] = ''; });
-test.afterEach(() => { globalThis.fetch = originalFetch; });
+test.after(async () => { globalThis.fetch = originalFetch; db.close(); fs.rmSync(dbPath, { force: true }); testSettings['llm.base_url'] = ''; testSettings['llm.api_key'] = ''; });
+test.afterEach(async () => { globalThis.fetch = originalFetch; });
 
 function seed() {
   const project = createProject(db, { name: `T14-${Math.random()}` });

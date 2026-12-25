@@ -39,9 +39,9 @@ export function actorStatus(db, now = Date.now()) {
       .get(actor.actor_id, actor.actor_id).n);
 
     const capabilities = Object.fromEntries(
-      db.prepare('SELECT key, level FROM actor_capabilities WHERE actor_id = ?')
+      db.prepare('SELECT capability_key, level FROM actor_capabilities WHERE actor_id = ?')
         .all(actor.actor_id)
-        .map((row) => [row.key, row.level]),
+        .map((row) => [row.capability_key, row.level]),
     );
 
     rows.push({

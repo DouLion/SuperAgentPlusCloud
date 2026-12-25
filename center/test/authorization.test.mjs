@@ -18,7 +18,7 @@ import {
   getClaim,
   getTask,
   issueCredential,
-  openStore,
+  openStoreAsync,
   openTask,
   setActorAdmin,
   setActorStatus,
@@ -54,9 +54,9 @@ function withEnv(patch, fn) {
   return withSettings(overrides, fn);
 }
 
-test('主体：首个创建的主体自动成为管理员', () => {
+test('主体：首个创建的主体自动成为管理员', async () => {
   const dbPath = tempDb('bootstrap');
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     const first = createActor(db, { type: 'human', display_name: '第一位' });
     assert.equal(first.is_admin, 1);
@@ -68,9 +68,9 @@ test('主体：首个创建的主体自动成为管理员', () => {
   }
 });
 
-test('主体：可授予与取消管理员，Agent 不能被设为管理员', () => {
+test('主体：可授予与取消管理员，Agent 不能被设为管理员', async () => {
   const dbPath = tempDb('admin');
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     const human = createActor(db, { type: 'human', display_name: '管理员' });
     const member = createActor(db, { type: 'human', display_name: '成员' });
@@ -87,9 +87,9 @@ test('主体：可授予与取消管理员，Agent 不能被设为管理员', ()
   }
 });
 
-test('角色强制 off：不要求项目角色', () => {
+test('角色强制 off：不要求项目角色', async () => {
   const dbPath = tempDb('role-off');
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     const project = createProject(db, { name: '角色项目' });
     const human = createActor(db, { type: 'human', display_name: '无角色成员' });
@@ -105,9 +105,9 @@ test('角色强制 off：不要求项目角色', () => {
   }
 });
 
-test('角色强制 on：无 reviewer 角色被拒，授予后通过', () => {
+test('角色强制 on：无 reviewer 角色被拒，授予后通过', async () => {
   const dbPath = tempDb('role-on');
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     const project = createProject(db, { name: '角色项目 2' });
     const human = createActor(db, { type: 'human', display_name: '评审人' });
@@ -136,9 +136,9 @@ test('角色强制 on：无 reviewer 角色被拒，授予后通过', () => {
   }
 });
 
-test('角色强制 on：管理员拥有一切权限，不需要项目角色', () => {
+test('角色强制 on：管理员拥有一切权限，不需要项目角色', async () => {
   const dbPath = tempDb('role-admin');
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     const project = createProject(db, { name: '管理员项目' });
     const admin = createActor(db, { type: 'human', display_name: '管理员' });
@@ -159,9 +159,9 @@ test('角色强制 on：管理员拥有一切权限，不需要项目角色', ()
   }
 });
 
-test('角色强制 on：Agent 不能靠责任人角色绕过人员专属动作', () => {
+test('角色强制 on：Agent 不能靠责任人角色绕过人员专属动作', async () => {
   const dbPath = tempDb('role-agent');
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     const project = createProject(db, { name: '角色项目 3' });
     const owner = createActor(db, { type: 'human', display_name: '责任人' });
@@ -195,9 +195,9 @@ test('角色强制 on：Agent 不能靠责任人角色绕过人员专属动作',
   }
 });
 
-test('生命周期：停用主体释放其进行中的认领', () => {
+test('生命周期：停用主体释放其进行中的认领', async () => {
   const dbPath = tempDb('lifecycle');
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     const project = createProject(db, { name: '生命周期项目' });
     const owner = createActor(db, { type: 'human', display_name: '责任人' });
@@ -231,9 +231,9 @@ test('生命周期：停用主体释放其进行中的认领', () => {
   }
 });
 
-test('评审：自审被标记，且角色强制开启时责任人也需评审角色', () => {
+test('评审：自审被标记，且角色强制开启时责任人也需评审角色', async () => {
   const dbPath = tempDb('review');
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     const project = createProject(db, { name: '评审项目' });
     const worker = createActor(db, { type: 'human', display_name: '执行者' });
@@ -281,9 +281,9 @@ test('评审：自审被标记，且角色强制开启时责任人也需评审�
   }
 });
 
-test('安全配置：setup 写入后 resolveConfig 读回一致', () => {
+test('安全配置：setup 写入后 resolveConfig 读回一致', async () => {
   // 配置已进库：setup 写 settings 表，resolveConfig 从同一张表读回
-  const settingsDb = openStore(path.join(os.tmpdir(), `sap-cfg-${process.pid}-${Date.now()}.db`));
+  const settingsDb = await openStoreAsync(path.join(os.tmpdir(), `sap-cfg-${process.pid}-${Date.now()}.db`));
   setSettingsProvider(() => readSettings(settingsDb));
   try {
     initSetup({ security: { auth_mode: 'required', role_enforcement: 'on' } }, process.env, settingsDb);
@@ -300,7 +300,7 @@ test('安全配置：setup 写入后 resolveConfig 读回一致', () => {
   }
 });
 
-test('安全配置：非法值被拒绝', () => {
+test('安全配置：非法值被拒绝', async () => {
   const configPath = path.join(os.tmpdir(), `sap-config-bad-${process.pid}-${Date.now()}.json`);
   const env = { SAP_CONFIG_PATH: configPath };
   try {
@@ -317,9 +317,9 @@ test('安全配置：非法值被拒绝', () => {
   }
 });
 
-test('主体：停用后凭据立即失效', () => {
+test('主体：停用后凭据立即失效', async () => {
   const dbPath = tempDb('revoke');
-  const db = openStore(dbPath);
+  const db = await openStoreAsync(dbPath);
   try {
     const human = createActor(db, { type: 'human', display_name: '将被停用' });
     const token = issueCredential(db, human.actor_id, {}).token;

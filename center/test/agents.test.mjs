@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createRequirement,
   createTrunkItem,
@@ -34,7 +34,7 @@ async function withDb(fn) {
     os.tmpdir(),
     `sap-agents-test-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.db`,
   );
-  const db = openStore(file);
+  const db = await openStoreAsync(file);
   try {
     await fn(db);
   } finally {
@@ -111,7 +111,7 @@ function seedStuckExpiring(db, projectId, now) {
   return task;
 }
 
-test('Agent Overview：空数据返回完整结构（跨项目）', () => withDb(async (db) => {
+test('Agent Overview：空数据返回完整结构（跨项目）', async () => withDb(async (db) => {
   const now = Date.now();
   const view = await buildAgentOverview(db, { project_id: 'all' }, { now, env: {} });
 
@@ -130,7 +130,7 @@ test('Agent Overview：空数据返回完整结构（跨项目）', () => withDb
   assert.deepEqual(view.mpac, { configured: false, reason: MPAC_NOT_CONFIGURED_REASON });
 }));
 
-test('Agent Overview：跨项目聚合主体/卡住/统计，且不写 events', () => withDb(async (db) => {
+test('Agent Overview：跨项目聚合主体/卡住/统计，且不写 events', async () => withDb(async (db) => {
   const now = Date.now();
   const projectA = seedProject(db, 'Agent 项目A');
   const projectB = seedProject(db, 'Agent 项目B');
@@ -196,7 +196,7 @@ test('Agent Overview：跨项目聚合主体/卡住/统计，且不写 events', 
   assert.equal(view.stats.submitted_tasks, 0);
 }));
 
-test('Agent Overview：单项目作用域只统计该项目', () => withDb(async (db) => {
+test('Agent Overview：单项目作用域只统计该项目', async () => withDb(async (db) => {
   const now = Date.now();
   const a = seedProject(db, '作用域A');
   const b = seedProject(db, '作用域B');
@@ -222,14 +222,14 @@ test('Agent Overview：单项目作用域只统计该项目', () => withDb(async
   assert.equal(view.stats.submitted_tasks, 1);
 }));
 
-test('Agent Overview：项目不存在返回 PROJECT_NOT_FOUND(404)', () => withDb(async (db) => {
+test('Agent Overview：项目不存在返回 PROJECT_NOT_FOUND(404)', async () => withDb(async (db) => {
   await assert.rejects(
     () => buildAgentOverview(db, { project_id: 'prj_missing' }, { env: {} }),
     (err) => err.code === 'PROJECT_NOT_FOUND' && err.status === 404,
   );
 }));
 
-test('Agent Overview 路由：all / 单项目 / 项目不存在 / MPAC 未配置', () => withDb(async (db) => {
+test('Agent Overview 路由：all / 单项目 / 项目不存在 / MPAC 未配置', async () => withDb(async (db) => {
   const saved = process.env.MPAC_SIDECAR_URL;
   delete process.env.MPAC_SIDECAR_URL;
 
@@ -407,7 +407,7 @@ test('Agent Overview：MPAC 已配置但连接失败时降级（真实 WebSocket
   }
 });
 
-test('Agent Overview：stuck 列表最多 50 条，stats.stuck 为总数', () => withDb(async (db) => {
+test('Agent Overview：stuck 列表最多 50 条，stats.stuck 为总数', async () => withDb(async (db) => {
   const now = Date.now();
   const project = seedProject(db, '上限项目');
   const total = AGENT_STUCK_LIMIT + 5;

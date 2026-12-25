@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore, createActor, createProject } from '../src/store.mjs';
+import { openStoreAsync, createActor, createProject } from '../src/store.mjs';
 import { addMember, issueCredential } from '../src/db/actors.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
 import { assertProjectMember } from '../src/auth/policy.mjs';
@@ -27,7 +27,7 @@ const ORIGINAL_ENV = testSettings['security.role_enforcement'];
 
 test.before(async () => {
   testSettings['security.role_enforcement'] = 'on';
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   admin = createActor(db, { type: 'human', display_name: '管理员', is_admin: 1, username: 'admin' });
   owner = createActor(db, { type: 'human', display_name: '项目负责人', username: 'owner' });
   outsider = createActor(db, { type: 'human', display_name: '外来者', username: 'outsider' });
@@ -52,14 +52,14 @@ function reqWith(token) {
   return { headers: token ? { authorization: `Bearer ${token}` } : {} };
 }
 
-test('创建项目：创建者自动成为 owner', () => {
+test('创建项目：创建者自动成为 owner', async () => {
   const members = db.prepare('SELECT * FROM project_members WHERE project_id = ?').all(project.project_id);
   assert.equal(members.length, 1);
   assert.equal(members[0].actor_id, owner.actor_id);
   assert.deepEqual(JSON.parse(members[0].roles), ['owner']);
 });
 
-test('门禁：项目成员可以写，非成员被拒，管理员放行', () => {
+test('门禁：项目成员可以写，非成员被拒，管理员放行', async () => {
   const ownerToken = issueCredential(db, owner.actor_id, {}).token;
   const outsiderToken = issueCredential(db, outsider.actor_id, {}).token;
   const adminToken = issueCredential(db, admin.actor_id, {}).token;
@@ -79,7 +79,7 @@ test('门禁：项目成员可以写，非成员被拒，管理员放行', () =>
   assert.equal(assertProjectMember(db, reqWith(outsiderToken), null).member, true);
 });
 
-test('门禁：开关关闭时整条规则不生效', () => {
+test('门禁：开关关闭时整条规则不生效', async () => {
   testSettings['security.role_enforcement'] = 'off';
   try {
     const outsiderToken = issueCredential(db, outsider.actor_id, {}).token;
@@ -175,7 +175,7 @@ test('HTTP：非成员不能认领任务', async () => {
   assert.equal((await denied.json()).code, 'PROJECT_MEMBER_REQUIRED');
 });
 
-test('db 层：createRequirement 不检查成员（门禁在路由层）', () => {
+test('db 层：createRequirement 不检查成员（门禁在路由层）', async () => {
   // 数据层保持纯粹：成员门禁是 HTTP 层策略，直接调 db 函数不受限（脚本/迁移用）。
   const requirement = createRequirement(db, {
     project_id: project.project_id,

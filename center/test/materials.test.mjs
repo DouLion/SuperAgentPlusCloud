@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createMaterial,
   listMaterials,
@@ -30,8 +30,8 @@ const ISOLATED_CONFIG = path.join(os.tmpdir(), `sap-materials-config-${process.p
 let db;
 let project;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   for (const key of ENV_KEYS) originalEnv[key] = process.env[key];
   originalEnv.SAP_CONFIG_PATH = process.env.SAP_CONFIG_PATH;
   process.env.SAP_CONFIG_PATH = ISOLATED_CONFIG;
@@ -39,7 +39,7 @@ test.before(() => {
   project = createProject(db, { name: `材料项目-${Date.now()}` });
 });
 
-test.after(() => {
+test.after(async () => {
   for (const key of ENV_KEYS) {
     if (originalEnv[key] === undefined) delete process.env[key];
     else process.env[key] = originalEnv[key];
@@ -52,7 +52,7 @@ test.after(() => {
   fs.rmSync(dbPath, { force: true });
 });
 
-test.afterEach(() => {
+test.afterEach(async () => {
   globalThis.fetch = originalFetch;
 });
 
@@ -124,7 +124,7 @@ const GOOD = {
   uncertainties: ['导入的时间点未定'],
 };
 
-test('材料：原文保留，可按项目列出', () => {
+test('材料：原文保留，可按项目列出', async () => {
   const material = seedMaterial();
   assert.equal(material.kind, 'meeting');
   assert.match(material.content, /冻结接口/);

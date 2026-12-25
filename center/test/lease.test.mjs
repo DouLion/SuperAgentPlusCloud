@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createTrunkItem,
   createTask,
@@ -27,12 +27,12 @@ const dbPath = path.join(os.tmpdir(), `sap-lease-test-${process.pid}-${Date.now(
 let db;
 let project;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   project = createProject(db, { name: '租约项目' });
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -50,7 +50,7 @@ function seedOpenTask(label = '租约任务') {
   return openTask(db, task.task_id, { actor: 'tester' });
 }
 
-test('只有一个人能成为 owner，协作者可在 owner 之后加入且可并存', () => {
+test('只有一个人能成为 owner，协作者可在 owner 之后加入且可并存', async () => {
   const task = seedOpenTask('owner-唯一');
   const first = claimTask(db, task.task_id, 'worker_a');
   assert.equal(first.claim.role, 'owner');
@@ -65,7 +65,7 @@ test('只有一个人能成为 owner，协作者可在 owner 之后加入且可�
   assert.equal(getTask(db, task.task_id).status, 'claimed');
 });
 
-test('没有 owner 时不能以协作者身份加入', () => {
+test('没有 owner 时不能以协作者身份加入', async () => {
   const task = seedOpenTask('无owner');
   assert.throws(
     () => claimTask(db, task.task_id, 'worker_x', { role: 'collaborator' }),
@@ -73,7 +73,7 @@ test('没有 owner 时不能以协作者身份加入', () => {
   );
 });
 
-test('fencing token 单调递增', () => {
+test('fencing token 单调递增', async () => {
   const task = seedOpenTask('token');
   const a = claimTask(db, task.task_id, 'worker_a');
   releaseClaim(db, a.claim.claim_id, 'worker_a');
@@ -81,7 +81,7 @@ test('fencing token 单调递增', () => {
   assert.ok(b.claim.fencing_token > a.claim.fencing_token);
 });
 
-test('心跳续租延长到期时间；非本人不能续租', () => {
+test('心跳续租延长到期时间；非本人不能续租', async () => {
   const task = seedOpenTask('心跳');
   const claimed = claimTask(db, task.task_id, 'worker_a', { ttl_seconds: 60 });
   const before = claimed.claim.lease_expires_at;
@@ -93,7 +93,7 @@ test('心跳续租延长到期时间；非本人不能续租', () => {
   );
 });
 
-test('过期回收：任务回 open、旧 token 失效、可重新认领', () => {
+test('过期回收：任务回 open、旧 token 失效、可重新认领', async () => {
   const task = seedOpenTask('过期');
   const claimed = claimTask(db, task.task_id, 'worker_a', { ttl_seconds: 1 });
   // 直接把租约置为过去，避免测试等待。
@@ -115,7 +115,7 @@ test('过期回收：任务回 open、旧 token 失效、可重新认领', () =>
   assert.ok(again.claim.fencing_token > claimed.claim.fencing_token);
 });
 
-test('expireLeases 幂等', () => {
+test('expireLeases 幂等', async () => {
   const task = seedOpenTask('幂等');
   const claimed = claimTask(db, task.task_id, 'worker_a', { ttl_seconds: 1 });
   db.prepare('UPDATE claims SET lease_expires_at = ? WHERE claim_id = ?')
@@ -124,7 +124,7 @@ test('expireLeases 幂等', () => {
   assert.equal(expireLeases(db), 0);
 });
 
-test('旧 token 提交被拒，新 token 可提交', () => {
+test('旧 token 提交被拒，新 token 可提交', async () => {
   const task = seedOpenTask('fencing');
   const old = claimTask(db, task.task_id, 'worker_a', { ttl_seconds: 1 });
   db.prepare('UPDATE claims SET lease_expires_at = ? WHERE claim_id = ?')
@@ -153,7 +153,7 @@ test('旧 token 提交被拒，新 token 可提交', () => {
   assert.equal(getTask(db, task.task_id).status, 'submitted');
 });
 
-test('协作者提交只记贡献，不推进任务状态；owner 提交才进入 submitted', () => {
+test('协作者提交只记贡献，不推进任务状态；owner 提交才进入 submitted', async () => {
   const task = seedOpenTask('协作提交');
   const owner = claimTask(db, task.task_id, 'worker_a');
   const collab = claimTask(db, task.task_id, 'worker_b', { role: 'collaborator' });
@@ -185,7 +185,7 @@ test('协作者提交只记贡献，不推进任务状态；owner 提交才进�
   assert.ok(types.includes('submission.created'));
 });
 
-test('旧接口 releaseTask 仍按任务释放 owner 认领', () => {
+test('旧接口 releaseTask 仍按任务释放 owner 认领', async () => {
   const task = seedOpenTask('旧释放');
   claimTask(db, task.task_id, 'worker_a');
   const released = releaseTask(db, task.task_id, 'worker_a');

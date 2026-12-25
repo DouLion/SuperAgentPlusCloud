@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/store.mjs';
+import { openStoreAsync } from '../src/store.mjs';
 import { createServer } from '../src/server.mjs';
 
 const dbPath = path.join(
@@ -17,8 +17,8 @@ let db;
 let server;
 let base;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   server = createServer(db);
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
@@ -28,7 +28,7 @@ test.before(() => {
   });
 });
 
-test.after(() => {
+test.after(async () => {
   server.close();
   db.close();
 });

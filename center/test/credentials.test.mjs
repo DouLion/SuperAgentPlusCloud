@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore, createActor, createProject } from '../src/store.mjs';
+import { openStoreAsync, createActor, createProject } from '../src/store.mjs';
 import { addMember } from '../src/db/actors.mjs';
 import { createServer } from '../src/server.mjs';
 
@@ -20,7 +20,7 @@ let member;
 let project;
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   admin = createActor(db, { type: 'human', display_name: '管理员', is_admin: 1 });
   member = createActor(db, { type: 'human', display_name: '成员甲' });
   project = createProject(db, { name: '授权码项目' });

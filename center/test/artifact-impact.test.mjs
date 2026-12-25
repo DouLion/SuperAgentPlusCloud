@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createTrunkItem,
   createTask,
@@ -26,8 +26,8 @@ import {
 const dbPath = path.join(os.tmpdir(), `sap-artifact-impact-${process.pid}-${Date.now()}.db`);
 let db;
 
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); });
 
 const CONTRACT = (version) => ({
   openapi: '3.1.0',
@@ -70,13 +70,13 @@ function publish(projectId, name, version) {
   return artifact;
 }
 
-test('发布首个版本不生成影响项', () => {
+test('发布首个版本不生成影响项', async () => {
   const project = seedProject('首个版本');
   const v1 = publish(project.project_id, '订单 API', '1.0.0');
   assert.deepEqual(listImpacts(db, { source_type: 'artifact', source_id: v1.artifact_id }), []);
 });
 
-test('升版对引用旧版本的提交与编排任务各生成一条待检查影响', () => {
+test('升版对引用旧版本的提交与编排任务各生成一条待检查影响', async () => {
   const project = seedProject('升版');
   const item = createTrunkItem(db, {
     project_id: project.project_id, kind: 'interface', statement: '订单查询接口', created_by: 'owner',
@@ -127,7 +127,7 @@ test('升版对引用旧版本的提交与编排任务各生成一条待检查�
   assert.equal(submissionImpact.owner_source, 'auto:submitter');
 });
 
-test('同一目标被多次引用时只登记一条影响项', () => {
+test('同一目标被多次引用时只登记一条影响项', async () => {
   const project = seedProject('幂等');
   const item = createTrunkItem(db, {
     project_id: project.project_id, kind: 'interface', statement: '接口', created_by: 'owner',
@@ -159,7 +159,7 @@ test('同一目标被多次引用时只登记一条影响项', () => {
   assert.equal(listImpacts(db, { source_type: 'artifact', source_id: v2.artifact_id }).length, 1);
 });
 
-test('处置校验：not_affected 必须给理由，处置后状态可查', () => {
+test('处置校验：not_affected 必须给理由，处置后状态可查', async () => {
   const project = seedProject('处置');
   const v1 = publish(project.project_id, '处置 API', '1.0.0');
   const v2 = publish(project.project_id, '处置 API', '1.1.0');
@@ -179,7 +179,7 @@ test('处置校验：not_affected 必须给理由，处置后状态可查', () =
   assert.equal(listImpacts(db, { source_type: 'artifact', source_id: v2.artifact_id, assessment_status: 'not_affected' }).length, 1);
 });
 
-test('主干变更影响项保持原有行为', () => {
+test('主干变更影响项保持原有行为', async () => {
   const project = seedProject('变更回归');
   const change = createTrunkChange(db, {
     project_id: project.project_id, reason: '调整接口约定', created_by: 'owner',
@@ -193,7 +193,7 @@ test('主干变更影响项保持原有行为', () => {
   assert.equal(listed.length, 1);
 });
 
-test('主干变更影响项：任务在认领中时自动指派认领人为负责人', () => {
+test('主干变更影响项：任务在认领中时自动指派认领人为负责人', async () => {
   const project = seedProject('自动负责人');
   const item = createTrunkItem(db, {
     project_id: project.project_id, kind: 'capability', statement: '导出能力', created_by: 'owner',

@@ -292,7 +292,7 @@ test('feedback：Center 错误码透出，未知子命令非零退出', async ()
   assert.match(bad.errors.join('\n'), /未知子命令/);
 });
 
-test('帮助与命令清单已登记 feedback', () => {
+test('帮助与命令清单已登记 feedback', async () => {
   const help = buildHelp();
   assert.ok(help.includes('feedback'));
   const entry = PLANNED_COMMANDS.find((cmd) => cmd.name === 'feedback');

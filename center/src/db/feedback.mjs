@@ -590,11 +590,12 @@ export function feedbackStats(db, query = {}) {
 
   const groupCount = (column, allowed) => {
     const rows = db
-      .prepare(`SELECT ${column} AS key, COUNT(*) AS count FROM feedback_items ${where} GROUP BY ${column}`)
+      // 别名不用 key：key 是 MySQL 保留字，AS key 会直接报语法错误。
+      .prepare(`SELECT ${column} AS bucket, COUNT(*) AS count FROM feedback_items ${where} GROUP BY ${column}`)
       .all(...params);
     const result = {};
     for (const key of allowed) result[key] = 0;
-    for (const row of rows) result[row.key] = row.count;
+    for (const row of rows) result[row.bucket] = row.count;
     return result;
   };
 

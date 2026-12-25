@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/store.mjs';
+import { openStoreAsync } from '../src/store.mjs';
 import { createServer } from '../src/server.mjs';
 import { enqueue, listPending, markFailed } from '../src/protocol/outbox.mjs';
 import { createProject } from '../src/db/projects.mjs';
@@ -24,8 +24,8 @@ function post(p, body, headers = {}) {
   });
 }
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   server = createServer(db);
   return new Promise((resolve) => {
     server.listen(0, '127.0.0.1', () => {
@@ -35,7 +35,7 @@ test.before(() => {
   });
 });
 
-test.after(() => {
+test.after(async () => {
   server.close();
   db.close();
 });
@@ -156,7 +156,7 @@ test('outbox：关键事件入队，派发后标记已投递', async () => {
   assert.ok(delivered.some((row) => row.topic === 'decision.confirmed' && row.delivered_at));
 });
 
-test('outbox：失败重试递增 attempts 并推迟可投递时间', () => {
+test('outbox：失败重试递增 attempts 并推迟可投递时间', async () => {
   const eventId = enqueue(db, { topic: 'test.failure', payload: { a: 1 } });
   assert.equal(listPending(db, 10).some((row) => row.event_id === eventId), true);
 

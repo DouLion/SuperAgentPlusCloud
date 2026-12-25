@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createTrunkItem } from '../src/db/trunk.mjs';
 import { createTask, openTask } from '../src/db/tasks.mjs';
@@ -29,8 +29,8 @@ import { createServer } from '../src/server.mjs';
 const dbPath = path.join(os.tmpdir(), `sap-submission-comments-${process.pid}-${Date.now()}.db`);
 let db;
 
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); fs.rmSync(dbPath, { force: true }); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); fs.rmSync(dbPath, { force: true }); });
 
 function tag() {
   return Math.random().toString(16).slice(2, 8);
@@ -68,7 +68,7 @@ function authedReq(token) {
   return { headers: { authorization: `Bearer ${token}` } };
 }
 
-test('Comments：正文归一化 1–4000 字符', () => {
+test('Comments：正文归一化 1–4000 字符', async () => {
   assert.equal(normalizeCommentBody('  评审结论已记录  '), '评审结论已记录');
   assert.equal(normalizeCommentBody('x'.repeat(COMMENT_BODY_MAX)).length, COMMENT_BODY_MAX);
 
@@ -80,7 +80,7 @@ test('Comments：正文归一化 1–4000 字符', () => {
   }
 });
 
-test('Comments：按时间升序，同一时间按 ID 稳定排序', () => {
+test('Comments：按时间升序，同一时间按 ID 稳定排序', async () => {
   const { submission } = seedSubmission();
   const base = '2026-01-01T00:00:00.000Z';
   const ids = ['scm_b', 'scm_a', 'scm_c'];
@@ -103,7 +103,7 @@ test('Comments：按时间升序，同一时间按 ID 稳定排序', () => {
   assert.equal(view.offset, 0);
 });
 
-test('Comments：author_type 快照写入，作者原始 ID 保留', () => {
+test('Comments：author_type 快照写入，作者原始 ID 保留', async () => {
   const { submission } = seedSubmission();
   const comment = createSubmissionComment(db, {
     submission_id: submission.submission_id,
@@ -125,7 +125,7 @@ test('Comments：author_type 快照写入，作者原始 ID 保留', () => {
   assert.equal(unknown.author_type, 'legacy');
 });
 
-test('Comments：软删除保留作者与时间，total 不含已删除，items 保留占位行', () => {
+test('Comments：软删除保留作者与时间，total 不含已删除，items 保留占位行', async () => {
   const { submission } = seedSubmission();
   const first = createSubmissionComment(db, {
     submission_id: submission.submission_id,
@@ -161,14 +161,14 @@ test('Comments：软删除保留作者与时间，total 不含已删除，items 
   assert.equal(again.deleted_at, deleted.deleted_at);
 });
 
-test('Comments：删除不存在的评论抛 COMMENT_NOT_FOUND', () => {
+test('Comments：删除不存在的评论抛 COMMENT_NOT_FOUND', async () => {
   assert.throws(
     () => softDeleteSubmissionComment(db, 'scm_missing', {}),
     (error) => error.code === 'COMMENT_NOT_FOUND' && error.status === 404,
   );
 });
 
-test('Comments：分页 limit / offset / has_more', () => {
+test('Comments：分页 limit / offset / has_more', async () => {
   const { submission } = seedSubmission();
   for (let index = 0; index < 5; index += 1) {
     createSubmissionComment(db, {
@@ -411,7 +411,7 @@ test('Comments：DELETE 后 total 不含已删除，items 保留占位行', asyn
   }
 });
 
-test('Comments：getSubmissionComment 按 ID 读取', () => {
+test('Comments：getSubmissionComment 按 ID 读取', async () => {
   const { submission } = seedSubmission();
   const comment = createSubmissionComment(db, {
     submission_id: submission.submission_id,

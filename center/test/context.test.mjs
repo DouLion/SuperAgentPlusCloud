@@ -15,7 +15,7 @@ import {
   createTask,
   createTrunkItem,
   issueCredential,
-  openStore,
+  openStoreAsync,
   openTask,
   publishArtifact,
   claimTask,
@@ -66,8 +66,8 @@ const CONTRACT = {
   },
 };
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   project = createProject(db, { name: 'P4 上下文项目' });
   human = createActor(db, { type: 'human', display_name: '负责人', created_by: 'bootstrap' });
   agent = createActor(db, {
@@ -121,11 +121,11 @@ test.before(() => {
   task = openTask(db, created.task_id, { actor: '负责人' });
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
 });
 
-test('上下文包：包含任务、主干、约定、契约、租约与摘要', () => {
+test('上下文包：包含任务、主干、约定、契约、租约与摘要', async () => {
   const claim = claimTask(db, task.task_id, agent.actor_id, { role: 'owner' });
   const context = buildTaskContext(db, task.task_id, { actor: agent, delegation });
 
@@ -146,7 +146,7 @@ test('上下文包：包含任务、主干、约定、契约、租约与摘要',
   assert.equal(contextDigestOf(context), contextDigestOf(again));
 });
 
-test('上下文包：契约发布新版本后 staleness 变真', () => {
+test('上下文包：契约发布新版本后 staleness 变真', async () => {
   const next = createArtifact(db, {
     project_id: project.project_id,
     type: 'api_contract',
@@ -160,7 +160,7 @@ test('上下文包：契约发布新版本后 staleness 变真', () => {
   assert.equal(context.staleness.contracts_changed_since_claim, true);
 });
 
-test('上下文包：无凭据时降级，只给任务级字段', () => {
+test('上下文包：无凭据时降级，只给任务级字段', async () => {
   const context = buildTaskContext(db, task.task_id, {});
   assert.equal(context.degraded, true);
   assert.deepEqual(context.active_trunk, []);

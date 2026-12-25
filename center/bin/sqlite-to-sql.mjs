@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { resolveConfig } from '../src/config.mjs';
 
 function parseArgs(argv) {
@@ -26,7 +26,7 @@ if (args.help) {
 
 const resolved = resolveConfig();
 const dbPath = args.db || resolved.db.path;
-const db = openStore(dbPath, { type: 'sqlite', migrate: false });
+const db = await openStoreAsync(dbPath, { type: 'sqlite', migrate: false });
 
 try {
   const rows = db

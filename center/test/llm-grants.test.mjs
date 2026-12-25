@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore } from '../src/store.mjs';
+import { openStoreAsync } from '../src/store.mjs';
 import { createServer } from '../src/server.mjs';
 import { createActor, issueCredential } from '../src/db/actors.mjs';
 import { createLlmModel } from '../src/db/llm.mjs';
@@ -47,7 +47,7 @@ async function callApi(pathname, { method = 'GET', token = '', body } = {}) {
 }
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   // 首个主体自动成为管理员；这里显式写清，避免依赖创建顺序。
   admin = createActor(db, {
     type: 'human',
@@ -96,7 +96,7 @@ test.after(async () => {
   await import('node:fs/promises').then((fs) => fs.rm(dbPath, { force: true }));
 });
 
-test('授权幂等：重复授权返回同一条记录，不新增行', () => {
+test('授权幂等：重复授权返回同一条记录，不新增行', async () => {
   const first = grantModel(db, { model_id: modelA.model_id, actor_id: member.actor_id, granted_by: admin.actor_id });
   const second = grantModel(db, { model_id: modelA.model_id, actor_id: member.actor_id, granted_by: admin.actor_id });
 
@@ -111,7 +111,7 @@ test('授权幂等：重复授权返回同一条记录，不新增行', () => {
   assert.deepEqual(listGrantedModelIds(db, member.actor_id), [modelA.model_id]);
 });
 
-test('列表：返回成员姓名与模型名', () => {
+test('列表：返回成员姓名与模型名', async () => {
   grantModel(db, { model_id: modelB.model_id, actor_id: other.actor_id, granted_by: admin.actor_id });
 
   const rows = listGrants(db, {});
@@ -131,7 +131,7 @@ test('列表：返回成员姓名与模型名', () => {
   assert.ok(mine.every((one) => one.actor_id === other.actor_id));
 });
 
-test('取消授权：撤销后不再可用，重复撤销不报错', () => {
+test('取消授权：撤销后不再可用，重复撤销不报错', async () => {
   const revoked = revokeGrant(db, modelA.model_id, member.actor_id);
   assert.equal(revoked.revoked, true);
   assert.equal(revoked.model_id, modelA.model_id);
@@ -143,7 +143,7 @@ test('取消授权：撤销后不再可用，重复撤销不报错', () => {
   assert.equal(again.revoked, false);
 });
 
-test('管理员放行：没有授权也能用任意模型', () => {
+test('管理员放行：没有授权也能用任意模型', async () => {
   assert.deepEqual(listGrantedModelIds(db, admin.actor_id), []);
 
   const result = assertModelAllowed(db, admin.actor_id, modelA.model_id);
@@ -152,7 +152,7 @@ test('管理员放行：没有授权也能用任意模型', () => {
   assert.equal(result.grant, null);
 });
 
-test('非授权成员被拒：403 MODEL_NOT_GRANTED', () => {
+test('非授权成员被拒：403 MODEL_NOT_GRANTED', async () => {
   assert.throws(
     () => assertModelAllowed(db, member.actor_id, modelB.model_id),
     (error) => {
@@ -164,7 +164,7 @@ test('非授权成员被拒：403 MODEL_NOT_GRANTED', () => {
   );
 });
 
-test('授权后成员可用：assertModelAllowed 返回 via grant', () => {
+test('授权后成员可用：assertModelAllowed 返回 via grant', async () => {
   grantModel(db, { model_id: modelB.model_id, actor_id: member.actor_id, granted_by: admin.actor_id });
   const result = assertModelAllowed(db, member.actor_id, modelB.model_id);
   assert.equal(result.allowed, true);
@@ -173,7 +173,7 @@ test('授权后成员可用：assertModelAllowed 返回 via grant', () => {
   assert.equal(result.grant.actor_name, '张三');
 });
 
-test('授权校验：模型或成员不存在时明确报错', () => {
+test('授权校验：模型或成员不存在时明确报错', async () => {
   assert.throws(
     () => grantModel(db, { model_id: 'llm_missing', actor_id: member.actor_id }),
     (error) => error.code === 'LLM_MODEL_NOT_FOUND' && error.status === 404,

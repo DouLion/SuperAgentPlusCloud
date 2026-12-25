@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createRequirement,
   createTrunkItem,
@@ -21,11 +21,11 @@ const dbPath = path.join(os.tmpdir(), `sap-req-kind-${process.pid}-${Date.now()}
 
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -35,7 +35,7 @@ const OPTIONS = [
   { name: '实施', tradeoff: '需要改动', recommended: true },
 ];
 
-test('需求类型：合法值可写入，默认 issue，非法值报错，旧值自动映射', () => {
+test('需求类型：合法值可写入，默认 issue，非法值报错，旧值自动映射', async () => {
   const project = createProject(db, { name: '类型项目' });
 
   const plain = createRequirement(db, { project_id: project.project_id, raw_text: '未分类' });
@@ -70,7 +70,7 @@ test('需求类型：合法值可写入，默认 issue，非法值报错，旧�
   );
 });
 
-test('需求类型：列表可按类型过滤，PATCH 可改类型并写事件', () => {
+test('需求类型：列表可按类型过滤，PATCH 可改类型并写事件', async () => {
   const project = createProject(db, { name: '类型过滤项目' });
   createRequirement(db, { project_id: project.project_id, raw_text: '问题一', kind: 'issue' });
   createRequirement(db, { project_id: project.project_id, raw_text: '改进一', kind: 'improvement' });
@@ -90,7 +90,7 @@ test('需求类型：列表可按类型过滤，PATCH 可改类型并写事件',
   assert.equal(updated.kind, 'change');
 });
 
-test('需求类型：评估可确认类型并写回；未确认也能评估', () => {
+test('需求类型：评估可确认类型并写回；未确认也能评估', async () => {
   const project = createProject(db, { name: '类型确认项目' });
   const item = createTrunkItem(db, {
     project_id: project.project_id,

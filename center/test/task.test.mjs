@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createRequirement,
   createTrunkItem,
@@ -31,11 +31,11 @@ const dbPath = path.join(
 
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -60,7 +60,7 @@ function seedItem(projectId) {
   });
 }
 
-test('任务：必填校验（缺 purpose / done_when / 空数组 / 不存在项目）', () => {
+test('任务：必填校验（缺 purpose / done_when / 空数组 / 不存在项目）', async () => {
   const { project } = seed();
 
   assert.throws(
@@ -97,7 +97,7 @@ test('任务：必填校验（缺 purpose / done_when / 空数组 / 不存在项
   );
 });
 
-test('任务：创建后默认 draft，JSON 字段往返一致，可按条件过滤', () => {
+test('任务：创建后默认 draft，JSON 字段往返一致，可按条件过滤', async () => {
   const { project, requirement } = seed();
   const task = createTask(db, {
     project_id: project.project_id,
@@ -137,7 +137,7 @@ test('任务：创建后默认 draft，JSON 字段往返一致，可按条件过
   assert.throws(() => listTasks(db, { status: 'bogus' }), /非法的任务状态/);
 });
 
-test('任务：draft → open，非 draft 不能重复开放', () => {
+test('任务：draft → open，非 draft 不能重复开放', async () => {
   const { project } = seed();
   const item = seedItem(project.project_id);
   const task = createTask(db, {
@@ -154,7 +154,7 @@ test('任务：draft → open，非 draft 不能重复开放', () => {
   assert.throws(() => openTask(db, 'task_missing'), /任务不存在/);
 });
 
-test('任务：开放前必须指回主干——无关联抛 TASK_NOT_LINKED，待决问题可开放', () => {
+test('任务：开放前必须指回主干——无关联抛 TASK_NOT_LINKED，待决问题可开放', async () => {
   const { project } = seed();
   const item = seedItem(project.project_id);
 
@@ -192,7 +192,7 @@ test('任务：开放前必须指回主干——无关联抛 TASK_NOT_LINKED，�
   assert.equal(openTask(db, linked.task_id).status, 'open');
 });
 
-test('认领：原子互斥——连续两次只有一次成功，另一次 TASK_NOT_CLAIMABLE', () => {
+test('认领：原子互斥——连续两次只有一次成功，另一次 TASK_NOT_CLAIMABLE', async () => {
   const { project } = seed();
   const item = seedItem(project.project_id);
   const task = openTask(db, createTask(db, {
@@ -228,7 +228,7 @@ test('认领：原子互斥——连续两次只有一次成功，另一次 TASK
   assert.throws(() => claimTask(db, 'task_missing', 'worker_a'), /任务不存在/);
 });
 
-test('认领：非 open 任务（claimed）不能再认领', () => {
+test('认领：非 open 任务（claimed）不能再认领', async () => {
   const { project } = seed();
   const item = seedItem(project.project_id);
   const created = createTask(db, {
@@ -246,7 +246,7 @@ test('认领：非 open 任务（claimed）不能再认领', () => {
   assert.throws(() => claimTask(db, opened.task_id, 'worker_b'), /不可认领/);
 });
 
-test('释放：任务回 open 可再次被认领；非本人或非 active 抛错', () => {
+test('释放：任务回 open 可再次被认领；非本人或非 active 抛错', async () => {
   const { project } = seed();
   const item = seedItem(project.project_id);
   const task = openTask(db, createTask(db, {
@@ -372,7 +372,7 @@ test('HTTP：批量拆解自动开放，claim 冲突返回 409 且带 code', asy
   }
 });
 
-test('事件：创建、开放、认领、释放都产生事件', () => {
+test('事件：创建、开放、认领、释放都产生事件', async () => {
   const { project, requirement } = seed();
   const item = seedItem(project.project_id);
   const task = openTask(db, createTask(db, {

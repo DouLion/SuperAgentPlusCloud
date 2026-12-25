@@ -10,7 +10,7 @@ import {
   createActor,
   createProject,
   issueCredential,
-  openStore,
+  openStoreAsync,
 } from '../src/store.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
 import { createTask, openTask } from '../src/db/tasks.mjs';
@@ -51,7 +51,7 @@ async function getJson(urlPath, token) {
 }
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   project = createProject(db, { name: 'G 枝项目' });
 
   const human = createActor(db, { type: 'human', display_name: '负责人', created_by: 'bootstrap' });
@@ -92,7 +92,7 @@ test.before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
-test.after(() => {
+test.after(async () => {
   server.close();
   db.close();
 });

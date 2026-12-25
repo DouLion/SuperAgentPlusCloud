@@ -37,7 +37,7 @@ function withoutLayers(source, ids) {
   return next;
 }
 
-test('分层 registry：默认 9 层通过校验并渲染', () => {
+test('分层 registry：默认 9 层通过校验并渲染', async () => {
   assert.equal(policy.layers.length, 9);
   assert.deepEqual(validatePolicy(policy), []);
   const markdown = renderPolicy(policy);
@@ -49,7 +49,7 @@ test('分层 registry：默认 9 层通过校验并渲染', () => {
   assert.match(markdown, /生命周期阶段/);
 });
 
-test('分层 registry：5 层和扩展层都能校验与渲染', () => {
+test('分层 registry：5 层和扩展层都能校验与渲染', async () => {
   const five = withoutLayers(policy, ['coordination', 'domain', 'experience', 'shared']);
   assert.equal(five.layers.length, 5);
   assert.deepEqual(validatePolicy(five), []);
@@ -102,7 +102,7 @@ test('分层 registry：5 层和扩展层都能校验与渲染', () => {
   assert.match(renderPolicy(extended), /共 \*\*11\*\* 层/);
 });
 
-test('分层 registry：重复 id、未知层引用和重复 order 被拒绝', () => {
+test('分层 registry：重复 id、未知层引用和重复 order 被拒绝', async () => {
   const duplicateId = structuredClone(policy);
   duplicateId.layers[1].id = duplicateId.layers[0].id;
   assert.ok(validatePolicy(duplicateId).some((error) => /id 重复/.test(error)));
@@ -116,7 +116,7 @@ test('分层 registry：重复 id、未知层引用和重复 order 被拒绝', (
   assert.ok(validatePolicy(duplicateOrder).some((error) => /order 重复/.test(error)));
 });
 
-test('分层 registry：applyPolicy 替换标记块且幂等', () => {
+test('分层 registry：applyPolicy 替换标记块且幂等', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sap-memory-policy-'));
   try {
     const file = path.join(dir, 'AGENTS.md');
@@ -131,6 +131,6 @@ test('分层 registry：applyPolicy 替换标记块且幂等', () => {
   }
 });
 
-test('分层 registry：AGENTS、模板和治理文档的生成块是最新的', () => {
+test('分层 registry：AGENTS、模板和治理文档的生成块是最新的', async () => {
   assert.deepEqual(checkPolicy(policy), []);
 });

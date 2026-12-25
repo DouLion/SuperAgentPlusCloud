@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createActor } from '../src/db/actors.mjs';
 import { listEvents } from '../src/db/events.mjs';
@@ -15,7 +15,7 @@ import { createServer } from '../src/server.mjs';
 import { ROUTES as FEEDBACK_ROUTES } from '../src/http/routes/feedback.mjs';
 
 const dbPath = path.join(os.tmpdir(), `sap-feedback-${process.pid}-${Date.now()}.db`);
-const db = openStore(dbPath);
+const db = await openStoreAsync(dbPath);
 const server = createServer(db, { routes: FEEDBACK_ROUTES });
 let base;
 
@@ -24,7 +24,7 @@ test.before(async () => {
   base = `http://127.0.0.1:${server.address().port}/sap-cloud/api`;
 });
 
-test.after(() => {
+test.after(async () => {
   server.close();
   db.close();
   fs.rmSync(dbPath, { force: true });

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore, createActor, createProject } from '../src/store.mjs';
+import { openStoreAsync, createActor, createProject } from '../src/store.mjs';
 import { addMember, issueCredential, listMembersPaged } from '../src/db/actors.mjs';
 import { createServer } from '../src/server.mjs';
 
@@ -18,7 +18,7 @@ let projectA;
 let projectB;
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   projectA = createProject(db, { name: '项目A' });
   projectB = createProject(db, { name: '项目B' });
 
@@ -50,7 +50,7 @@ test.after(async () => {
   await import('node:fs/promises').then((fs) => fs.rm(dbPath, { force: true }));
 });
 
-test('分页：按页返回，带 total / page_size / total_pages', () => {
+test('分页：按页返回，带 total / page_size / total_pages', async () => {
   const first = listMembersPaged(db, { page: 1, page_size: 2 });
   assert.equal(first.items.length, 2);
   assert.equal(first.total, 4);
@@ -71,7 +71,7 @@ test('分页：按页返回，带 total / page_size / total_pages', () => {
   assert.equal(listMembersPaged(db, { page: 1, page_size: 9999 }).page_size, 100);
 });
 
-test('过滤：关键词 / 状态 / 类型 / 角色 / 项目 / 授权码', () => {
+test('过滤：关键词 / 状态 / 类型 / 角色 / 项目 / 授权码', async () => {
   assert.equal(listMembersPaged(db, { keyword: '张' }).total, 1);
   assert.equal(listMembersPaged(db, { keyword: 'zhang' }).total, 1);
   assert.equal(listMembersPaged(db, { keyword: '助手' }).total, 1);
@@ -100,7 +100,7 @@ test('过滤：关键词 / 状态 / 类型 / 角色 / 项目 / 授权码', () =>
   assert.equal(listMembersPaged(db, { credential: 'none' }).total, 3);
 });
 
-test('分页结果：每行带 credential 与 projects，不泄露密码哈希', () => {
+test('分页结果：每行带 credential 与 projects，不泄露密码哈希', async () => {
   const data = listMembersPaged(db, { keyword: '李' });
   assert.equal(data.total, 1);
   const row = data.items[0];

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openStore } from '../src/store.mjs';
+import { openStoreAsync } from '../src/store.mjs';
 import {
   SETTING_DEFAULTS,
   getSetting,
@@ -30,11 +30,11 @@ import {
 const dbPath = path.join(os.tmpdir(), `sap-settings-test-${process.pid}-${Date.now()}.db`);
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   setSettingsProvider(() => ({}));
   setSettingsWriter(null);
   db.close();
@@ -43,7 +43,7 @@ test.after(() => {
 
 // ------------------------------------------------------------------ settings 表
 
-test('settings 表：空库读出来全是默认值', () => {
+test('settings 表：空库读出来全是默认值', async () => {
   const values = readSettings(db);
   assert.equal(values['llm.model'], SETTING_DEFAULTS['llm.model']);
   assert.equal(values['security.auth_mode'], 'optional');
@@ -51,7 +51,7 @@ test('settings 表：空库读出来全是默认值', () => {
   assert.equal(values['mcp.secret'], '');
 });
 
-test('settings 表：写入后读回，类型保持', () => {
+test('settings 表：写入后读回，类型保持', async () => {
   setSetting(db, 'llm.model', 'LongCat-Flash');
   setSetting(db, 'llm.timeout_ms', 45000);
   assert.equal(getSetting(db, 'llm.model'), 'LongCat-Flash');
@@ -59,14 +59,14 @@ test('settings 表：写入后读回，类型保持', () => {
   assert.equal(typeof getSetting(db, 'llm.timeout_ms'), 'number');
 });
 
-test('settings 表：未登记的键拒绝写入', () => {
+test('settings 表：未登记的键拒绝写入', async () => {
   assert.throws(
     () => setSetting(db, 'llm.not_exist', 'x'),
     (error) => error.code === 'SETTING_UNKNOWN',
   );
 });
 
-test('settings 表：批量写只接受已登记的键', () => {
+test('settings 表：批量写只接受已登记的键', async () => {
   const updated = setSettings(db, {
     'llm.model': 'm1',
     'security.auth_mode': 'required',
@@ -77,7 +77,7 @@ test('settings 表：批量写只接受已登记的键', () => {
   assert.equal('nope.key' in readSettings(db), false);
 });
 
-test('settings 表：列表给界面时密钥只给「已配置」', () => {
+test('settings 表：列表给界面时密钥只给「已配置」', async () => {
   setSetting(db, 'llm.api_key', 'sk-secret-value');
   const items = listSettingsForUi(db);
   const apiKey = items.find((one) => one.key === 'llm.api_key');
@@ -91,7 +91,7 @@ test('settings 表：列表给界面时密钥只给「已配置」', () => {
   assert.equal(plain.value, 'm1');
 });
 
-test('settings 表：按段读取', () => {
+test('settings 表：按段读取', async () => {
   const llm = readSection(db, 'llm');
   assert.equal(llm.model, 'm1');
   assert.equal(llm.timeout_ms, 45000);
@@ -100,9 +100,9 @@ test('settings 表：按段读取', () => {
 
 // ------------------------------------------------------------------ 旧配置迁移
 
-test('旧 config.json：只迁一次，迁完以数据库为准', () => {
+test('旧 config.json：只迁一次，迁完以数据库为准', async () => {
   const freshPath = path.join(os.tmpdir(), `sap-settings-mig-${process.pid}-${Date.now()}.db`);
-  const fresh = openStore(freshPath);
+  const fresh = await openStoreAsync(freshPath);
   try {
     const first = importLegacyConfig(fresh, {
       llm: { base_url: 'http://llm.local', api_key: 'k1', model: 'old-model' },
@@ -124,7 +124,7 @@ test('旧 config.json：只迁一次，迁完以数据库为准', () => {
 
 // ------------------------------------------------------------------ 三个启动变量
 
-test('启动变量：SAP_CENTER_* 优先，旧 CENTER_* 兼容', () => {
+test('启动变量：SAP_CENTER_* 优先，旧 CENTER_* 兼容', async () => {
   const env = { SAP_CENTER_PORT: '9999', SAP_CENTER_HOST: '127.0.0.1', SAP_CENTER_DB: './tmp/x.db' };
   const resolved = resolveConfig(env);
   assert.equal(resolved.port, 9999);
@@ -140,14 +140,14 @@ test('启动变量：SAP_CENTER_* 优先，旧 CENTER_* 兼容', () => {
   assert.equal(both.port, 7777);
 });
 
-test('启动变量：非法端口回落默认', () => {
+test('启动变量：非法端口回落默认', async () => {
   assert.equal(resolveConfig({ SAP_CENTER_PORT: 'abc' }).port, 8787);
   assert.equal(resolveConfig({ SAP_CENTER_PORT: '70000' }).port, 8787);
 });
 
 // ------------------------------------------------------------------ 配置来自数据库
 
-test('运行期配置：注入 provider 后 llm / 权限都从数据库读', () => {
+test('运行期配置：注入 provider 后 llm / 权限都从数据库读', async () => {
   setSettingsProvider(() => ({
     'llm.base_url': 'http://db-llm',
     'llm.api_key': 'db-key',
@@ -170,7 +170,7 @@ test('运行期配置：注入 provider 后 llm / 权限都从数据库读', () 
   assert.equal(withEnv.security.auth_mode, 'required');
 });
 
-test('运行期配置：provider 没注入时用默认值，不抛崩', () => {
+test('运行期配置：provider 没注入时用默认值，不抛崩', async () => {
   setSettingsProvider(() => ({}));
   const resolved = resolveConfig();
   assert.equal(resolved.llm.model, SETTING_DEFAULTS['llm.model']);
@@ -178,7 +178,7 @@ test('运行期配置：provider 没注入时用默认值，不抛崩', () => {
   assert.equal(llmConfig().model, SETTING_DEFAULTS['llm.model']);
 });
 
-test('MCP 密钥：库里没有就生成并写回，第二次读同一个', () => {
+test('MCP 密钥：库里没有就生成并写回，第二次读同一个', async () => {
   setSettingsProvider(() => ({}));
   let written = null;
   setSettingsWriter((key, value) => {
@@ -193,7 +193,7 @@ test('MCP 密钥：库里没有就生成并写回，第二次读同一个', () =
   assert.equal(mcpSecret(), written.value);
 });
 
-test('旧环境变量不再生效：SAP_LLM_* / SAP_AUTH_MODE 都被数据库压过', () => {
+test('旧环境变量不再生效：SAP_LLM_* / SAP_AUTH_MODE 都被数据库压过', async () => {
   setSettingsProvider(() => ({ 'llm.model': 'from-db' }));
   const resolved = resolveConfig({
     SAP_LLM_MODEL: 'from-env',

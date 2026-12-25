@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createRequirement,
   createTask,
@@ -46,8 +46,8 @@ let doneTask;
 let doneSubmission;
 let openTaskRow;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
   for (const key of ENV_KEYS) originalEnv[key] = process.env[key];
   originalEnv.SAP_CONFIG_PATH = process.env.SAP_CONFIG_PATH;
   process.env.SAP_CONFIG_PATH = ISOLATED_CONFIG;
@@ -92,7 +92,7 @@ test.before(() => {
   }).task_id);
 });
 
-test.after(() => {
+test.after(async () => {
   for (const key of ENV_KEYS) {
     if (originalEnv[key] === undefined) delete process.env[key];
     else process.env[key] = originalEnv[key];
@@ -105,7 +105,7 @@ test.after(() => {
   fs.rmSync(dbPath, { force: true });
 });
 
-test.afterEach(() => {
+test.afterEach(async () => {
   globalThis.fetch = originalFetch;
 });
 
@@ -137,7 +137,7 @@ function contentResponse(content) {
   return { body: { choices: [{ message: { content: typeof content === 'string' ? content : JSON.stringify(content) } }] } };
 }
 
-test('记忆上下文：把需求/任务/认领/提交/评审按层串起来，未记录的提出人明说未记录', () => {
+test('记忆上下文：把需求/任务/认领/提交/评审按层串起来，未记录的提出人明说未记录', async () => {
   const { items } = gatherRequirementMemory(db, requirement.requirement_id);
   const refs = items.map((item) => item.ref);
   assert.ok(refs.includes(`authority:${requirement.requirement_id}`));

@@ -20,22 +20,23 @@ export function setCapability(db, actorId, input = {}) {
     throw new Error(`非法的能力等级：${level}`);
   }
   const now = nowIso();
-  db.prepare(`INSERT INTO actor_capabilities (actor_id, key, level, updated_at)
+  db.prepare(`INSERT INTO actor_capabilities (actor_id, capability_key, level, updated_at)
     VALUES (?, ?, ?, ?)
-    ON CONFLICT (actor_id, key) DO UPDATE SET level = excluded.level, updated_at = excluded.updated_at`)
+    ON CONFLICT (actor_id, capability_key) DO UPDATE SET level = excluded.level, updated_at = excluded.updated_at`)
     .run(actorId, key, level, now);
   return { actor_id: actorId, key, level, updated_at: now };
 }
 
 /** 列出某个主体的全部能力，按 key 升序。 */
 export function listCapabilities(db, actorId) {
-  return db.prepare('SELECT * FROM actor_capabilities WHERE actor_id = ? ORDER BY key ASC').all(actorId);
+  // 列名不用 AS key：key 是 MySQL 保留字，别名也会被解析成关键字。
+  return db.prepare('SELECT actor_id, capability_key, level, updated_at FROM actor_capabilities WHERE actor_id = ? ORDER BY capability_key ASC').all(actorId);
 }
 
 /** 取主体的能力映射 key → level。 */
 function capabilityMap(db, actorId) {
   const map = new Map();
-  for (const row of listCapabilities(db, actorId)) map.set(row.key, row.level);
+  for (const row of listCapabilities(db, actorId)) map.set(row.capability_key, row.level);
   return map;
 }
 

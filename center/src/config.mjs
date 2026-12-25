@@ -13,6 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_DB_PATH } from './db/store.mjs';
 import { SETTING_DEFAULTS } from './db/settings.mjs';
+import { detectDbType, normalizeDbType, parseDbConfig } from './db/dialect.mjs';
 
 /** center/ 目录，用于解析相对默认路径。 */
 const CENTER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,6 +23,9 @@ export const CONFIG_FILE_NAME = 'config.json';
 
 /** 前端构建产物默认目录：center/../web/dist。 */
 const DEFAULT_WEB_DIST = path.resolve(CENTER_DIR, '..', 'web', 'dist');
+
+/** 支持的数据库类型：sqlite（默认）/ postgres / mysql。 */
+export const DB_TYPES = ['sqlite', 'postgres', 'mysql'];
 
 /** 默认配置骨架（同时作为旧配置文件的模板）。 */
 export const DEFAULT_CONFIG = Object.freeze({
@@ -84,14 +88,27 @@ function normalizePort(value) {
 }
 
 /**
- * 解析数据库路径：绝对路径原样使用；相对路径按 center 包目录解析。
- * 兼容旧写法 `center/data/center.db`（去掉开头的 center/）。
+ * 解析数据库配置：文件路径（SQLite）或连接串（PostgreSQL / MySQL）。
+ *
+ * 支持三种写法：
+ *   · `/data/center.db`、`center/data/center.db`           SQLite 文件
+ *   · `postgres://user:pass@host:5432/dbname?sslmode=require`
+ *   · `mysql://user:pass@host:3306/dbname?charset=utf8mb4`
+ *
+ * 类型判定顺序：显式 SAP_CENTER_DB_TYPE > 连接串 scheme > 默认 sqlite。
+ * 相对路径按 center 包目录解析（兼容旧写法 `center/data/center.db`）。
  */
-function resolveDbPath(value) {
+function resolveDb(value, explicitType) {
   const raw = typeof value === 'string' && value.trim() ? value.trim() : DEFAULT_DB_PATH;
-  if (path.isAbsolute(raw)) return path.normalize(raw);
-  const rel = raw.replace(/^(?:center[\\/])+/, '');
-  return path.resolve(CENTER_DIR, rel);
+  const type = normalizeDbType(explicitType || detectDbType(raw) || 'sqlite');
+  const parsed = parseDbConfig(raw, { type });
+
+  if (type === 'sqlite' && parsed.database && !path.isAbsolute(parsed.database)) {
+    const rel = parsed.database.replace(/^(?:center[\\/])+/, '');
+    return { ...parsed, type, path: path.resolve(CENTER_DIR, rel) };
+  }
+  // 非 SQLite：path 保存完整连接串（type 已由连接串 scheme 或显式配置确定）。
+  return { ...parsed, type, path: parsed.connectionString ?? parsed.database };
 }
 
 /** 归一化超时时间：非正数回退默认 30000。 */
@@ -171,7 +188,7 @@ export function resolveConfig(env = process.env) {
   const settings = currentSettings();
   const port = normalizePort(startupEnv(env, 'PORT'));
   const host = startupEnv(env, 'HOST') || DEFAULT_CONFIG.host;
-  const dbPath = resolveDbPath(startupEnv(env, 'DB'));
+  const db = resolveDb(startupEnv(env, 'DB'), startupEnv(env, 'DB_TYPE'));
 
   const llm = {
     base_url: String(settings['llm.base_url'] ?? SETTING_DEFAULTS['llm.base_url']),
@@ -190,7 +207,7 @@ export function resolveConfig(env = process.env) {
     initialized: true,
     port,
     host,
-    db: { type: 'sqlite', path: dbPath },
+    db,
     llm,
     security,
     web_dist: path.resolve(webDist),

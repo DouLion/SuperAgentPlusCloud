@@ -14,7 +14,7 @@ import path from 'node:path';
 import { buildInsights } from '../src/db/insights.mjs';
 import { createFeedback } from '../src/db/feedback.mjs';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createActor,
   addMember,
@@ -36,7 +36,7 @@ async function withDb(fn) {
     os.tmpdir(),
     `sap-insights-test-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.db`,
   );
-  const db = openStore(file);
+  const db = await openStoreAsync(file);
   try {
     await fn(db);
   } finally {
@@ -161,7 +161,7 @@ function assertEmptyFeedback(fb, days = 14) {
   assert.ok(trend.every((point) => point.count === 0));
 }
 
-test('Insights：空数据返回完整结构与 0/null（跨项目）', () => withDb(async (db) => {
+test('Insights：空数据返回完整结构与 0/null（跨项目）', async () => withDb(async (db) => {
   const now = Date.now();
   const view = buildInsights(db, { project_id: 'all' }, { now });
 
@@ -197,13 +197,13 @@ test('Insights：空数据返回完整结构与 0/null（跨项目）', () => wi
   assertEmptyFeedback(view.feedback);
 }));
 
-test('Insights：缺省 project_id 视为 all', () => withDb(async (db) => {
+test('Insights：缺省 project_id 视为 all', async () => withDb(async (db) => {
   const view = buildInsights(db, {}, { now: Date.now() });
   assert.equal(view.scope, 'all');
   assert.equal(view.project_id, null);
 }));
 
-test('Insights：feedback 空数据返回 0 与空数组（all / 单项目）', () => withDb(async (db) => {
+test('Insights：feedback 空数据返回 0 与空数组（all / 单项目）', async () => withDb(async (db) => {
   const now = Date.now();
   const project = seedProject(db);
 
@@ -215,7 +215,7 @@ test('Insights：feedback 空数据返回 0 与空数组（all / 单项目）', 
   assertEmptyFeedback(buildInsights(db, { days: 30 }, { now }).feedback, 30);
 }));
 
-test('Insights：feedback 指标口径（状态/类型/严重度/来源/页面/趋势）与计数一致', () => withDb(async (db) => {
+test('Insights：feedback 指标口径（状态/类型/严重度/来源/页面/趋势）与计数一致', async () => withDb(async (db) => {
   const now = Date.now();
   const project = seedProject(db);
   const pid = project.project_id;
@@ -307,7 +307,7 @@ test('Insights：feedback 指标口径（状态/类型/严重度/来源/页面/�
   assert.equal(capped.trend.length, 90);
 }));
 
-test('Insights：feedback 跨项目聚合与单项目隔离（含无项目反馈）', () => withDb(async (db) => {
+test('Insights：feedback 跨项目聚合与单项目隔离（含无项目反馈）', async () => withDb(async (db) => {
   const now = Date.now();
   const projectA = seedProject(db);
   const projectB = seedProject(db);
@@ -347,7 +347,7 @@ test('Insights：feedback 跨项目聚合与单项目隔离（含无项目反馈
   assert.equal(viewB.by_source.mcp, 1);
 }));
 
-test('Insights：feedback by_page 最多 20 条且按 count 降序', () => withDb(async (db) => {
+test('Insights：feedback by_page 最多 20 条且按 count 降序', async () => withDb(async (db) => {
   // page-00 出现 3 次，page-01..page-24 各 1 次 → 25 个页面，只取前 20。
   for (let i = 0; i < 3; i += 1) seedFeedback(db, { page_url: '/p/page-00' });
   for (let i = 1; i < 25; i += 1) {
@@ -363,7 +363,7 @@ test('Insights：feedback by_page 最多 20 条且按 count 降序', () => withD
   assert.deepEqual(counts, [...counts].sort((x, y) => y - x));
 }));
 
-test('Insights：单项目只统计该项目，all 跨项目聚合', () => withDb(async (db) => {
+test('Insights：单项目只统计该项目，all 跨项目聚合', async () => withDb(async (db) => {
   const now = Date.now();
   const projectA = seedProject(db);
   const projectB = seedProject(db);
@@ -422,7 +422,7 @@ test('Insights：单项目只统计该项目，all 跨项目聚合', () => withD
   assert.equal(viewAll.agents.actors, 2);
 }));
 
-test('Insights：项目不存在抛 PROJECT_NOT_FOUND（404）', () => withDb(async (db) => {
+test('Insights：项目不存在抛 PROJECT_NOT_FOUND（404）', async () => withDb(async (db) => {
   assert.throws(
     () => buildInsights(db, { project_id: 'prj_missing' }, { now: Date.now() }),
     (err) => {
@@ -433,7 +433,7 @@ test('Insights：项目不存在抛 PROJECT_NOT_FOUND（404）', () => withDb(as
   );
 }));
 
-test('Insights：reviews 指标口径（5 状态 + SLA 超时 + 平均时延 + 超时率）', () => withDb(async (db) => {
+test('Insights：reviews 指标口径（5 状态 + SLA 超时 + 平均时延 + 超时率）', async () => withDb(async (db) => {
   const now = Date.now();
   const project = seedProject(db);
   const actor = seedActor(db);
@@ -495,7 +495,7 @@ test('Insights：reviews 指标口径（5 状态 + SLA 超时 + 平均时延 + �
   assert.equal(view.tasks.accepted, 2);
 }));
 
-test('Insights：tasks 指标口径（状态计数 + throughput_7d 窗口）', () => withDb(async (db) => {
+test('Insights：tasks 指标口径（状态计数 + throughput_7d 窗口）', async () => withDb(async (db) => {
   const now = Date.now();
   const project = seedProject(db);
   const actor = seedActor(db);
@@ -542,7 +542,7 @@ test('Insights：tasks 指标口径（状态计数 + throughput_7d 窗口）', (
   assert.equal(view.tasks.throughput_7d, 1);
 }));
 
-test('Insights：agents 指标口径（actors/online/active_claims/stuck）', () => withDb(async (db) => {
+test('Insights：agents 指标口径（actors/online/active_claims/stuck）', async () => withDb(async (db) => {
   const now = Date.now();
   const project = seedProject(db);
   const online = seedActor(db, '在线');
@@ -580,7 +580,7 @@ test('Insights：agents 指标口径（actors/online/active_claims/stuck）', ()
   assert.equal(view.agents.stuck, 1);
 }));
 
-test('Insights：memory 指标口径（active 主干存量与缺口）', () => withDb(async (db) => {
+test('Insights：memory 指标口径（active 主干存量与缺口）', async () => withDb(async (db) => {
   const now = Date.now();
   const project = seedProject(db);
 
@@ -597,7 +597,7 @@ test('Insights：memory 指标口径（active 主干存量与缺口）', () => w
   assert.equal(view.memory.memory_health, 3);
 }));
 
-test('HTTP：GET /insights 返回 200；项目不存在走统一 404 信封', () => withDb(async (db) => {
+test('HTTP：GET /insights 返回 200；项目不存在走统一 404 信封', async () => withDb(async (db) => {
   const project = seedProject(db);
   const actor = seedActor(db);
   addMember(db, project.project_id, { actor_id: actor.actor_id, roles: ['owner'] });

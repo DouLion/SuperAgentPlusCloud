@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  openStore,
+  openStoreAsync,
   createProject,
   createTrunkItem,
   createTask,
@@ -24,11 +24,11 @@ import { checkBoundary, isSafePath, matchGlob } from '../src/boundary/match.mjs'
 const dbPath = path.join(os.tmpdir(), `sap-boundary-test-${process.pid}-${Date.now()}.db`);
 let db;
 
-test.before(() => {
-  db = openStore(dbPath);
+test.before(async () => {
+  db = await openStoreAsync(dbPath);
 });
 
-test.after(() => {
+test.after(async () => {
   db.close();
   fs.rmSync(dbPath, { force: true });
 });
@@ -62,7 +62,7 @@ function claimAndSubmit(task, changedFiles, commitRefs = [{ hash: 'abc1234' }]) 
   });
 }
 
-test('matchGlob：** 跨目录、* 段内、? 单字符', () => {
+test('matchGlob：** 跨目录、* 段内、? 单字符', async () => {
   assert.equal(matchGlob('center/src/db/**', 'center/src/db/tasks.mjs'), true);
   assert.equal(matchGlob('center/src/db/**', 'center/src/db/nested/deep.mjs'), true);
   assert.equal(matchGlob('center/src/db/**', 'center/src/http/server.mjs'), false);
@@ -72,7 +72,7 @@ test('matchGlob：** 跨目录、* 段内、? 单字符', () => {
   assert.equal(matchGlob('center/src/?.mjs', 'center/src/ab.mjs'), false);
 });
 
-test('isSafePath：拒绝绝对路径与 ..', () => {
+test('isSafePath：拒绝绝对路径与 ..', async () => {
   assert.equal(isSafePath('center/src/db/tasks.mjs'), true);
   assert.equal(isSafePath('/etc/passwd'), false);
   assert.equal(isSafePath('C:/windows/system32'), false);
@@ -81,7 +81,7 @@ test('isSafePath：拒绝绝对路径与 ..', () => {
   assert.equal(isSafePath(''), false);
 });
 
-test('checkBoundary：未声明 / 范围内 / 越界', () => {
+test('checkBoundary：未声明 / 范围内 / 越界', async () => {
   assert.equal(checkBoundary({ allowed: [], changed: ['a.mjs'] }).status, 'undeclared');
   const ok = checkBoundary({ allowed: ['center/src/db/**'], changed: ['center/src/db/tasks.mjs'] });
   assert.equal(ok.status, 'ok');
@@ -95,7 +95,7 @@ test('checkBoundary：未声明 / 范围内 / 越界', () => {
   assert.deepEqual(out.outside, ['center/src/http/server.mjs']);
 });
 
-test('任务：allowed_paths 写入、读出，非法路径被拒', () => {
+test('任务：allowed_paths 写入、读出，非法路径被拒', async () => {
   const { task } = seed(['center/src/db/**', 'center/test/*.test.mjs']);
   const read = getTask(db, task.task_id);
   assert.deepEqual(read.allowed_paths, ['center/src/db/**', 'center/test/*.test.mjs']);
@@ -121,7 +121,7 @@ test('任务：allowed_paths 写入、读出，非法路径被拒', () => {
   );
 });
 
-test('提交：自报改动文件计算边界，越界被列出', () => {
+test('提交：自报改动文件计算边界，越界被列出', async () => {
   const { task } = seed(['center/src/db/**']);
   const outside = claimAndSubmit(task, ['center/src/db/tasks.mjs', 'center/src/http/server.mjs']);
   assert.equal(outside.changed_files_source, 'self');
@@ -136,14 +136,14 @@ test('提交：自报改动文件计算边界，越界被列出', () => {
   assert.equal(list[0].boundary.status, 'outside');
 });
 
-test('提交：未声明边界时为 undeclared', () => {
+test('提交：未声明边界时为 undeclared', async () => {
   const { task } = seed([]);
   const submission = claimAndSubmit(task, ['center/src/db/tasks.mjs']);
   assert.equal(submission.boundary.status, 'undeclared');
   assert.deepEqual(submission.boundary.changed, ['center/src/db/tasks.mjs']);
 });
 
-test('提交：命中 git 事实时用事实里的文件计算边界', () => {
+test('提交：命中 git 事实时用事实里的文件计算边界', async () => {
   const { project, task } = seed(['center/src/db/**']);
   const sha = 'f'.repeat(40);
   createFact(db, {

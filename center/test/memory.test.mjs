@@ -28,7 +28,7 @@ import {
   memoryRegistryPath,
   readMemoryRegistry,
 } from '../src/db/memory.mjs';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createTrunkItem } from '../src/db/trunk.mjs';
 import { activateConventionPack, createConventionPack } from '../src/db/conventions.mjs';
@@ -43,8 +43,8 @@ const dbPath = path.join(os.tmpdir(), `sap-memory-${process.pid}-${Date.now()}.d
 const REPO_ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 let db;
 
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); fs.rmSync(dbPath, { force: true }); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); fs.rmSync(dbPath, { force: true }); });
 
 function tag() {
   return Math.random().toString(16).slice(2, 8);
@@ -114,7 +114,7 @@ function issuesOf(health) {
   return health.gaps.map((gap) => gap.issue);
 }
 
-test('记忆分层：默认路径指向仓库根 docs/memory-layers.json，内容与文件一致', () => {
+test('记忆分层：默认路径指向仓库根 docs/memory-layers.json，内容与文件一致', async () => {
   assert.equal(DEFAULT_MEMORY_REGISTRY_PATH, path.join(REPO_ROOT, 'docs', 'memory-layers.json'));
   const registry = readMemoryRegistry();
   assert.deepEqual(registry, realRegistry());
@@ -126,7 +126,7 @@ test('记忆分层：默认路径指向仓库根 docs/memory-layers.json，内�
   }
 });
 
-test('记忆健康：正常项目返回 quality / quality_definitions / ratios / gaps 全字段', () => {
+test('记忆健康：正常项目返回 quality / quality_definitions / ratios / gaps 全字段', async () => {
   const project = seedProject();
   const pid = project.project_id;
 
@@ -202,7 +202,7 @@ test('记忆健康：正常项目返回 quality / quality_definitions / ratios /
   assert.ok(!Number.isNaN(Date.parse(health.generated_at)));
 });
 
-test('gaps.issue 固定 7 值全覆盖，含 14 天阈值边界', () => {
+test('gaps.issue 固定 7 值全覆盖，含 14 天阈值边界', async () => {
   const project = seedProject('全缺口项目');
   const pid = project.project_id;
   const item = seedTrunk(pid);
@@ -253,7 +253,7 @@ test('gaps.issue 固定 7 值全覆盖，含 14 天阈值边界', () => {
   assert.equal(taskGap.href, `/sap-cloud/project/${pid}/tasks/${legacy.task_id}?focus=done_when`);
 });
 
-test('记忆健康：项目不存在 404 PROJECT_NOT_FOUND；缺 project_id 400', () => {
+test('记忆健康：项目不存在 404 PROJECT_NOT_FOUND；缺 project_id 400', async () => {
   assert.throws(
     () => buildMemoryHealth(db, { project_id: 'prj_missing' }),
     (error) => error.code === 'PROJECT_NOT_FOUND' && error.status === 404,
@@ -264,7 +264,7 @@ test('记忆健康：项目不存在 404 PROJECT_NOT_FOUND；缺 project_id 400'
   );
 });
 
-test('registry 缺失：注入不存在路径返回 503 MEMORY_REGISTRY_MISSING', () => {
+test('registry 缺失：注入不存在路径返回 503 MEMORY_REGISTRY_MISSING', async () => {
   const missing = path.join(os.tmpdir(), `sap-memory-missing-${tag()}.json`);
   assert.throws(
     () => readMemoryRegistry(missing),
@@ -278,7 +278,7 @@ test('registry 缺失：注入不存在路径返回 503 MEMORY_REGISTRY_MISSING'
   );
 });
 
-test('registry 路径：SAP_MEMORY_REGISTRY 可注入，相对路径按仓库根解析', () => {
+test('registry 路径：SAP_MEMORY_REGISTRY 可注入，相对路径按仓库根解析', async () => {
   const previous = process.env.SAP_MEMORY_REGISTRY;
   try {
     const absolute = path.join(os.tmpdir(), `sap-memory-env-${tag()}.json`);
@@ -293,7 +293,7 @@ test('registry 路径：SAP_MEMORY_REGISTRY 可注入，相对路径按仓库根
   }
 });
 
-test('registry 损坏：非法 JSON 返回 502 MEMORY_REGISTRY_INVALID', () => {
+test('registry 损坏：非法 JSON 返回 502 MEMORY_REGISTRY_INVALID', async () => {
   const broken = path.join(os.tmpdir(), `sap-memory-broken-${tag()}.json`);
   fs.writeFileSync(broken, '{ not json', 'utf8');
   try {
@@ -306,7 +306,7 @@ test('registry 损坏：非法 JSON 返回 502 MEMORY_REGISTRY_INVALID', () => {
   }
 });
 
-test('gaps 上限：超过 50 条时截断，gaps_total 记全量，按 issue→id 升序', () => {
+test('gaps 上限：超过 50 条时截断，gaps_total 记全量，按 issue→id 升序', async () => {
   const project = seedProject('gaps 项目');
   const pid = project.project_id;
   // 每个条目同时缺理由与来源 → 2 条缺口，共 120 条，远超上限。
@@ -337,7 +337,7 @@ test('gaps 上限：超过 50 条时截断，gaps_total 记全量，按 issue→
   }
 });
 
-test('ratios：分母为 0 时返回 null（不显示 0%）', () => {
+test('ratios：分母为 0 时返回 null（不显示 0%）', async () => {
   const project = seedProject('空项目');
   const health = buildMemoryHealth(db, { project_id: project.project_id });
 

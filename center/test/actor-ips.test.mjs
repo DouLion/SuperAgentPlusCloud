@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { rm } from 'node:fs/promises';
 
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import {
   MAX_IPS_PER_ACTOR,
   addIp,
@@ -47,7 +47,7 @@ function postJson(pathname, body, token) {
 }
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   server = createServer(db, { routes: IP_ROUTES });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -61,7 +61,7 @@ test.after(async () => {
   );
 });
 
-test('登记 IP：成功、幂等，列表带成员姓名与组织', () => {
+test('登记 IP：成功、幂等，列表带成员姓名与组织', async () => {
   const zhang = member(`张三-${Date.now()}`, '北京');
   const first = addIp(db, { actor_id: zhang.actor_id, ip: '10.0.0.11', label: '工位' });
   assert.equal(first.created, true);
@@ -80,7 +80,7 @@ test('登记 IP：成功、幂等，列表带成员姓名与组织', () => {
   assert.equal(listIps(db).length, 1);
 });
 
-test(`同一成员最多 ${MAX_IPS_PER_ACTOR} 个 IP，超限被拒且不影响他人`, () => {
+test(`同一成员最多 ${MAX_IPS_PER_ACTOR} 个 IP，超限被拒且不影响他人`, async () => {
   const zhang = member(`张三限-${Date.now()}`, '北京');
   addIp(db, { actor_id: zhang.actor_id, ip: '10.0.1.11' });
   addIp(db, { actor_id: zhang.actor_id, ip: '10.0.1.12' });
@@ -105,7 +105,7 @@ test(`同一成员最多 ${MAX_IPS_PER_ACTOR} 个 IP，超限被拒且不影响�
   assert.throws(() => removeIp(db, 'ip_missing'), (err) => err.code === 'ACTOR_IP_NOT_FOUND');
 });
 
-test('未登记过 IP 的成员首次使用放行并自动登记', () => {
+test('未登记过 IP 的成员首次使用放行并自动登记', async () => {
   const fresh = member(`王五-${Date.now()}`, '湖南分公司');
   const result = detectIpAnomaly(db, fresh.actor_id, '172.16.0.8');
   assert.equal(result.allowed, true);
@@ -118,7 +118,7 @@ test('未登记过 IP 的成员首次使用放行并自动登记', () => {
   assert.equal(rows[0].label, '自动登记', '自动登记的备注固定为「自动登记」');
 });
 
-test('已登记成员的非白名单 IP 被拦，且不自动登记', () => {
+test('已登记成员的非白名单 IP 被拦，且不自动登记', async () => {
   const memberRow = member(`赵六-${Date.now()}`, '北京');
   addIp(db, { actor_id: memberRow.actor_id, ip: '10.3.0.11', label: '工位' });
 
@@ -137,7 +137,7 @@ test('已登记成员的非白名单 IP 被拦，且不自动登记', () => {
   assert.equal(detectIpAnomaly(db, 'act_missing', '10.3.0.11').allowed, false);
 });
 
-test('调用日志：写入并按成员 / 模型聚合，支持 days 窗口', () => {
+test('调用日志：写入并按成员 / 模型聚合，支持 days 窗口', async () => {
   const zhao = member(`孙七-${Date.now()}`, '北京');
   const qian = member(`周八-${Date.now()}`, '河南分公司');
   const old = new Date(Date.now() - 10 * 86400000).toISOString();

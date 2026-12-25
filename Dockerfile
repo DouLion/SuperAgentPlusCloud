@@ -38,6 +38,11 @@ RUN apt-get update \
 RUN pip3 install --no-cache-dir --break-system-packages \
       pymssql pymysql psycopg2-binary sqlalchemy pandas openpyxl
 
+# Node 依赖：pg / mysql2 等。镜像里先装一份，容器起来后会被宿主机 ./node_modules 覆盖
+# （compose 里 bind mount），两边版本由同一份 package-lock.json 决定。
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+
 # 代码与数据由 docker-compose 挂载，镜像里不留副本。
 # 需要 root：agent 要在容器里装客户端、改配置（内网部署；要收紧就改回 node 用户 + 预置全部客户端）。
 USER root

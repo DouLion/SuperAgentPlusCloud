@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { makeSnippet, searchCenter } from '../src/db/search.mjs';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject } from '../src/db/projects.mjs';
 import { createActor, setActorStatus } from '../src/db/actors.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
@@ -24,8 +24,8 @@ import { createServer } from '../src/server.mjs';
 const dbPath = path.join(os.tmpdir(), `sap-search-${process.pid}-${Date.now()}.db`);
 let db;
 
-test.before(() => { db = openStore(dbPath); });
-test.after(() => { db.close(); fs.rmSync(dbPath, { force: true }); });
+test.before(async () => { db = await openStoreAsync(dbPath); });
+test.after(async () => { db.close(); fs.rmSync(dbPath, { force: true }); });
 
 function tag() {
   return Math.random().toString(16).slice(2, 8);
@@ -50,7 +50,7 @@ function seedTrunkItem(projectId, statement) {
   });
 }
 
-test('Search：空 / 空白 q 返回 SEARCH_QUERY_REQUIRED，超长返回 SEARCH_QUERY_TOO_LONG', () => {
+test('Search：空 / 空白 q 返回 SEARCH_QUERY_REQUIRED，超长返回 SEARCH_QUERY_TOO_LONG', async () => {
   assert.throws(
     () => searchCenter(db, {}),
     (error) => error.code === 'SEARCH_QUERY_REQUIRED' && error.status === 400,
@@ -68,7 +68,7 @@ test('Search：空 / 空白 q 返回 SEARCH_QUERY_REQUIRED，超长返回 SEARCH
   assert.equal(result.query, 'x'.repeat(100));
 });
 
-test('Search：命中需求原文、任务 purpose、主干 statement、制品 name、事件 reason', () => {
+test('Search：命中需求原文、任务 purpose、主干 statement、制品 name、事件 reason', async () => {
   const project = seedProject();
   const actor = seedActor();
   const projectId = project.project_id;
@@ -138,7 +138,7 @@ test('Search：命中需求原文、任务 purpose、主干 statement、制品 n
   assert.deepEqual(scores, [...scores].sort((a, b) => b - a));
 });
 
-test('Search：total 额外 COUNT 不受 limit 影响，offset / has_more 正确', () => {
+test('Search：total 额外 COUNT 不受 limit 影响，offset / has_more 正确', async () => {
   const project = seedProject();
   const actor = seedActor();
   const term = `分页词${tag()}`;
@@ -170,7 +170,7 @@ test('Search：total 额外 COUNT 不受 limit 影响，offset / has_more 正确
   assert.deepEqual(firstIds.filter((id) => secondIds.includes(id)), []);
 });
 
-test('Search：转义 % _ \\ 按字面匹配', () => {
+test('Search：转义 % _ \\ 按字面匹配', async () => {
   const project = seedProject();
   const actor = seedActor();
   const itemId = seedTrunkItem(project.project_id, '转义测试').item_id;
@@ -217,7 +217,7 @@ test('Search：转义 % _ \\ 按字面匹配', () => {
   assert.equal(backslash.items.length, 0);
 });
 
-test('Search：事件只搜白名单类型，排除系统心跳', () => {
+test('Search：事件只搜白名单类型，排除系统心跳', async () => {
   const project = seedProject();
   const actor = seedActor();
   const term = `白名单${tag()}`;
@@ -245,7 +245,7 @@ test('Search：事件只搜白名单类型，排除系统心跳', () => {
   assert.equal(events[0].title, `${term}任务创建`);
 });
 
-test('Search：project_id 不存在 404，actor 不存在 404，非 active 403', () => {
+test('Search：project_id 不存在 404，actor 不存在 404，非 active 403', async () => {
   const actor = seedActor();
 
   assert.throws(
@@ -264,7 +264,7 @@ test('Search：project_id 不存在 404，actor 不存在 404，非 active 403',
   );
 });
 
-test('Search：project_id 可空 = 全部项目', () => {
+test('Search：project_id 可空 = 全部项目', async () => {
   const actor = seedActor();
   const term = `跨项目${tag()}`;
   const first = seedProject('项目甲');
@@ -291,7 +291,7 @@ test('Search：project_id 可空 = 全部项目', () => {
   assert.deepEqual(projectIds, [first.project_id, second.project_id].sort());
 });
 
-test('Search：makeSnippet 截断到 80 字以内', () => {
+test('Search：makeSnippet 截断到 80 字以内', async () => {
   const long = `${'前'.repeat(60)}登录${'后'.repeat(60)}`;
   const snippet = makeSnippet(long, '登录');
   assert.ok(snippet.length <= 80);

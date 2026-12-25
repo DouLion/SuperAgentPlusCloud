@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { openStore } from '../src/db/store.mjs';
+import { openStoreAsync } from '../src/db/store.mjs';
 
 /** 父表在前，保证外键可满足；未列出的表放最后。 */
 const TABLE_ORDER = [
@@ -118,7 +118,7 @@ if (args.dryRun) {
   process.exit(0);
 }
 
-const db = openStore(targetPath, { type: 'sqlite' });
+const db = await openStoreAsync(targetPath, { type: 'sqlite' });
 try {
   db.exec('PRAGMA foreign_keys = OFF');
   db.transaction(() => {

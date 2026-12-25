@@ -12,7 +12,7 @@ const CENTER_ROOT = path.resolve(HERE, '..');
 const EXPORT_BIN = path.join(CENTER_ROOT, 'bin', 'export-data.mjs');
 const IMPORT_BIN = path.join(CENTER_ROOT, 'bin', 'import-data.mjs');
 
-const { openStore } = await import('../src/db/store.mjs');
+const { openStoreAsync } = await import('../src/db/store.mjs');
 const { createProject } = await import('../src/db/projects.mjs');
 const { createRequirement } = await import('../src/db/requirements.mjs');
 const { createTask, openTask } = await import('../src/db/tasks.mjs');
@@ -29,8 +29,8 @@ function workspace() {
   };
 }
 
-function seed(dbPath) {
-  const db = openStore(dbPath);
+async function seed(dbPath) {
+  const db = await openStoreAsync(dbPath);
   try {
     const project = createProject(db, { name: '导出测试项目' });
     const item = createTrunkItem(db, {
@@ -61,10 +61,10 @@ function seed(dbPath) {
   }
 }
 
-test('导出 → 导入：行数与 JSON 字段一致', () => {
+test('导出 → 导入：行数与 JSON 字段一致', async () => {
   const ws = workspace();
   try {
-    const seeded = seed(ws.db);
+    const seeded = await seed(ws.db);
     execFileSync(process.execPath, [EXPORT_BIN, '--out', ws.dump, '--db', ws.db], { stdio: 'pipe' });
     const dump = JSON.parse(fs.readFileSync(ws.dump, 'utf8'));
     assert.equal(dump.dialect, 'sqlite');
@@ -73,7 +73,7 @@ test('导出 → 导入：行数与 JSON 字段一致', () => {
 
     execFileSync(process.execPath, [IMPORT_BIN, '--in', ws.dump, '--target', ws.target], { stdio: 'pipe' });
 
-    const db = openStore(ws.target, { migrate: false });
+    const db = await openStoreAsync(ws.target, { migrate: false });
     try {
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM projects').get().n, 1);
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 1);
@@ -89,10 +89,10 @@ test('导出 → 导入：行数与 JSON 字段一致', () => {
   }
 });
 
-test('导入 --dry-run 不写目标库', () => {
+test('导入 --dry-run 不写目标库', async () => {
   const ws = workspace();
   try {
-    seed(ws.db);
+    await seed(ws.db);
     execFileSync(process.execPath, [EXPORT_BIN, '--out', ws.dump, '--db', ws.db], { stdio: 'pipe' });
     const out = execFileSync(process.execPath, [IMPORT_BIN, '--in', ws.dump, '--target', ws.target, '--dry-run'], {
       encoding: 'utf8',
@@ -104,10 +104,10 @@ test('导入 --dry-run 不写目标库', () => {
   }
 });
 
-test('导入失败回滚：载荷缺主键时不留下半成品', () => {
+test('导入失败回滚：载荷缺主键时不留下半成品', async () => {
   const ws = workspace();
   try {
-    seed(ws.db);
+    await seed(ws.db);
     execFileSync(process.execPath, [EXPORT_BIN, '--out', ws.dump, '--db', ws.db], { stdio: 'pipe' });
     const dump = JSON.parse(fs.readFileSync(ws.dump, 'utf8'));
     // 让第二张需要写入的表出现非法行，触发事务回滚。
@@ -122,7 +122,7 @@ test('导入失败回滚：载荷缺主键时不留下半成品', () => {
 
     const target = path.join(ws.dir, 'rollback.db');
     assert.equal(fs.existsSync(target), true);
-    const db = openStore(target, { migrate: false });
+    const db = await openStoreAsync(target, { migrate: false });
     try {
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM projects').get().n, 0);
     } finally {

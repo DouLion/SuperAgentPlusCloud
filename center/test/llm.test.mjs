@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 
-import { openStore } from '../src/store.mjs';
+import { openStoreAsync } from '../src/store.mjs';
 import {
   activateLlmModel,
   createLlmModel,
@@ -23,7 +23,7 @@ let server;
 let base;
 
 test.before(async () => {
-  db = openStore(dbPath);
+  db = await openStoreAsync(dbPath);
   server = createServer(db);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${server.address().port}/sap-cloud/api`;
@@ -35,7 +35,7 @@ test.after(async () => {
   await import('node:fs/promises').then((fs) => fs.rm(dbPath, { force: true }));
 });
 
-test('模型：可配置多个，只有一个 is_default', () => {
+test('模型：可配置多个，只有一个 is_default', async () => {
   const a = createLlmModel(db, {
     name: '主模型',
     provider: 'deepseek',
@@ -67,7 +67,7 @@ test('模型：可配置多个，只有一个 is_default', () => {
   assert.equal(getDefaultLlmModel(db).model_id, b.model_id);
 });
 
-test('模型：地址校验、必填校验、密钥留空表示不修改', () => {
+test('模型：地址校验、必填校验、密钥留空表示不修改', async () => {
   assert.throws(
     () => createLlmModel(db, { name: 'x', base_url: 'api.example.com', model: 'm' }),
     (error) => error.code === 'LLM_BASE_URL_INVALID',
@@ -98,7 +98,7 @@ test('模型：地址校验、必填校验、密钥留空表示不修改', () =>
   assert.equal(updated.has_api_key, true);
 });
 
-test('模型：停用的模型不能设为当前，删除后列表减少', () => {
+test('模型：停用的模型不能设为当前，删除后列表减少', async () => {
   const model = createLlmModel(db, {
     name: '停用测试',
     base_url: 'https://y.example.com',
