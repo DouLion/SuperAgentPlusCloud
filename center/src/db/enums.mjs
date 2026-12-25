@@ -16,11 +16,15 @@ export const TRUNK_ITEM_STATUSES = ['proposed', 'active', 'superseded', 'retired
 
 /**
  * 领域知识的范围：这是「谁的」知识。
- * 读取权重从高到低：project（项目内）> team（团队）> industry（行业/标准）。
- * 项目内读领域知识时先读自己项目的，再读团队共享，最后才读行业标准。
+ * 读取权重从高到低：
+ *   project（项目内）> platform（平台侧：国家规范、通用工具经验、平台约定）
+ *   > team（至少 2 个项目验证过）> industry（行业/标准）。
+ *
+ * platform 与 team 的区别：team 的语义是「跨项目验证过的经验」，
+ * 国家下发的规范不是「验证过的经验」，所以单独放 platform。
  */
-export const TRUNK_ITEM_SCOPES = ['project', 'team', 'industry'];
-export const TRUNK_ITEM_SCOPE_WEIGHT = { project: 0, team: 1, industry: 2 };
+export const TRUNK_ITEM_SCOPES = ['platform', 'team', 'industry', 'project'];
+export const TRUNK_ITEM_SCOPE_WEIGHT = { project: 0, platform: 1, team: 2, industry: 3 };
 
 /** 领域知识的粒度：一条记忆装多少东西。越细越省上下文。 */
 export const TRUNK_ITEM_GRANULARITIES = ['topic', 'table', 'experience', 'rule'];

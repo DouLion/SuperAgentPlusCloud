@@ -191,9 +191,11 @@ export function listTrunkItems(db, query = {}) {
   const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
   const rows = db
     .prepare(
-      // 范围权重：项目内（project）> 团队（team）> 行业（industry）
+      // 范围权重：项目内（project）> 平台侧（platform）> 团队（team）> 行业（industry）。
+      // 与 enums.mjs 的 TRUNK_ITEM_SCOPE_WEIGHT 保持一致。
       `SELECT * FROM trunk_items ${where}
-       ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
+       ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'platform' THEN 1
+                           WHEN 'team' THEN 2 ELSE 3 END,
                 created_at ASC, item_id ASC`,
     )
     .all(...params);
