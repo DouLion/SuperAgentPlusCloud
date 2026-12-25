@@ -702,40 +702,25 @@ onBeforeUnmount(() => {
     @drop.prevent="onDrop"
     @paste="onPaste"
   >
-    <header class="assistant__head" @pointerdown="onPanelPointerDown">
-      <div class="assistant__title">
-        <strong>AI 助手</strong>
-        <span class="assistant__sub">
-          {{ activeProjectId ? `${projectName || '当前项目'} · 项目里的事都能问我` : '平台侧 · 不选项目也能问' }}
-        </span>
+    <div class="assistant__chat">
+      <div class="assistant__sessions">
+        <el-select
+          :model-value="currentSessionId"
+          size="small"
+          placeholder="选择会话"
+          style="flex: 1"
+          @change="openSession"
+        >
+          <el-option
+            v-for="one in sessions"
+            :key="one.session_id"
+            :label="one.title || '新会话'"
+            :value="one.session_id"
+          />
+        </el-select>
       </div>
-      <div class="assistant__actions">
-        <el-button size="small" text :disabled="busy" @click="newSession">新会话</el-button>
-        <el-button size="small" text @click="clearChat">清空</el-button>
-        <el-button size="small" text @click="open = false">收起</el-button>
-      </div>
-    </header>
 
-    <div class="assistant__body">
-      <div class="assistant__chat">
-        <div class="assistant__sessions">
-          <el-select
-            :model-value="currentSessionId"
-            size="small"
-            placeholder="选择会话"
-            style="flex: 1"
-            @change="openSession"
-          >
-            <el-option
-              v-for="one in sessions"
-              :key="one.session_id"
-              :label="one.title || '新会话'"
-              :value="one.session_id"
-            />
-          </el-select>
-        </div>
-
-        <div ref="listRef" class="assistant__list">
+      <div ref="listRef" class="assistant__list">
       <div v-if="!messages.length && !pending" class="assistant__empty">
         <template v-if="activeProjectId">
           <p>我是这个项目的 AI 助手，能替你跑腿：</p>
@@ -873,15 +858,20 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
-
-        <aside class="assistant__pet">
-          <AssistantPetSprite :mood="mood" :size="104" />
-          <span class="assistant__pet-label">{{ petLabel }}</span>
-        </aside>
-      </div>
     </div>
 
-      <div class="assistant__composer">
+    <div class="assistant__actions" @pointerdown="onPanelPointerDown">
+      <el-button size="small" text :disabled="busy" @click="newSession">新会话</el-button>
+      <el-button size="small" text @click="clearChat">清空</el-button>
+      <el-button size="small" text @click="open = false">收起</el-button>
+    </div>
+
+    <aside class="assistant__pet" title="按住拖动面板" @pointerdown="onPanelPointerDown">
+      <AssistantPetSprite :mood="mood" :size="96" />
+      <span class="assistant__pet-label">{{ petLabel }}</span>
+    </aside>
+
+    <div class="assistant__composer">
       <div v-if="files.length" class="assistant__attachments">
         <el-tag
           v-for="(file, index) in files"
@@ -894,6 +884,16 @@ onBeforeUnmount(() => {
         </el-tag>
       </div>
       <div class="assistant__input-row">
+        <el-button
+          class="assistant__icon"
+          size="small"
+          text
+          title="附件"
+          :disabled="busy"
+          @click="pickFile"
+        >
+          <el-icon><Paperclip /></el-icon>
+        </el-button>
         <el-input
           v-model="input"
           type="textarea"
@@ -903,14 +903,42 @@ onBeforeUnmount(() => {
           placeholder="问项目里的事，或把会议记录 docx 丢进来…"
           @keydown.enter.exact.prevent="send"
         />
-        <div class="assistant__send">
-          <el-button size="small" :disabled="busy" @click="pickFile">附件</el-button>
-          <el-button size="small" :disabled="busy || transcribing" @click="toggleVoice">
-            {{ transcribing ? '转写中…' : listening ? '停止语音' : '语音' }}
-          </el-button>
-          <el-button v-if="busy" size="small" type="danger" plain @click="stopRun">停止</el-button>
-          <el-button v-else size="small" type="primary" @click="send">发送</el-button>
-        </div>
+        <el-button
+          v-if="busy"
+          class="assistant__icon"
+          size="small"
+          text
+          type="danger"
+          title="停止"
+          @click="stopRun"
+        >
+          <el-icon><VideoPause /></el-icon>
+        </el-button>
+        <el-button
+          v-else
+          class="assistant__icon"
+          :class="{ 'is-on': listening || transcribing }"
+          size="small"
+          text
+          :title="transcribing ? '转写中…' : listening ? '停止语音' : '语音输入'"
+          :disabled="busy"
+          @click="toggleVoice"
+        >
+          <el-icon :class="{ 'is-spin': transcribing }">
+            <Loading v-if="transcribing" />
+            <Microphone v-else />
+          </el-icon>
+        </el-button>
+        <el-button
+          class="assistant__icon assistant__icon--send"
+          size="small"
+          text
+          type="primary"
+          title="发送"
+          @click="send"
+        >
+          <el-icon><Promotion /></el-icon>
+        </el-button>
       </div>
       <input
         ref="fileInput"
@@ -920,7 +948,7 @@ onBeforeUnmount(() => {
         accept=".docx,.txt,.md,.markdown,.json,.csv,.log,.yaml,.yml,.png,.jpg,.jpeg,.webp,.gif,.bmp"
         @change="onFileChange"
       >
-      <div class="assistant__foot muted">Enter 发送 · Shift+Enter 换行 · 可拖拽/粘贴文件 · 草稿需你确认才生效</div>
+      <div class="assistant__foot muted">Enter 发送 · Shift+Enter 换行 · 可拖拽/粘贴文件</div>
     </div>
   </section>
 </template>
@@ -1035,18 +1063,20 @@ onBeforeUnmount(() => {
   bottom: 84px;
   z-index: 2001;
   display: grid;
-  /* 左列：聊天 + 输入；右列：看板娘通高（草图第二种布局） */
+  /* 左列：聊天 + 输入；右列：按钮行 + 看板娘通高（负责人草图） */
   grid-template-columns: minmax(0, 1fr) 112px;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:
-    'head head'
-    'body pet'
+    'chat actions'
+    'chat pet'
     'composer pet';
-  /* 扁：宽大于高，直角，只有一条细边 */
+  gap: var(--sap-gap);
+  padding: var(--sap-gap);
+  /* 扁：宽大于高，只有一条细边 */
   width: min(560px, calc(100vw - 32px));
   height: min(520px, calc(100vh - 120px));
   border: 1px solid var(--sap-border);
-  border-radius: 0;
+  border-radius: var(--sap-radius);
   background: var(--sap-bg-card);
   box-shadow: 0 1px 4px rgba(46, 42, 36, 0.08);
   overflow: hidden;
@@ -1056,36 +1086,26 @@ onBeforeUnmount(() => {
   box-shadow: 0 6px 20px rgba(46, 42, 36, 0.12);
 }
 
-.assistant__head {
-  grid-area: head;
+.assistant__actions {
+  grid-area: actions;
   display: flex;
   align-items: center;
-  gap: var(--sap-gap);
-  padding: 6px var(--sap-pad);
-  background: var(--sap-bg-soft);
-  border-bottom: 1px solid var(--sap-border);
+  justify-content: flex-end;
+  gap: 2px;
   cursor: move;
   user-select: none;
 }
 
-.assistant__actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
-  flex: 0 0 auto;
-}
-
-.assistant__body {
-  display: contents;
-}
-
 .assistant__chat {
-  grid-area: body;
+  grid-area: chat;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--sap-border-soft);
+  border-radius: var(--sap-radius-sm);
+  background: var(--sap-bg-inset);
+  overflow: hidden;
 }
 
 /* 看板娘站位：右侧整条通高，尺寸给足，不再挤在标题栏里 */
@@ -1096,8 +1116,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: var(--sap-gap);
-  border-left: 1px solid var(--sap-border);
+  border: 1px solid var(--sap-border);
+  border-radius: var(--sap-radius-sm);
   background: var(--sap-bg-soft);
+  cursor: move;
+  user-select: none;
 }
 
 .assistant__pet-label {
@@ -1105,31 +1128,14 @@ onBeforeUnmount(() => {
   color: var(--sap-text-3);
 }
 
-.assistant__title {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-}
-
-.assistant__sub {
-  font-size: var(--sap-font-xs);
-  color: var(--sap-text-3);
-  /* 项目名长短不一：单行省略，不许把头部撑成三行 */
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .assistant__list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px var(--sap-pad);
+  padding: 8px 12px 12px;
   display: flex;
   flex-direction: column;
   gap: var(--sap-gap);
-  background: var(--sap-bg-inset);
 }
 
 .assistant__empty {
@@ -1308,9 +1314,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px var(--sap-pad);
-  background: var(--sap-bg-card);
-  border-top: 1px solid var(--sap-border);
 }
 
 .assistant__attachments {
@@ -1319,20 +1322,54 @@ onBeforeUnmount(() => {
   gap: var(--sap-gap);
 }
 
+/* 输入框 + 图标按钮装进同一个圆角框：发送 / 麦克风在框内右端 */
 .assistant__input-row {
   display: flex;
-  flex-direction: column;
-  gap: var(--sap-gap);
+  align-items: flex-end;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid var(--sap-border);
+  border-radius: var(--sap-radius);
+  background: var(--sap-bg-card);
 }
 
 .assistant__input-row :deep(.el-textarea) {
   flex: 1;
+  min-width: 0;
 }
 
-.assistant__send {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--sap-gap);
+.assistant__input-row :deep(.el-textarea__inner) {
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  padding: 6px 8px;
+  font-size: var(--sap-font-sm);
+}
+
+.assistant__icon {
+  flex: 0 0 auto;
+  padding: 4px;
+  color: var(--sap-text-2);
+}
+
+.assistant__icon--send {
+  color: var(--sap-primary);
+}
+
+.assistant__icon.is-on {
+  color: var(--sap-primary);
+  background: var(--sap-primary-soft);
+  border-radius: var(--sap-radius-sm);
+}
+
+.assistant__icon :deep(.is-spin) {
+  animation: assistant-spin 1s linear infinite;
+}
+
+@keyframes assistant-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .assistant__file-input {
@@ -1361,7 +1398,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: var(--sap-gap);
-  padding: var(--sap-gap) var(--sap-pad) 0;
+  padding: 8px 8px 0;
 }
 
 .assistant__running {
