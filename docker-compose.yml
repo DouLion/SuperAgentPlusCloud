@@ -32,7 +32,8 @@ services:
     # 把宿主机的 GPU 分给容器（vLLM 需要）
     gpus: all
     ports:
-      - "8787:8787"   # Center
+      - "8787:8787"   # Center（HTTP，健康检查与兼容用）
+      - "8443:8443"   # Center（HTTPS，录音 getUserMedia 必需）
       - "5433:5432"   # PostgreSQL（宿主机 5433，避开可能已有的 5432）
       - "8786:8000"   # vLLM（ASR / embedding）
     environment:
@@ -43,6 +44,10 @@ services:
       SAP_CENTER_DB: postgres://sap:sap@127.0.0.1:5432/sap
       SAP_WEB_DIST: /app/web/dist
       SAP_AGENT_ROOT: /opt/agent
+      # HTTPS：证书目录（mkcert 生成，宿主机 ./certs 挂进来）。
+      # 录音用 getUserMedia，非 localhost 访问必须走 HTTPS，否则浏览器拒绝麦克风。
+      SAP_CENTER_TLS_DIR: /app/certs
+      SAP_CENTER_TLS_PORT: "8443"
       # SAP 数据根：pgdata / backup / logs / initdb / scripts
       SAP_DATA_ROOT: /sap
       SAP_PGDATA: /sap/pgdata
@@ -70,6 +75,8 @@ services:
       - ./client:/app/client
       - ./mcp-center:/app/mcp-center
       - ./web/dist:/app/web/dist
+      # 本地 HTTPS 证书（mkcert 生成；不存在时 Center 自动只用 HTTP）
+      - ./certs:/app/certs:ro
       # ── SAP 数据：三个独立挂载 ──
       # PostgreSQL 数据（单独映射，便于独立备份/迁移）
       - ${SAP_PGDATA_HOST:-D:/TzxProject/Dats/SAP/pgdata}:/sap/pgdata

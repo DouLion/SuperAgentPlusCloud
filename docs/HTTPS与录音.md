@@ -1,0 +1,149 @@
+# HTTPS 与录音
+
+## 1. 为什么必须有 HTTPS
+
+录音功能（会议记录、看板娘语音）用浏览器的 `navigator.mediaDevices.getUserMedia()`。浏览器只在**安全上下文**里允许调用它：
+
+| 访问方式 | 安全上下文 | 麦克风 |
+|---|---|---|
+| `http://localhost:8787` | ✅ 是（localhost 例外） | ✅ 可用 |
+| `http://127.0.0.1:8787` | ✅ 是 | ✅ 可用 |
+| `http://192.168.0.7:8787` | ❌ 否 | ❌ **被拒绝** |
+| `http://sap.example.com` | ❌ 否 | ❌ **被拒绝** |
+| `https://192.168.0.7:8443` | ✅ 是 | ✅ 可用 |
+
+也就是说：**只要不是在本机用 localhost 访问，就必须上 HTTPS**，否则录音按钮点了没反应，或者直接报 `NotAllowedError`。
+
+## 2. 方案：mkcert
+
+[mkcert](https://github.com/FiloSottile/mkcert) 生成本地受信任的证书：
+
+- 它先建一个**本地 CA**，装进系统信任库（Windows 证书库 + Java 信任库）
+- 再用这个 CA 签发证书，浏览器认为是可信证书，不会弹警告
+
+比自签证书好的地方：自签证书浏览器不认，每次都要点「继续访问」，而 `getUserMedia` 在不信任的证书下仍然会被拒绝。
+
+## 3. 一次性设置
+
+```powershell
+npm run certs
+```
+
+它会：
+
+1. 检查 `mkcert`（没装就用 winget 装）
+2. `mkcert -install` 把本地 CA 装进信任库（**只需一次**，会弹 UAC）
+3. 为 `localhost`、`127.0.0.1`、`::1` 和**本机所有局域网 IP** 生成证书到 `certs/`
+
+生成结果：
+
+```
+certs/
+├── center.crt        # 证书
+├── center-key.pem    # 私钥
+└── rootCA.pem        # 根证书（Firefox 需要手动导入）
+```
+
+想给域名或其他 IP 用，加参数：
+
+```powershell
+pwsh -File scripts/mkcert-setup.ps1 -ExtraHosts "sap.example.com","10.0.0.5"
+```
+
+## 4. 使用
+
+重启 Center 后自动启用 HTTPS：
+
+```powershell
+docker compose restart center
+# 或本机：npm run center
+```
+
+启动日志会打印：
+
+```
+Center 已启动：http://0.0.0.0:8787
+HTTPS 已启用：https://0.0.0.0:8443（证书目录 /app/certs）
+录音需要安全上下文：请用 https:// 地址访问，或 localhost
+HTTPS 监听：0.0.0.0:8443
+```
+
+然后访问：
+
+```
+https://localhost:8443/sap-cloud/
+https://192.168.0.7:8443/sap-cloud/     ← 局域网其它设备用这个，录音可用
+```
+
+### 端口分工
+
+| 端口 | 协议 | 用途 |
+|---|---|---|
+| `8787` | HTTP | 健康检查、脚本调用、兼容旧地址 |
+| `8443` | HTTPS | **浏览器访问用这个**，录音需要 |
+
+两个端口共用同一套路由与数据库，只是多一层 TLS。
+
+## 5. 浏览器差异
+
+| 浏览器 | 是否需要额外操作 |
+|---|---|
+| Chrome / Edge | 不用。用 Windows 证书库，`mkcert -install` 后立刻生效 |
+| Firefox | **需要**。它用自己的证书库：设置 → 隐私与安全 → 证书 → 查看证书 → 证书颁发机构 → 导入 → 选 `certs/rootCA.pem` |
+| 手机（iOS/Android） | 需要把 `rootCA.pem` 装到设备上并设为信任（iOS 还要在「证书信任设置」里打开） |
+
+## 6. 配置项
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `SAP_CENTER_TLS_DIR` | `<仓库根>/certs` | 证书目录，需含 `center.crt` 与 `center-key.pem` |
+| `SAP_CENTER_TLS_PORT` | `8443` | HTTPS 端口 |
+| `SAP_CENTER_HTTPS` | 自动 | 设为 `0` / `false` / `off` / `no` 可强制只用 HTTP |
+
+**证书缺失时不会报错**：只要 `center.crt` 或 `center-key.pem` 缺一个，Center 就继续用纯 HTTP，并在日志里说明原因。这样新机器没生成证书也能正常启动。
+
+## 7. 安全提醒
+
+- `certs/` 已在 `.gitignore` 里，**私钥绝不入库**
+- `rootCA.pem` 是本机 CA 的根证书。谁拿到它，谁就能为你的机器签发任意域名的可信证书。**不要提交、不要外发**
+- 这套证书只适合内网/开发环境。对外发布请用正式证书（Let's Encrypt 等）
+- 证书有效期到 2029-03-25，过期后重跑 `npm run certs`
+
+## 8. 排错
+
+**录音按钮没反应 / 报 `NotAllowedError`**
+
+1. 确认地址栏是 `https://` 且是锁头，不是「不安全」
+2. 确认用的不是局域网 IP + HTTP
+3. Firefox 用户：确认导入了 `rootCA.pem`
+
+**地址栏显示「不安全」或证书错误**
+
+- Chrome/Edge：确认 `mkcert -install` 执行过（会弹 UAC，要点「是」）
+- 换了网卡/IP 后：证书里没有新 IP，重跑 `npm run certs`
+- 证书过期：重跑 `npm run certs`
+
+**Center 日志显示「HTTPS 未启用」**
+
+- 看日志里的原因（缺哪个文件）
+- 确认 `certs/center.crt` 与 `certs/center-key.pem` 都在
+- 容器部署时确认 `certs` 挂载进去了（`docker compose config` 能看到 `source: .../certs`）
+
+**验证证书链**
+
+```powershell
+# 用 mkcert 的 CA 校验，authorized 应为 true
+node -e "const https=require('https'),fs=require('fs');https.get({host:'127.0.0.1',port:8443,path:'/sap-cloud/api/healthz',ca:fs.readFileSync('certs/rootCA.pem'),servername:'localhost'},r=>{console.log(r.statusCode);r.resume()})"
+```
+
+> 注意：Node.js 默认**不用** Windows 证书库（它用自己的 CA 列表），所以 Node 脚本要显式传 `ca`。浏览器会用系统证书库，不需要额外参数。
+
+## 9. 相关文件
+
+| 文件 | 作用 |
+|---|---|
+| `scripts/mkcert-setup.ps1` | 安装 mkcert、装 CA、生成证书 |
+| `center/src/http/tls.mjs` | TLS 配置解析（路径、启用条件、降级原因） |
+| `center/src/http/server.mjs` | `createServer(db, { tls })` 支持 HTTPS |
+| `center/bin/center.mjs` | 同时监听 HTTP 与 HTTPS |
+| `center/test/tls.test.mjs` | 配置解析测试（7 个） |

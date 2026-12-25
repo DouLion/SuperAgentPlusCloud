@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import { webDist } from '../config.mjs';
 import { ROUTES as PROJECT_ROUTES } from './routes/projects.mjs';
@@ -548,7 +549,13 @@ async function handleApiRequest(req, res, routes, db, url, pathForMessage) {
 export function createServer(db, options = {}) {
   const routes = options.routes ?? ROUTES;
 
-  return http.createServer(async (req, res) => {
+  // TLS：传了 { tls: { cert, key } } 就建 HTTPS 服务，否则保持 HTTP。
+  // 录音（getUserMedia）需要安全上下文，见 src/http/tls.mjs。
+  const tls = options.tls && options.tls.cert && options.tls.key ? options.tls : null;
+  const createHttpServer = tls ? https.createServer : http.createServer;
+  const serverOptions = tls ? { cert: tls.cert, key: tls.key } : undefined;
+
+  return createHttpServer(serverOptions, async (req, res) => {
     try {
       const rawUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
       const { pathname } = rawUrl;

@@ -17,6 +17,7 @@
     "db:init": "node center/src/init-db.mjs",
     "db:doctor": "node center/bin/db-doctor.mjs",
     "db:smoke": "node center/test/db-smoke.mjs",
+    "certs": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/mkcert-setup.ps1",
     "init:project": "node scripts/init-project-agents.mjs",
     "memory:validate": "node scripts/memory-policy.mjs validate",
     "memory:render": "node scripts/memory-policy.mjs render",

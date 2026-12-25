@@ -21,3 +21,8 @@ agent/
 
 # 设计技能的工作目录（方向单、截图、报告）
 .taste-skill/
+
+# 本地 HTTPS 证书（mkcert 生成，含私钥，绝不入库）
+certs/
+*.pem
+!docs/**/*.pem
