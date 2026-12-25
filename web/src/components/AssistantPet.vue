@@ -49,6 +49,7 @@ const panelRef = ref(null);
 const panelPos = ref(readPanelPos());
 const panelDragging = ref(false);
 const panelDragStart = ref({ x: 0, y: 0, left: 0, top: 0 });
+const maximized = ref(false);
 
 function readPanelPos() {
   try {
@@ -72,11 +73,37 @@ function savePanelPos(pos) {
   }
 }
 
-const panelStyle = computed(() =>
-  panelPos.value
-    ? { left: `${panelPos.value.left}px`, top: `${panelPos.value.top}px`, right: 'auto', bottom: 'auto' }
-    : {},
-);
+const panelStyle = computed(() => {
+  const pos = panelPos.value
+    ? {
+        left: `${panelPos.value.left}px`,
+        top: `${panelPos.value.top}px`,
+        right: 'auto',
+        bottom: 'auto',
+      }
+    : {};
+  if (!maximized.value) return pos;
+  return {
+    ...pos,
+    width: 'min(800px, calc(100vw - 32px))',
+    height: 'min(800px, calc(100vh - 120px))',
+  };
+});
+
+// 最大化后可能顶出屏幕：按新尺寸把位置夹回来
+function toggleMaximize() {
+  maximized.value = !maximized.value;
+  if (!maximized.value) return;
+  nextTick(() => {
+    if (!panelPos.value) return;
+    const w = panelRef.value?.offsetWidth ?? 800;
+    const h = panelRef.value?.offsetHeight ?? 800;
+    savePanelPos({
+      left: Math.min(Math.max(panelPos.value.left, 8), Math.max(8, window.innerWidth - w - 8)),
+      top: Math.min(Math.max(panelPos.value.top, 8), Math.max(8, window.innerHeight - h - 8)),
+    });
+  });
+}
 
 // 按住标题栏拖整个面板；点到按钮 / 输入框 / 聊天文字不拖
 const NO_DRAG = 'button, a, input, textarea, select, .el-select, .el-input, .el-textarea, .el-tag, .el-pagination, .assistant__list';
@@ -896,6 +923,9 @@ onBeforeUnmount(() => {
     <div class="assistant__actions">
       <el-button size="small" text :disabled="busy" @click="newSession">新会话</el-button>
       <el-button size="small" text @click="clearChat">清空</el-button>
+      <el-button size="small" type="primary" plain @click="toggleMaximize">
+        {{ maximized ? '缩小' : '最大化' }}
+      </el-button>
       <el-button size="small" text @click="open = false">收起</el-button>
     </div>
 
@@ -919,8 +949,7 @@ onBeforeUnmount(() => {
       <div class="assistant__input-row">
         <el-button
           class="assistant__icon"
-          size="small"
-          text
+          plain
           title="附件"
           :disabled="busy"
           @click="pickFile"
@@ -939,8 +968,6 @@ onBeforeUnmount(() => {
         <el-button
           v-if="busy"
           class="assistant__icon"
-          size="small"
-          text
           type="danger"
           title="停止"
           @click="stopRun"
@@ -950,9 +977,8 @@ onBeforeUnmount(() => {
         <el-button
           v-else
           class="assistant__icon"
-          :class="{ 'is-on': listening || transcribing }"
-          size="small"
-          text
+          :type="listening || transcribing ? 'primary' : 'default'"
+          :plain="!(listening || transcribing)"
           :title="transcribing ? '转写中…' : listening ? '停止语音' : '语音输入'"
           :disabled="busy"
           @click="toggleVoice"
@@ -964,8 +990,6 @@ onBeforeUnmount(() => {
         </el-button>
         <el-button
           class="assistant__icon assistant__icon--send"
-          size="small"
-          text
           type="primary"
           title="发送"
           @click="send"
@@ -981,7 +1005,6 @@ onBeforeUnmount(() => {
         accept=".docx,.txt,.md,.markdown,.json,.csv,.log,.yaml,.yml,.png,.jpg,.jpeg,.webp,.gif,.bmp"
         @change="onFileChange"
       >
-      <div class="assistant__foot muted">Enter 发送 · Shift+Enter 换行 · 可拖拽/粘贴文件</div>
     </div>
   </section>
 </template>
@@ -1395,20 +1418,21 @@ onBeforeUnmount(() => {
   font-size: var(--sap-font-sm);
 }
 
+/* 输入框里的图标按钮：给足尺寸 + 对比色，别缩成小灰点 */
 .assistant__icon {
   flex: 0 0 auto;
-  padding: 4px;
-  color: var(--sap-text-2);
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 18px;
 }
 
 .assistant__icon--send {
-  color: var(--sap-primary);
+  width: 48px;
 }
 
-.assistant__icon.is-on {
-  color: var(--sap-primary);
-  background: var(--sap-primary-soft);
-  border-radius: var(--sap-radius-sm);
+.assistant__icon :deep(.el-icon) {
+  font-size: 18px;
 }
 
 .assistant__icon :deep(.is-spin) {
@@ -1423,10 +1447,6 @@ onBeforeUnmount(() => {
 
 .assistant__file-input {
   display: none;
-}
-
-.assistant__foot {
-  font-size: var(--sap-font-xs);
 }
 
 @media (max-width: 768px) {
