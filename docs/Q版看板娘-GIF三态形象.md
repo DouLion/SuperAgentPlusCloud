@@ -92,6 +92,28 @@ python docs/Q版看板娘-做GIF.py 输出.gif --kind busy --src 抵下巴.png -
 python docs/Q版看板娘-做GIF.py 输出.gif --kind done --src 拽.png
 ```
 
+## 以后换图怎么换（只动资源，不写代码）
+
+文件名是代码里写死的，**换图必须沿用原名**，否则页面加载不到：
+
+| 状态 | 鲸鱼娘（醒目主题） | 小太阳娘（护眼主题） |
+|---|---|---|
+| 没事 | `mascot-idle.gif` | `mascot-claude-idle.gif` |
+| 干活 | `mascot-busy.gif` | `mascot-claude-busy.gif` |
+| 干完 | `mascot-done.gif` | `mascot-claude-done.gif` |
+
+步骤：
+
+1. 把新 GIF 按上面的名字覆盖 `web/public/pets/` 里的同名文件；
+2. 打开 `web/src/components/AssistantPetSprite.vue`，把 `ASSET_VERSION` 的数字 +1；
+3. `npm --prefix web run build`，让 `web/dist/pets/` 更新。
+
+第 2 步不能省：Center 给静态图发 `Cache-Control: public, max-age=3600`，
+不换 URL 的话浏览器会继续用旧图，最长一小时内看不到新图。
+
+图片规格不用卡死：代码里是 `object-fit: contain`，方图、竖图、横图都能放，
+只是角色会按长边缩放。建议还是 1:1、440×440 左右，跟现在一致。
+
 ## 相关文件
 
 | 文件 | 作用 |
