@@ -2,46 +2,53 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>Q 版看板娘 GIF 预览</title>
+<title>看板娘 GIF 全量预览（8 个角色 × 3 态）</title>
 <style>
-  :root { color-scheme: light; }
-  body { margin: 0; font: 15px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; background: #f5f4f1; color: #2b2b2b; }
-  header { padding: 28px 32px 8px; }
-  h1 { margin: 0 0 6px; font-size: 22px; }
-  p.sub { margin: 0; color: #6b6b6b; }
-  main { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; padding: 24px 32px 40px; }
-  figure { margin: 0; background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-  .stage { height: 300px; display: grid; place-items: center; border-radius: 8px;
-           background-image: linear-gradient(45deg, #e9e9e9 25%, transparent 25%, transparent 75%, #e9e9e9 75%),
-                             linear-gradient(45deg, #e9e9e9 25%, transparent 25%, transparent 75%, #e9e9e9 75%);
-           background-size: 20px 20px; background-position: 0 0, 10px 10px; background-color: #fff; }
-  .stage img { width: 260px; height: 260px; image-rendering: auto; }
-  figcaption { margin-top: 12px; }
-  figcaption b { display: block; font-size: 16px; }
-  figcaption span { color: #777; font-size: 13px; }
-  code { background: #f0efec; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  body { margin: 0; font: 14px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; background: #f5f1ea; color: #2e2a24; }
+  h1 { font-size: 18px; margin: 20px 24px 4px; }
+  p.sub { margin: 0 24px 16px; color: #5b5247; }
+  .char { margin: 0 24px 20px; background: #fdfbf6; border-radius: 10px; padding: 12px 16px; }
+  .char h2 { font-size: 15px; margin: 0 0 8px; color: #2e2a24; }
+  .char h2 span { color: #8a8273; font-weight: 400; font-size: 13px; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stage { height: 190px; display: grid; place-items: center; border-radius: 6px;
+           background-image: linear-gradient(45deg,#ececec 25%,transparent 25%,transparent 75%,#ececec 75%),
+                             linear-gradient(45deg,#ececec 25%,transparent 25%,transparent 75%,#ececec 75%);
+           background-size: 16px 16px; background-position: 0 0, 8px 8px; background-color: #fff; }
+  .stage img { width: 160px; height: 160px; }
+  .cap { font-size: 12px; color: #8a8273; margin-top: 4px; text-align: center; }
+  code { background: #f0ece2; padding: 1px 5px; border-radius: 4px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Q 版看板娘 GIF 预览</h1>
-  <p class="sub">左三鲸鱼娘 · 右三小太阳娘；棋盘格是透明背景。循环 6 秒、60 帧、440×440。
-     打瞌睡有忽大忽小的鼻涕泡和 Zzz，思考在「抵下巴」和「挠头」两个造型之间切换并顶一个问号，完成时笑得邪魅、星星环绕。</p>
-</header>
-<main>
-  <figure><div class="stage"><img src="/pets/mascot-idle.gif" alt="鲸鱼娘 打瞌睡"></div>
-    <figcaption><b>鲸鱼娘 · 打瞌睡</b><span>没事的时候 · <code>mascot-idle.gif</code></span></figcaption></figure>
-  <figure><div class="stage"><img src="/pets/mascot-busy.gif" alt="鲸鱼娘 思考"></div>
-    <figcaption><b>鲸鱼娘 · 努力思考</b><span>干活的时候 · <code>mascot-busy.gif</code></span></figcaption></figure>
-  <figure><div class="stage"><img src="/pets/mascot-done.gif" alt="鲸鱼娘 自信"></div>
-    <figcaption><b>鲸鱼娘 · 拽拽自信</b><span>活干完了 · <code>mascot-done.gif</code></span></figcaption></figure>
-
-  <figure><div class="stage"><img src="/pets/mascot-claude-idle.gif" alt="小太阳娘 打瞌睡"></div>
-    <figcaption><b>小太阳娘 · 打瞌睡</b><span>没事的时候 · <code>mascot-claude-idle.gif</code></span></figcaption></figure>
-  <figure><div class="stage"><img src="/pets/mascot-claude-busy.gif" alt="小太阳娘 思考"></div>
-    <figcaption><b>小太阳娘 · 努力思考</b><span>干活的时候 · <code>mascot-claude-busy.gif</code></span></figcaption></figure>
-  <figure><div class="stage"><img src="/pets/mascot-claude-done.gif" alt="小太阳娘 自信"></div>
-    <figcaption><b>小太阳娘 · 拽拽自信</b><span>活干完了 · <code>mascot-claude-done.gif</code></span></figcaption></figure>
-</main>
+<h1>看板娘 GIF 全量预览</h1>
+<p class="sub">8 个角色 × 3 态 = 24 个 GIF。棋盘格是透明背景；每格下方是文件名。</p>
+<div id="app"></div>
+<script>
+// 本地预览用相对路径；放到 web/dist 下时会自动走 /sap-cloud/ 前缀。
+const BASE = location.pathname.includes('/sap-cloud/') ? '/sap-cloud/pets/' : '/pets/';
+const CHARS = [
+  ['whale',  '鲸鱼娘',   'DeepSeek'],
+  ['claude', '小太阳娘', 'Claude'],
+  ['gemini', '星芒娘',   'Gemini'],
+  ['kimi',   '月见娘',   'Kimi'],
+  ['glm',    '图谱娘',   'GLM / 智谱'],
+  ['grok',   '斜线娘',   'Grok'],
+  ['openai', '结绳娘',   'OpenAI'],
+  ['chatgpt','对话娘',   'ChatGPT'],
+];
+const STATES = [['idle', '没事 / 打瞌睡'], ['busy', '干活 / 思考'], ['done', '干完 / 拽拽']];
+const app = document.getElementById('app');
+for (const [id, name, brand] of CHARS) {
+  const box = document.createElement('div');
+  box.className = 'char';
+  box.innerHTML = '<h2>' + name + ' <span>' + brand + '</span></h2>' +
+    '<div class="row">' + STATES.map(([st, label]) =>
+      '<div><div class="stage"><img src="' + BASE + 'mascot-' + id + '-' + st + '.gif?v=2" alt=""></div>' +
+      '<div class="cap">' + label + ' · <code>mascot-' + id + '-' + st + '.gif</code></div></div>'
+    ).join('') + '</div>';
+  app.appendChild(box);
+}
+</script>
 </body>
 </html>

@@ -10,7 +10,36 @@ import { currentTheme } from '../theme.js';
 
 // 资源版本号：换 web/public/pets 里的图之后，把这个数字 +1，
 // 浏览器就会重新取图（Center 给静态图发了 max-age=3600，不加版本号会看到旧图）。
-const ASSET_VERSION = 1;
+const ASSET_VERSION = 2;
+
+// 看板娘角色：主题是默认值，localStorage['sap.pet.character'] 可以覆盖。
+// 换角色不用改代码——把下面的名字写进 localStorage 即可（名字对应
+// web/public/pets/mascot-<角色>-<状态>.gif）。
+const THEME_CHARACTER = {
+  paper: 'claude',      // 护眼：暖色小太阳娘
+  contrast: 'whale',    // 醒目：蓝白鲸鱼娘
+};
+const CHARACTER_KEY = 'sap.pet.character';
+
+const CHARACTER_ALIASES = {
+  deepseek: 'whale',
+  'deep seek': 'whale',
+  'open-ai': 'openai',
+  zhipu: 'glm',
+  'z.ai': 'glm',
+  zai: 'glm',
+};
+
+function readCharacter() {
+  let raw = '';
+  try {
+    raw = (localStorage.getItem(CHARACTER_KEY) || '').trim().toLowerCase();
+  } catch {
+    // 隐私模式下 localStorage 不可用，用主题默认值
+  }
+  if (!raw) return '';
+  return CHARACTER_ALIASES[raw] || raw;
+}
 
 const props = defineProps({
   // sleep | idle | busy | happy
@@ -28,8 +57,8 @@ const MOOD_TO_STATE = {
 
 const src = computed(() => {
   const state = MOOD_TO_STATE[props.mood] || 'idle';
-  const who = currentTheme.value === 'contrast' ? '' : 'claude-';
-  return `${import.meta.env.BASE_URL}pets/mascot-${who}${state}.gif?v=${ASSET_VERSION}`;
+  const who = readCharacter() || THEME_CHARACTER[currentTheme.value] || 'claude';
+  return `${import.meta.env.BASE_URL}pets/mascot-${who}-${state}.gif?v=${ASSET_VERSION}`;
 });
 
 const sizePx = computed(() => `${props.size}px`);
