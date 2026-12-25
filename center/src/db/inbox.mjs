@@ -278,7 +278,9 @@ function buildImpactsToCheck(db, { scope, limit, offset, names }) {
   const params = clause?.params ?? [];
   const total = countSql(
     db,
-    `${IMPACT_SCOPE_SQL} WHERE assessment_status = 'to_check'${where}`,
+    // 再包一层：scope_project_id 是 IMPACT_SCOPE_SQL 的 SELECT 别名，
+    // 不能在同一层 WHERE 里引用（PostgreSQL 报 column does not exist）。
+    `SELECT * FROM (${IMPACT_SCOPE_SQL}) WHERE assessment_status = 'to_check'${where}`,
     params,
   );
   const rows = db.prepare(

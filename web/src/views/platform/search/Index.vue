@@ -5,11 +5,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { api, errorMessage } from '../../api.js';
-import { itemTarget, shortId8 } from '../../nav.js';
-import { copyText } from '../../ids.js';
-import EmptyState from '../../components/EmptyState.vue';
-import { loadProjectOptions } from '../../project-list.js';
+import { api, errorMessage } from '../../../api.js';
+import { itemTarget, shortId8 } from '../../../nav.js';
+import { copyText } from '../../../ids.js';
+import EmptyState from '../../../components/EmptyState.vue';
+import { loadProjectOptions } from '../../../project-list.js';
 
 const route = useRoute();
 const router = useRouter();

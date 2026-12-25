@@ -137,14 +137,11 @@ const activeMenu = computed(() => {
   const PLATFORM_SECTIONS = new Set([
     'platform-overview', 'platform-timeline', 'consensus', 'members', 'llm-models',
     'relay-grants', 'relay-token', 'ip-guard', 'settings',
+    // 跨项目页（原顶层页，已归位到 /platform/<域>）
+    'search', 'agents', 'global-reviews', 'feedback', 'workload-overview',
+    'platform-memory-overview',
   ]);
   if (PLATFORM_SECTIONS.has(name)) return name;
-  if (name === 'today') return 'today';
-  if (name === 'inbox') return 'inbox';
-  if (name === 'search') return 'search';
-  if (name === 'global-reviews') return 'global-reviews';
-  if (name === 'agents') return 'agents';
-  if (name === 'feedback') return 'feedback';
   if (name === 'setup') return 'setup';
   if (path === '/project' || path.startsWith('/project/')) {
     // 详情页归属到它的列表子域

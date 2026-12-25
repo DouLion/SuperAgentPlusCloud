@@ -208,7 +208,10 @@ function countPendingImpacts(db, scope) {
   const filter = scopeFilter(scope, 'scope_project_id');
   return countSql(
     db,
-    `${IMPACT_SCOPE_SQL} WHERE assessment_status = 'to_check' AND ${filter.clause}`,
+    // 必须再包一层：scope_project_id 是 IMPACT_SCOPE_SQL 的 SELECT 别名，
+    // 在定义它的同一层 WHERE 里引用不合法（PostgreSQL 报 column does not exist，
+    // SQLite 恰好允许，所以测试没暴露出来）。
+    `SELECT * FROM (${IMPACT_SCOPE_SQL}) WHERE assessment_status = 'to_check' AND ${filter.clause}`,
     filter.params,
   );
 }

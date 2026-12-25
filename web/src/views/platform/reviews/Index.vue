@@ -7,7 +7,7 @@
 // - 深链 ?project_id=all&status=&submitter=&sort=&include_history=；
 // - 点行进 /project/:id/review/:submissionId（行内 href 优先）。
 // 行集、筛选、分页与空/加载/错误态全部由 Reviews.vue 负责，本文件只做路由壳。
-import Reviews from '../project/execution/reviews.vue';
+import Reviews from '../../project/execution/reviews.vue';
 </script>
 
 <template>

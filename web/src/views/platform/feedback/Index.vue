@@ -10,14 +10,14 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { api, errorMessage } from '../../api.js';
-import { useActor } from '../../actor.js';
-import { formatTime } from '../../status.js';
-import { go, shortId8 } from '../../nav.js';
-import { copyText } from '../../ids.js';
-import EmptyState from '../../components/EmptyState.vue';
-import FeedbackDialog from '../../components/FeedbackDialog.vue';
-import { loadProjectOptions } from '../../project-list.js';
+import { api, errorMessage } from '../../../api.js';
+import { useActor } from '../../../actor.js';
+import { formatTime } from '../../../status.js';
+import { go, shortId8 } from '../../../nav.js';
+import { copyText } from '../../../ids.js';
+import EmptyState from '../../../components/EmptyState.vue';
+import FeedbackDialog from '../../../components/FeedbackDialog.vue';
+import { loadProjectOptions } from '../../../project-list.js';
 
 const route = useRoute();
 const router = useRouter();

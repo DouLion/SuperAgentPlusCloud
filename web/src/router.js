@@ -56,13 +56,13 @@ import PlatformToken from './views/platform/relay/token.vue';
 import IpGuard from './views/platform/relay/ip-guard.vue';
 import Settings from './views/platform/setting/Index.vue';
 
-import Today from './views/global/today.vue';
-import Inbox from './views/global/inbox.vue';
-import Search from './views/global/search.vue';
-import Agents from './views/global/agents.vue';
-import WorkloadOverview from './views/global/workload.vue';
-import Feedback from './views/global/feedback.vue';
-import GlobalReviews from './views/global/reviews.vue';
+import Today from './views/project/overview/today.vue';
+import Inbox from './views/project/overview/inbox.vue';
+import Search from './views/platform/search/Index.vue';
+import Agents from './views/platform/agents/Index.vue';
+import WorkloadOverview from './views/platform/overview/workload.vue';
+import Feedback from './views/platform/feedback/Index.vue';
+import GlobalReviews from './views/platform/reviews/Index.vue';
 
 import Login from './views/system/login.vue';
 import Setup from './views/system/setup.vue';
@@ -97,14 +97,18 @@ const routes = [
   { path: '/platform/memory/shared', name: 'platform-memory-shared', component: PlatformMemoryShared, meta: { title: 'L7 跨项目共享记忆' } },
   { path: '/platform/memory/evidence', name: 'platform-memory-evidence', component: PlatformMemoryEvidence, meta: { title: 'L8 证据层' } },
 
-  // ── 全局页：跨项目，深链直接可用 ────────────────────────────────────────
-  { path: '/today', name: 'today', component: Today, meta: { title: '今日待办' } },
-  { path: '/inbox', name: 'inbox', component: Inbox, meta: { title: '收件箱' } },
-  { path: '/search', name: 'search', component: Search, meta: { title: '全局搜索' } },
-  { path: '/agents', name: 'agents', component: Agents, meta: { title: '主体与在线状态' } },
-  { path: '/workload', name: 'workload-overview', component: WorkloadOverview, meta: { title: '跨项目负载' } },
-  { path: '/reviews', name: 'global-reviews', component: GlobalReviews, meta: { title: '评审工作台' } },
-  { path: '/feedback', name: 'feedback', component: Feedback, meta: { title: '反馈与迭代' } },
+  // ── 统一前缀：所有页面只允许 /platform/<域>/<子域> 或 /project/<域>/<子域> ──
+  // 以前有一批顶层页（/today、/inbox、/search…），地址不成体系、也无法表达归属。
+  // 现在全部归位，旧路径在文件末尾的 redirect 表里保留，深链不会 404：
+  //   项目侧（需要 project_id）：today / inbox
+  //   平台侧（跨项目）        ：search / agents / workload / reviews / feedback
+
+  // 平台侧：跨项目页
+  { path: '/platform/search', name: 'search', component: Search, meta: { title: '全局搜索' } },
+  { path: '/platform/agents', name: 'agents', component: Agents, meta: { title: '主体与在线状态' } },
+  { path: '/platform/overview/workload', name: 'workload-overview', component: WorkloadOverview, meta: { title: '跨项目负载' } },
+  { path: '/platform/reviews', name: 'global-reviews', component: GlobalReviews, meta: { title: '评审工作台' } },
+  { path: '/platform/feedback', name: 'feedback', component: Feedback, meta: { title: '反馈与迭代' } },
 
   // ── 项目侧：/project/<域>/<子域>?project_id=xxx ─────────────────────────
   // project_id 一律走 query：切换项目只换参数，URL 可分享、刷新不丢项目。
@@ -112,6 +116,8 @@ const routes = [
 
   // 总览
   { path: '/project/overview/dashboard', name: 'dashboard', component: Dashboard, meta: { title: '项目驾驶舱' } },
+  { path: '/project/overview/today', name: 'today', component: Today, meta: { title: '今日待办' } },
+  { path: '/project/overview/inbox', name: 'inbox', component: Inbox, meta: { title: '收件箱' } },
   { path: '/project/overview/timeline', name: 'timeline', component: Timeline, meta: { title: '事件时间线' } },
   { path: '/project/overview/insights', name: 'insights', component: Insights, meta: { title: '运营洞察' } },
 
@@ -227,6 +233,24 @@ const routes = [
   })),
 
   // 兜底：未匹配的地址就是 404，不静默跳平台总览
+  // 旧顶层页重定向：/today 等不再作为独立地址，统一归到 /platform 或 /project 下。
+  ...[
+    ['today', 'project/overview/today'],
+    ['inbox', 'project/overview/inbox'],
+    ['search', 'platform/search'],
+    ['agents', 'platform/agents'],
+    ['workload', 'platform/overview/workload'],
+    ['reviews', 'platform/reviews'],
+    ['feedback', 'platform/feedback'],
+  ].map(([from, to]) => ({
+    path: `/${from}`,
+    redirect: (to2) => ({
+      path: `/${to}`,
+      // 项目侧页面需要保留 project_id，否则跳过去拿不到项目。
+      query: to2.query?.project_id ? { project_id: String(to2.query.project_id) } : {},
+    }),
+  })),
+
   {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
@@ -249,6 +273,7 @@ router.beforeEach((to) => {
     return { name: 'login', query: { redirect: to.fullPath } };
   }
   if (token && to.name === 'login') {
+    // 登录后回项目侧今日待办（today 已归到 /project/overview/today）。
     return { name: 'today' };
   }
   // 保留字：任何项目侧入口带 'platform'（路径段或 ?project_id=）都不许当项目渲染。

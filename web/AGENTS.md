@@ -312,10 +312,14 @@ PageShell（标题 + 右侧「保存」）
 ```text
 项目侧  /sap-cloud/project/<域>/<子域>?project_id=<项目ID>
 平台侧  /sap-cloud/platform/<域>[/<子域>]
-全局页  /sap-cloud/<页>          （today / inbox / search / agents / workload / reviews / feedback）
 系统页  /sap-cloud/<页>          （login / setup）
 ```
 
+- **不存在顶层业务页**。以前有 `/today`、`/inbox`、`/search` 等一批顶层页，地址既不成体系
+  也说不清归属，已全部归位：`today` / `inbox` 进项目侧（需要 `project_id`），
+  `search` / `agents` / `workload` / `reviews` / `feedback` 进平台侧。
+  旧路径在 `router.js` 末尾的 redirect 表里保留，深链不会 404。
+- 只有 `login` / `setup` 这类系统页留在顶层，因为它们不属于任何一侧。
 - 两级结构，不造第三级；项目 ID 一律走 query，不进路径（切项目只换参数，URL 可分享、刷新不丢项目）。
 - 项目侧与平台侧的 `<域>` / `<子域>` 一律 kebab-case 英文，与目录同名。
 - 新增页面必须在 `router.js` 注册并写 `meta.title`。
@@ -329,9 +333,10 @@ URL                                     文件
 /project/<域>/<子域>          →  web/src/views/project/<域>/<子域>.vue
 /platform/<域>                →  web/src/views/platform/<域>/Index.vue
 /platform/<域>/<子域>         →  web/src/views/platform/<域>/<子域>.vue
-/today 等全局页               →  web/src/views/global/<页>.vue
 /login、/setup、404 等        →  web/src/views/system/<页>.vue
 ```
+
+**没有 `views/global/`**：所有业务页都属于平台侧或项目侧，不存在「两边都不属于」的页面。
 
 三处必须同源，改一处就要改另外两处：
 
@@ -345,7 +350,8 @@ URL                                     文件
 - 旧路径必须保留重定向（`router.js` 末尾的 redirect 表），不允许旧链接直接 404。
 
 当前项目侧域（`path`）：`overview`、`requirements`、`execution`、`goals-consensus`、`design`、`delivery`、`memory`、`members`。
-当前平台侧域：`overview`、`timeline`、`consensus`、`members`、`llm`、`relay`、`memory`、`setting`。
+当前平台侧域：`overview`、`timeline`、`consensus`、`members`、`llm`、`relay`、`memory`、`setting`、
+`search`、`agents`、`reviews`、`feedback`。
 
 ### 6.3 记忆域的子域 = 记忆分层（两侧一致）
 

@@ -239,6 +239,30 @@ export function globalNavGroups() {
       items: [],
     },
     {
+      title: '待办',
+      icon: 'Bell',
+      route: 'workload-overview',
+      items: [
+        { name: 'workload-overview', path: 'overview/workload', title: '跨项目负载' },
+        { name: 'global-reviews', path: 'reviews', title: '评审工作台' },
+      ],
+    },
+    {
+      title: '检索',
+      icon: 'Search',
+      route: 'search',
+      items: [
+        { name: 'search', path: 'search', title: '全局搜索' },
+        { name: 'agents', path: 'agents', title: '主体与在线状态' },
+      ],
+    },
+    {
+      title: '反馈',
+      icon: 'ChatDotRound',
+      route: 'feedback',
+      items: [],
+    },
+    {
       title: '记忆',
       icon: 'Collection',
       items: [
@@ -273,6 +297,8 @@ export function projectNavGroups() {
       icon: 'HomeFilled',
       items: [
         { name: 'dashboard', path: 'dashboard', title: '项目驾驶舱' },
+        { name: 'today', path: 'today', title: '今日待办' },
+        { name: 'inbox', path: 'inbox', title: '收件箱' },
         { name: 'timeline', path: 'timeline', title: '事件时间线' },
         { name: 'insights', path: 'insights', title: '运营洞察' },
       ],

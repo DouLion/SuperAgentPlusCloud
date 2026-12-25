@@ -6,13 +6,13 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { api, errorMessage, getToken, setToken } from '../../api.js';
-import { formatTime } from '../../status.js';
-import { go } from '../../nav.js';
-import EmptyState from '../../components/EmptyState.vue';
-import IdText from '../../components/IdText.vue';
-import ProjectMetrics from '../../components/ProjectMetrics.vue';
-import { PRESENCE_TEXT, PRESENCE_TYPE, STUCK_KIND_TEXT } from '../../agents-meta.js';
+import { api, errorMessage, getToken, setToken } from '../../../api.js';
+import { formatTime } from '../../../status.js';
+import { go } from '../../../nav.js';
+import EmptyState from '../../../components/EmptyState.vue';
+import IdText from '../../../components/IdText.vue';
+import ProjectMetrics from '../../../components/ProjectMetrics.vue';
+import { PRESENCE_TEXT, PRESENCE_TYPE, STUCK_KIND_TEXT } from '../../../agents-meta.js';
 
 const ALL_PROJECTS = 'all';
 const STUCK_ORDER = ['lease_expiring', 'heartbeat_stale', 'review_overdue'];

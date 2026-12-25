@@ -5,14 +5,14 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { api, errorMessage } from '../../api.js';
-import { formatTime, statusText, statusType } from '../../status.js';
-import { go, itemTarget, shortId8 } from '../../nav.js';
-import { copyText } from '../../ids.js';
-import EmptyState from '../../components/EmptyState.vue';
-import ProjectMetrics from '../../components/ProjectMetrics.vue';
-import QuickChangeDialog from '../../components/QuickChangeDialog.vue';
-import { loadProjectOptions } from '../../project-list.js';
+import { api, errorMessage } from '../../../api.js';
+import { formatTime, statusText, statusType } from '../../../status.js';
+import { go, itemTarget, shortId8 } from '../../../nav.js';
+import { copyText } from '../../../ids.js';
+import EmptyState from '../../../components/EmptyState.vue';
+import ProjectMetrics from '../../../components/ProjectMetrics.vue';
+import QuickChangeDialog from '../../../components/QuickChangeDialog.vue';
+import { loadProjectOptions } from '../../../project-list.js';
 
 const route = useRoute();
 const router = useRouter();

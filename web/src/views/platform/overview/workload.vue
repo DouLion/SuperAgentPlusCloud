@@ -1,10 +1,10 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { api, errorMessage } from '../../api.js';
-import EmptyState from '../../components/EmptyState.vue';
-import IdText from '../../components/IdText.vue';
-import { go } from '../../nav.js';
+import { api, errorMessage } from '../../../api.js';
+import EmptyState from '../../../components/EmptyState.vue';
+import IdText from '../../../components/IdText.vue';
+import { go } from '../../../nav.js';
 
 const route = useRoute();
 const router = useRouter();

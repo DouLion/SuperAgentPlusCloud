@@ -403,7 +403,7 @@ function feedbackTarget(query = {}) {
   const next = { ...query };
   if (!isAll.value && projectId.value) next.project_id = projectId.value;
   const name = FEEDBACK_ROUTE_NAMES.find((item) => canRoute(item)) || '';
-  return name ? { name, query: next } : { path: '/feedback', query: next };
+  return name ? { name, query: next } : { path: '/platform/feedback', query: next };
 }
 
 function groupTarget(group) {
