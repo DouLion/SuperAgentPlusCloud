@@ -18,6 +18,7 @@ const props = defineProps({
 const route = useRoute();
 
 const POS_KEY = 'sap.assistant.pos';
+const POS_VERSION = 2;
 const SUPPORTED_EXT = ['docx', 'txt', 'md', 'markdown', 'json', 'csv', 'log', 'yaml', 'yml', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
 
 const open = ref(false);
@@ -53,7 +54,9 @@ function readPanelPos() {
   try {
     const raw = localStorage.getItem(PANEL_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
-    if (parsed && Number.isFinite(parsed.left) && Number.isFinite(parsed.top)) return parsed;
+    if (parsed && parsed.v === POS_VERSION && Number.isFinite(parsed.left) && Number.isFinite(parsed.top)) {
+      return parsed;
+    }
   } catch {
     // 忽略损坏的本地记录
   }
@@ -63,7 +66,7 @@ function readPanelPos() {
 function savePanelPos(pos) {
   panelPos.value = pos;
   try {
-    localStorage.setItem(PANEL_KEY, JSON.stringify(pos));
+    localStorage.setItem(PANEL_KEY, JSON.stringify({ ...pos, v: POS_VERSION }));
   } catch {
     // 位置存不下不影响使用
   }
@@ -75,10 +78,12 @@ const panelStyle = computed(() =>
     : {},
 );
 
-// 按住标题栏拖整个面板；点到按钮 / 输入框不拖
+// 按住标题栏拖整个面板；点到按钮 / 输入框 / 聊天文字不拖
+const NO_DRAG = 'button, a, input, textarea, select, .el-select, .el-input, .el-textarea, .el-tag, .el-pagination, .assistant__list';
+
 function onPanelPointerDown(event) {
   if (event.button !== 0) return;
-  if (event.target.closest('button, input, textarea, .el-select, .el-input, .el-textarea')) return;
+  if (event.target.closest(NO_DRAG)) return;
   const rect = panelRef.value?.getBoundingClientRect();
   if (!rect) return;
   panelDragging.value = true;
@@ -114,7 +119,10 @@ function readPos() {
   try {
     const raw = localStorage.getItem(POS_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
-    if (parsed && Number.isFinite(parsed.left) && Number.isFinite(parsed.top)) return parsed;
+    // 带版本：旧版本记的位置可能是在元素被拉宽时算出来的，直接弃用
+    if (parsed && parsed.v === POS_VERSION && Number.isFinite(parsed.left) && Number.isFinite(parsed.top)) {
+      return parsed;
+    }
   } catch {
     // 忽略损坏的本地记录
   }
@@ -124,7 +132,7 @@ function readPos() {
 function savePos(pos) {
   petPos.value = pos;
   try {
-    localStorage.setItem(POS_KEY, JSON.stringify(pos));
+    localStorage.setItem(POS_KEY, JSON.stringify({ ...pos, v: POS_VERSION }));
   } catch {
     // 位置存不下不影响使用
   }
@@ -689,7 +697,7 @@ onBeforeUnmount(() => {
         ref="petRef"
         class="pet"
         :class="{ 'pet--dragging': dragging }"
-        :style="petPos ? { left: `${petPos.left}px`, top: `${petPos.top}px` } : {}"
+        :style="petPos ? { left: `${petPos.left}px`, top: `${petPos.top}px`, right: 'auto', bottom: 'auto' } : {}"
         :title="busy ? 'AI 助手正在干活…' : 'AI 助手：点我聊聊'"
         @pointerdown="onPointerDown"
         @click="onPetClick"
@@ -724,6 +732,7 @@ onBeforeUnmount(() => {
     @dragover.prevent
     @drop.prevent="onDrop"
     @paste="onPaste"
+    @pointerdown="onPanelPointerDown"
   >
     <div class="assistant__chat">
       <div class="assistant__sessions">
@@ -741,6 +750,7 @@ onBeforeUnmount(() => {
             :value="one.session_id"
           />
         </el-select>
+        <el-icon class="assistant__grip" title="按住拖动面板"><Rank /></el-icon>
       </div>
 
       <div ref="listRef" class="assistant__list">
@@ -883,13 +893,13 @@ onBeforeUnmount(() => {
     </div>
     </div>
 
-    <div class="assistant__actions" @pointerdown="onPanelPointerDown">
+    <div class="assistant__actions">
       <el-button size="small" text :disabled="busy" @click="newSession">新会话</el-button>
       <el-button size="small" text @click="clearChat">清空</el-button>
       <el-button size="small" text @click="open = false">收起</el-button>
     </div>
 
-    <aside class="assistant__pet" title="按住拖动面板" @pointerdown="onPanelPointerDown">
+    <aside class="assistant__pet" title="按住拖动面板">
       <AssistantPetSprite :mood="mood" :size="176" />
       <span class="assistant__pet-label">{{ petLabel }}</span>
     </aside>
@@ -1159,6 +1169,12 @@ onBeforeUnmount(() => {
   font-size: var(--sap-font-xs);
   color: var(--sap-text-3);
   white-space: nowrap;
+}
+
+.assistant__grip {
+  flex: 0 0 auto;
+  cursor: move;
+  color: var(--sap-text-4);
 }
 
 .assistant__list {
