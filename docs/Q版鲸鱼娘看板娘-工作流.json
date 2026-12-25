@@ -1,0 +1,550 @@
+{
+  "last_node_id": 51,
+  "last_link_id": 21,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        320,
+        60
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "widgets_values": [
+        "z_image_turbo_bf16.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "ModelSamplingAuraFlow",
+      "pos": [
+        340,
+        0
+      ],
+      "size": [
+        300,
+        60
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ModelSamplingAuraFlow"
+      },
+      "widgets_values": [
+        3
+      ]
+    },
+    {
+      "id": 3,
+      "type": "CLIPLoader",
+      "pos": [
+        0,
+        120
+      ],
+      "size": [
+        320,
+        80
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "widgets_values": [
+        "qwen_3_4b.safetensors",
+        "lumina2"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "VAELoader",
+      "pos": [
+        0,
+        240
+      ],
+      "size": [
+        320,
+        60
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "widgets_values": [
+        "ae.safetensors"
+      ]
+    },
+    {
+      "id": 10,
+      "type": "CLIPTextEncode",
+      "pos": [
+        340,
+        120
+      ],
+      "size": [
+        460,
+        320
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 12
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            14
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "CLIPTextEncode"
+      },
+      "widgets_values": [
+        "【本次任务】画一张 Q 版角色全身立绘，透明背景：Q版蓝色鲸鱼娘坐在地上打瞌睡。双腿向前自然伸直并微微分开，身体松松地歪向一侧，头轻轻低垂，双眼完全闭合，嘴巴微微张开，两只手臂向前自然垂下、双手轻轻搭在自己并拢的膝盖上，身后鲸尾松松地绕在身侧。四分之三侧身朝向镜头，全身完整入画（必须包含鞋子与鲸尾）。纯白背景，画面里不要地面、不要影子、不要枕头、不要道具。\n\n【角色锁定·Q版大肥鱼】Q版蓝色鲸鱼娘，约三头身的圆润比例，大头小身材，整体轮廓柔软饱满。\n头发以深海蓝为主色，从发根深蓝渐变到发尾明亮海蓝与浅青蓝；额前层叠斜刘海，几束短发贴着圆脸向内弯，头顶翘起一根弧形呆毛；后发浓密修长，从肩背两侧垂下，末端散成微卷波浪发束。\n脸颊圆润，眼睛占脸部很大比例，深蓝外圈包亮蓝虹膜，瞳孔中有大小不同的白色与浅蓝高光；鼻子小巧，双颊淡粉，嘴巴小而精致。\n头戴拱起的白色层叠蕾丝女仆发箍，发箍两侧各系一枚亮蓝色小蝴蝶结；头侧一对向两边展开的鲸鱼鳍状耳朵，外侧深海蓝，内缘带白色波浪形褶边。\n身后一条厚实深蓝色鲸尾，从腰后向侧面弯起，末端分成两片圆润尾鳍，下侧颜色渐浅并带一点蓝紫。\n身穿深蓝与白色相间的女仆裙：内层白色高领衬衫有细密纵向褶裥和深色纽扣，领口系深蓝蝴蝶结，中央是一颗金边镶嵌的椭圆蓝宝石；外层深蓝短上衣收在腰间，泡泡袖，袖口露出白色蕾丝；腰前宽大白色围裙，边缘一圈细密荷叶边，正中印有小蓝鲸与水花图案；深蓝短裙向外撑开，裙摆下叠多层白色花边，裙面与袖口点缀细小金色十字星、针脚与浅金色蝴蝶结。\n腿上白色花边短袜，脚上圆头深蓝色玛丽珍鞋，鞋面各有一枚浅金色小蝴蝶结。\n配色以深海蓝、钴蓝、浅海蓝与白色为主，少量金色勾勒细节。\n\n【输出要求】只画一个角色、单幅画面：不要分栏、不要拼版、不要多视图并排、不要网格边框或格线、不要文字标注或箭头说明、不要水印、不要 UI 按钮或滚动条、不要角色设定表的版式。画风为精致的日系动漫 Q 版插画（干净的赛璐璐平涂 + 柔和渐变，清晰锐利的线稿）。\n"
+      ]
+    },
+    {
+      "id": 11,
+      "type": "ConditioningZeroOut",
+      "pos": [
+        820,
+        120
+      ],
+      "size": [
+        260,
+        60
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 14
+        }
+      ],
+      "outputs": [
+        {
+          "name": "CONDITIONING",
+          "type": "CONDITIONING",
+          "links": [
+            15
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ConditioningZeroOut"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 12,
+      "type": "EmptySD3LatentImage",
+      "pos": [
+        340,
+        500
+      ],
+      "size": [
+        300,
+        100
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            16
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "EmptySD3LatentImage"
+      },
+      "widgets_values": [
+        1024,
+        1024,
+        1
+      ]
+    },
+    {
+      "id": 20,
+      "type": "KSampler",
+      "pos": [
+        820,
+        320
+      ],
+      "size": [
+        340,
+        420
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 11
+        },
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "link": 14
+        },
+        {
+          "name": "negative",
+          "type": "CONDITIONING",
+          "link": 15
+        },
+        {
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 16
+        }
+      ],
+      "outputs": [
+        {
+          "name": "LATENT",
+          "type": "LATENT",
+          "links": [
+            17
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSampler"
+      },
+      "widgets_values": [
+        2001,
+        "randomize",
+        8,
+        1,
+        "res_multistep",
+        "simple",
+        1
+      ]
+    },
+    {
+      "id": 21,
+      "type": "VAEDecode",
+      "pos": [
+        1180,
+        320
+      ],
+      "size": [
+        260,
+        60
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "samples",
+          "type": "LATENT",
+          "link": 17
+        },
+        {
+          "name": "vae",
+          "type": "VAE",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            18,
+            19
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "widgets_values": []
+    },
+    {
+      "id": 30,
+      "type": "SaveImage",
+      "pos": [
+        1460,
+        240
+      ],
+      "size": [
+        320,
+        360
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 18
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "pet_color"
+      ]
+    },
+    {
+      "id": 50,
+      "type": "ImageScale",
+      "pos": [
+        1460,
+        640
+      ],
+      "size": [
+        320,
+        120
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": 19
+        }
+      ],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            20
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "widgets_values": [
+        "lanczos",
+        600,
+        600,
+        "center"
+      ]
+    },
+    {
+      "id": 51,
+      "type": "SaveImage",
+      "pos": [
+        1800,
+        640
+      ],
+      "size": [
+        320,
+        360
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 20
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "SaveImage"
+      },
+      "widgets_values": [
+        "pet_600"
+      ]
+    }
+  ],
+  "links": [
+    [
+      10,
+      1,
+      0,
+      2,
+      0,
+      "MODEL"
+    ],
+    [
+      11,
+      2,
+      0,
+      20,
+      0,
+      "MODEL"
+    ],
+    [
+      12,
+      3,
+      0,
+      10,
+      0,
+      "CLIP"
+    ],
+    [
+      13,
+      4,
+      0,
+      21,
+      1,
+      "VAE"
+    ],
+    [
+      14,
+      10,
+      0,
+      11,
+      0,
+      "CONDITIONING"
+    ],
+    [
+      15,
+      11,
+      0,
+      20,
+      2,
+      "CONDITIONING"
+    ],
+    [
+      16,
+      12,
+      0,
+      20,
+      3,
+      "LATENT"
+    ],
+    [
+      17,
+      20,
+      0,
+      21,
+      0,
+      "LATENT"
+    ],
+    [
+      18,
+      21,
+      0,
+      30,
+      0,
+      "IMAGE"
+    ],
+    [
+      19,
+      21,
+      0,
+      50,
+      0,
+      "IMAGE"
+    ],
+    [
+      20,
+      50,
+      0,
+      51,
+      0,
+      "IMAGE"
+    ],
+    [
+      21,
+      10,
+      0,
+      20,
+      1,
+      "CONDITIONING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.8,
+      "offset": [
+        40,
+        40
+      ]
+    }
+  },
+  "version": 0.4
+}

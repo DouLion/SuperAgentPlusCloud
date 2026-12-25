@@ -1,15 +1,14 @@
 <script setup>
 // 全局 AI 助手：像桌面宠物一样常驻右下角——没事趴着打瞌睡，点一下就能对话、
 // 上传会议记录、生成/更新操作手册、把意见整理成需求草稿。
-// 形象是原创 Q 版鲸鲨 Maid（参考 dsh-pet 的大肥鱼形象语言重绘，未使用其素材）。
+// 形象是 Q 版看板娘 GIF：护眼主题用暖色小太阳娘，醒目主题用蓝白鲸鱼娘；
+// 三态 = 打瞌睡（没事）/ 思考（干活）/ 邪魅笑（干完）。素材见 web/public/pets/。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage, getToken } from '../api.js';
 import { hrefToPath, normalizeProjectId } from '../nav.js';
-import AssistantMascot from './AssistantMascot.vue';
-import AssistantMascotClaude from './AssistantMascotClaude.vue';
-import { currentTheme } from '../theme.js';
+import AssistantPetSprite from './AssistantPetSprite.vue';
 
 const props = defineProps({
   projectId: { type: String, default: '' },
@@ -36,9 +35,6 @@ const happyUntil = ref(0);
 const menuOpen = ref(false);
 const menuPos = ref({ x: 0, y: 0 });
 const petRef = ref(null);
-
-// 形象跟着主题走：浅宣纸 → Claude 风橘发少女（暖色系）；高对比度 → 鲸鲨 Maid（蓝白）
-const mascot = computed(() => (currentTheme.value === 'contrast' ? AssistantMascot : AssistantMascotClaude));
 
 // 宠物位置：拖过就记住，没拖过用默认右下角
 const petPos = ref(readPos());
@@ -72,10 +68,10 @@ const activeProjectId = computed(
 
 const storageKey = computed(() => `sap.assistant.${activeProjectId.value || 'global'}`);
 
+// 三态：干活中 → 思考；刚干完 → 邪魅笑；其余时间 → 打瞌睡
 const mood = computed(() => {
   if (busy.value) return 'busy';
   if (Date.now() < happyUntil.value) return 'happy';
-  if (messages.value.length === 0) return 'sleep';
   return 'idle';
 });
 
@@ -163,6 +159,17 @@ const runningSteps = ref([]);
 const sessions = ref([]);
 const currentSessionId = ref('');
 let pollTimer = null;
+let celebrateTimer = null;
+
+// 干完活让看板娘得意几秒（邪魅笑那套动画），到点再回到打瞌睡
+function celebrate(ms = 4000) {
+  happyUntil.value = Date.now() + ms;
+  if (celebrateTimer) clearTimeout(celebrateTimer);
+  celebrateTimer = setTimeout(() => {
+    celebrateTimer = null;
+    happyUntil.value = 0;
+  }, ms);
+}
 
 const sessionPointerKey = computed(
   () => `sap.assistant.session.${activeProjectId.value || 'platform'}`,
@@ -185,6 +192,7 @@ function stopPolling() {
 }
 
 function applySession(session) {
+  const wasRunning = busy.value;
   const list = Array.isArray(session?.messages) ? session.messages : [];
   messages.value = list.map((m) => ({
     role: m.role,
@@ -200,6 +208,8 @@ function applySession(session) {
   busy.value = session?.status === 'running';
   if (session?.status === 'error') error.value = session.error || 'AI 回答失败';
   else if (session?.status !== 'running') error.value = '';
+  // 刚跑完（不是打开页面时读到的历史）才庆祝
+  if (wasRunning && session?.status !== 'running') celebrate();
 }
 
 async function refreshSession() {
@@ -573,6 +583,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('sap:assistant-open-session', onAssistantSessionEvent);
   window.removeEventListener('pointermove', onPointerMove);
   window.removeEventListener('pointerup', onPointerUp);
+  if (celebrateTimer) clearTimeout(celebrateTimer);
+  stopPolling();
 });
 </script>
 
@@ -591,7 +603,7 @@ onBeforeUnmount(() => {
         @contextmenu="onContextMenu"
       >
         <div class="pet__bubble" :class="{ 'is-busy': busy }">{{ petLabel }}</div>
-        <component :is="mascot" :mood="mood" :size="120" />
+        <AssistantPetSprite :mood="mood" :size="120" />
       </div>
     </div>
 
@@ -618,7 +630,7 @@ onBeforeUnmount(() => {
     @paste="onPaste"
   >
     <header class="assistant__head">
-      <component :is="mascot" :mood="mood" :size="40" />
+      <AssistantPetSprite :mood="mood" :size="40" />
       <div class="assistant__title">
         <strong>AI 助手</strong>
         <span class="assistant__sub">
@@ -867,7 +879,7 @@ onBeforeUnmount(() => {
 .pet__bubble {
   position: absolute;
   right: 0;
-  bottom: 118px;
+  bottom: 126px;
   padding: 5px 12px;
   border-radius: 999px;
   background: var(--sap-bg-card);
