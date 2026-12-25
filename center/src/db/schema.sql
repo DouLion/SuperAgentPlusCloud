@@ -16,6 +16,12 @@ CREATE TABLE IF NOT EXISTS projects (
   review_sla_hours INTEGER,
   assignment_sla_hours INTEGER,
   workload_capacity INTEGER,
+  -- 项目类型：normal 普通项目 / system 系统项目。
+  -- 系统项目是平台资产（scope=platform 的文档/数据/环境）的归属落点，
+  -- 用来满足 events.project_id 的外键；列表默认不展示。
+  -- 不用 is_* 命名：PG 方言按 is_* 约定把列当布尔，会与 INTEGER 冲突。
+  project_kind    TEXT NOT NULL DEFAULT 'normal'
+                  CHECK (project_kind IN ('normal', 'system')),
   created_at    TEXT NOT NULL,
   created_by    TEXT
 );
@@ -33,8 +39,10 @@ CREATE TABLE IF NOT EXISTS trunk_items (
   statement     TEXT NOT NULL,
   rationale     TEXT,
   -- 范围：project（项目内，权重最高）→ team（团队共享）→ industry（行业/标准，最后）
+  -- platform：平台侧资产（国家规范、通用工具经验、平台约定），跨项目共享、由平台维护。
+  -- 读取权重：project > platform > team > industry。
   scope         TEXT NOT NULL DEFAULT 'project'
-                CHECK (scope IN ('project', 'team', 'industry')),
+                CHECK (scope IN ('platform', 'team', 'industry', 'project')),
   -- 主题：同一主题下的条目归成一组（如「雨水情库」）
   topic         TEXT,
   -- 粒度：topic 主题级 / table 单表结构 / experience 经验 / rule 规则
@@ -152,6 +160,13 @@ CREATE TABLE IF NOT EXISTS tasks (
                                          'rework', 'accepted', 'closed',
                                          'cancelled')),
   revision             INTEGER NOT NULL DEFAULT 1,
+  -- 进度：0-100 的整体完成度。与 status 正交：status 是流程态（谁手里、到哪一步），
+  -- progress 是完成度（做到什么程度）。两者都要有，否则「已认领但还没动手」和
+  -- 「做到一半」在界面上分不出来。
+  progress             INTEGER NOT NULL DEFAULT 0 CHECK (progress >= 0 AND progress <= 100),
+  progress_note        TEXT,
+  progress_updated_at  TEXT,
+  progress_updated_by  TEXT,
   role_hint            TEXT,
   -- 关注点：一条需求天然跨几条责任线，拆解按关注点切而不是按功能点切。
   concern              TEXT NOT NULL DEFAULT 'other'
@@ -1010,6 +1025,135 @@ CREATE TABLE IF NOT EXISTS incidents (
 CREATE INDEX IF NOT EXISTS idx_incidents_project ON incidents (project_id);
 CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents (status);
 CREATE INDEX IF NOT EXISTS idx_incidents_severity ON incidents (severity);
+
+-- 文档库（平台侧 / 项目侧）-----------------------------------------------
+-- 文件本体存 SAP 服务器的 documents 目录，库里只存元数据（路径 + 摘要 + 版本）。
+-- 这样做的理由：
+--   · 文档体积大（PDF / DWG / PPT / 录屏），进数据库会让备份和迁移都变慢；
+--   · 但「有哪些文档、谁写的、哪版生效、存在哪」必须可查、可检索、可追溯。
+-- scope=project 时 project_id 必填；scope=platform/team/industry 时可为空。
+CREATE TABLE IF NOT EXISTS documents (
+  document_id    TEXT PRIMARY KEY,
+  scope          TEXT NOT NULL DEFAULT 'project'
+                 CHECK (scope IN ('platform', 'team', 'industry', 'project')),
+  project_id     TEXT REFERENCES projects (project_id),
+  category       TEXT NOT NULL
+                 CHECK (category IN ('guidance', 'implementation', 'prototype', 'diagram',
+                                     'paper', 'manual', 'demo_video', 'schema', 'other')),
+  title          TEXT NOT NULL,
+  summary        TEXT,
+  -- 相对 documents 根目录的路径；只有外链（如论文）时为空
+  file_path      TEXT,
+  file_name      TEXT,
+  file_size      INTEGER,
+  mime           TEXT,
+  -- sha256，用于完整性校验与去重
+  digest         TEXT,
+  -- 外部来源链接（论文、规范原文）
+  source_url     TEXT,
+  version        INTEGER NOT NULL DEFAULT 1 CHECK (version > 0),
+  status         TEXT NOT NULL DEFAULT 'draft'
+                 CHECK (status IN ('draft', 'published', 'superseded', 'retired')),
+  tags           TEXT NOT NULL DEFAULT '[]',
+  related_item_ids TEXT NOT NULL DEFAULT '[]',
+  created_by     TEXT,
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL,
+  published_at   TEXT,
+  supersedes     TEXT REFERENCES documents (document_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_documents_scope ON documents (scope, category, status);
+CREATE INDEX IF NOT EXISTS idx_documents_project ON documents (project_id, category, status);
+CREATE INDEX IF NOT EXISTS idx_documents_title ON documents (title);
+
+-- 数据资产登记（大数据只记位置，不进库）--------------------------------
+-- DEM、遥感影像、模型数据、图纸这些动辄几十上百 GB，不可能存进 SAP 服务器。
+-- 这里只登记「在哪、多大、找谁要、什么坐标系」，需要时按 location 去取。
+CREATE TABLE IF NOT EXISTS data_assets (
+  asset_id     TEXT PRIMARY KEY,
+  scope        TEXT NOT NULL DEFAULT 'project'
+               CHECK (scope IN ('platform', 'team', 'industry', 'project')),
+  project_id   TEXT REFERENCES projects (project_id),
+  name         TEXT NOT NULL,
+  kind         TEXT NOT NULL
+               CHECK (kind IN ('dem', 'remote_sensing', 'model', 'drawing',
+                               'database', 'dataset', 'other')),
+  -- 位置：本地路径 / 共享目录 / 网盘 / 或「需要向谁申请」
+  location     TEXT NOT NULL,
+  location_kind TEXT NOT NULL DEFAULT 'path'
+               CHECK (location_kind IN ('path', 'share', 'nas', 'cloud', 'request')),
+  size_hint    TEXT,
+  format       TEXT,
+  -- 坐标系（DEM / 遥感必需，如 CGCS2000 / WGS84 / 108 度带）
+  crs          TEXT,
+  owner        TEXT,
+  contact      TEXT,
+  license      TEXT,
+  note         TEXT,
+  enabled      INTEGER NOT NULL DEFAULT 1,
+  created_by   TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_data_assets_scope ON data_assets (scope, kind, enabled);
+CREATE INDEX IF NOT EXISTS idx_data_assets_project ON data_assets (project_id, kind, enabled);
+
+-- 部署环境（客户服务器）------------------------------------------------
+-- 记录「部署到哪、怎么登、怎么连过去」。凭据加密存（credential_enc），
+-- 界面与 MCP 只给脱敏提示（credential_hint）。
+CREATE TABLE IF NOT EXISTS environments (
+  env_id           TEXT PRIMARY KEY,
+  scope            TEXT NOT NULL DEFAULT 'project'
+                   CHECK (scope IN ('platform', 'team', 'industry', 'project')),
+  project_id       TEXT REFERENCES projects (project_id),
+  name             TEXT NOT NULL,
+  url              TEXT,
+  host             TEXT,
+  port             INTEGER,
+  auth_mode        TEXT NOT NULL DEFAULT 'none'
+                   CHECK (auth_mode IN ('none', 'password', 'key', 'sso')),
+  -- 加密后的凭据 JSON：{ username, password, key_path }
+  credential_enc   TEXT,
+  -- 脱敏提示，如 "admin / ******"，给界面和 MCP 用
+  credential_hint  TEXT,
+  remote_tool      TEXT CHECK (remote_tool IN ('sunflower', 'vpn', 'rdp', 'ssh', 'other')),
+  remote_config_enc TEXT,
+  remote_hint      TEXT,
+  is_current       INTEGER NOT NULL DEFAULT 0,
+  deployed_version TEXT,
+  note             TEXT,
+  created_by       TEXT,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_environments_project ON environments (project_id, is_current);
+
+-- 功能清单（需求 → 功能点 → 操作手册 / 录屏）--------------------------
+-- 需求回答「要什么」，功能回答「有什么」，这里回答「这个功能怎么用」。
+CREATE TABLE IF NOT EXISTS features (
+  feature_id        TEXT PRIMARY KEY,
+  project_id        TEXT NOT NULL REFERENCES projects (project_id),
+  requirement_id    TEXT REFERENCES requirements (requirement_id),
+  name              TEXT NOT NULL,
+  description       TEXT,
+  -- 前端怎么实现：路由 / 组件 / 关键接口
+  frontend_route    TEXT,
+  -- 操作步骤（有序数组，JSON 文本）
+  operation_steps   TEXT NOT NULL DEFAULT '[]',
+  manual_document_id TEXT REFERENCES documents (document_id),
+  demo_video_document_id TEXT REFERENCES documents (document_id),
+  status            TEXT NOT NULL DEFAULT 'planned'
+                    CHECK (status IN ('planned', 'building', 'online', 'deprecated')),
+  created_by        TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_features_project ON features (project_id, status);
+CREATE INDEX IF NOT EXISTS idx_features_requirement ON features (requirement_id);
 
 -- 运行期配置：除 SAP_CENTER_PORT / SAP_CENTER_HOST / SAP_CENTER_DB 三个启动变量外，
 -- 其余配置全部存在这里（键名用点分，如 llm.model、security.auth_mode）。

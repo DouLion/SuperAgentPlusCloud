@@ -171,11 +171,18 @@ export function getProject(db, projectId) {
   return db.prepare('SELECT * FROM projects WHERE project_id = ?').get(projectId) ?? null;
 }
 
-/** 列出项目，可按 status 过滤，按创建时间升序。 */
+/** 列出项目，可按 status 过滤，按创建时间升序。系统项目默认不展示。 */
 export function listProjects(db, query = {}) {
   const status = pick(query, 'status');
-  const where = status ? 'WHERE status = ?' : '';
-  const params = status ? [status] : [];
+  // 系统项目（平台资产归属，见 platform-project.mjs）默认不展示；
+  // 显式 include_system=true 时才带上。
+  const rawInclude = pick(query, 'include_system', 'includeSystem');
+  const includeSystem = rawInclude === true || rawInclude === 'true';
+  const conditions = [];
+  const params = [];
+  if (status) { conditions.push('status = ?'); params.push(status); }
+  if (!includeSystem) conditions.push("COALESCE(project_kind, 'normal') = 'normal'");
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   return db
     .prepare(`SELECT * FROM projects ${where} ORDER BY created_at ASC, project_id ASC`)
     .all(...params);

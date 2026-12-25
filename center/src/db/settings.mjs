@@ -19,6 +19,9 @@ export const SETTING_DEFAULTS = Object.freeze({
   'security.role_enforcement': 'on',
   // MCP 内部接口共享密钥（首次读取时生成）
   'mcp.secret': '',
+  // 凭据加密密钥（部署环境账号密码、向日葵/VPN 配置）。首次使用时自动生成，
+  // 不在界面展示，只由 secrets.mjs 内部读写。
+  'security.credential_key': '',
   // 前端构建产物目录（空 = 用 center/../web/dist）
   'web_dist': '',
 });
@@ -36,7 +39,7 @@ export const SETTING_LABELS = Object.freeze({
 });
 
 /** 敏感字段：列表接口只回「已配置 / 未配置」，不回原文。 */
-const SECRET_KEYS = new Set(['llm.api_key', 'mcp.secret']);
+const SECRET_KEYS = new Set(['llm.api_key', 'mcp.secret', 'security.credential_key']);
 
 /** 值归一：数字、布尔、字符串。 */
 function normalizeValue(key, value) {

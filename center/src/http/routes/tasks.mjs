@@ -9,7 +9,9 @@ import {
   getTaskAttributions,
   listTasks,
   openTask,
+  taskProgressOverview,
   updateTaskSimple,
+  updateTaskProgress,
 } from '../../db/tasks.mjs';
 import {
   claimTask,
@@ -20,6 +22,7 @@ import {
   releaseTask,
 } from '../../db/claims.mjs';
 import { createSubmission, listSubmissions } from '../../db/submissions.mjs';
+import { resolveRequestActor } from '../../auth/policy.mjs';
 import { assertProjectMember } from '../../auth/policy.mjs';
 
 /** 读路径惰性回收过期租约，保证返回的是生效状态。 */
@@ -94,6 +97,26 @@ export const ROUTES = [
     method: 'GET',
     pattern: '/tasks/:id/attribution',
     handler: ({ params, db }) => getTaskAttribution(db, params.id),
+  },
+  {
+    // 任务进度总览：按状态分组 + 平均进度 + 「已认领但进度为 0」的卡住清单。
+    method: 'GET',
+    pattern: '/task-progress',
+    handler: ({ url, db }) => taskProgressOverview(db, {
+      project_id: url.searchParams.get('project_id') ?? undefined,
+      actor_id: url.searchParams.get('actor_id') ?? undefined,
+    }),
+  },
+  {
+    // 更新单个任务进度（完成度），与流程态 status 正交。
+    method: 'PATCH',
+    pattern: '/tasks/:id/progress',
+    handler: ({ params, body, db, req }) => {
+      const auth = resolveRequestActor(db, req);
+      const payload = { ...(body ?? {}) };
+      if (auth?.actor && !payload.actor) payload.actor = auth.actor.actor_id;
+      return updateTaskProgress(db, params.id, payload);
+    },
   },
   {
     method: 'POST',

@@ -84,6 +84,8 @@ function parseTask(row) {
     blocked_by: decodeJson(row.blocked_by, []),
     allowed_paths: decodeJson(row.allowed_paths, []),
     is_simple: Boolean(row.is_simple),
+    // 进度：0-100。旧库补列后默认 0，这里保证一定是数字。
+    progress: Number(row.progress ?? 0),
   };
 }
 
@@ -640,5 +642,144 @@ export function taskConcernCoverage(db, requirementId) {
     impact_modules: Array.isArray(impactModules) ? impactModules : [],
     concerns: groups.filter((group) => group.covered || CORE_CONCERNS.includes(group.concern)),
     missing,
+  };
+}
+
+/* ── 任务进度 ────────────────────────────────────────────────────────────
+ * status 是流程态（谁手里、到哪一步），progress 是完成度（做到什么程度）。
+ * 两者正交：一个任务可以「已认领但 progress=0」（还没动手），
+ * 也可以「submitted 但 progress=80」（提交的是阶段性成果）。
+ * 只有 status 的话，这两种情况在界面上分不出来。
+ */
+
+/** 进度与状态的推荐对应关系；只用于提示，不做强制。 */
+export const PROGRESS_BY_STATUS = {
+  draft: 0,
+  open: 0,
+  claimed: 0,
+  submitted: 100,
+  accepted: 100,
+  closed: 100,
+  rework: 50,
+  cancelled: 0,
+};
+
+/**
+ * 更新任务进度。
+ * @param {object} db
+ * @param {string} taskId
+ * @param {{progress: number, note?: string, actor?: string, reason?: string}} input
+ * @returns {object} 更新后的完整任务行
+ */
+export function updateTaskProgress(db, taskId, input = {}) {
+  const existing = getTask(db, taskId);
+  if (!existing) throw codedError('TASK_NOT_FOUND', `任务不存在：${taskId}`, 404);
+
+  const raw = Number(pick(input, 'progress'));
+  if (!Number.isFinite(raw)) {
+    throw codedError('TASK_PROGRESS_INVALID', 'progress 必须是 0-100 的数字', 400);
+  }
+  const progress = Math.max(0, Math.min(100, Math.round(raw)));
+  const note = pick(input, 'note');
+  const actor = pick(input, 'actor', 'updated_by', 'updatedBy') ?? 'system';
+  const now = nowIso();
+
+  const fields = ['progress = ?', 'progress_updated_at = ?', 'progress_updated_by = ?'];
+  const params = [progress, now, actor];
+  if (note !== undefined) {
+    fields.push('progress_note = ?');
+    params.push(String(note ?? ''));
+  }
+  params.push(taskId);
+
+  db.prepare(`UPDATE tasks SET ${fields.join(', ')} WHERE task_id = ?`).run(...params);
+
+  appendEvent(db, {
+    project_id: existing.project_id,
+    object_type: 'task',
+    object_id: taskId,
+    event_type: 'task.progress_updated',
+    actor,
+    occurred_at: now,
+    reason: pick(input, 'reason') ?? `进度 ${existing.progress ?? 0}% → ${progress}%${note ? `：${note}` : ''}`,
+    refs: [taskId],
+  });
+
+  return getTask(db, taskId);
+}
+
+/**
+ * 进度汇总：给「任务进度」看板与 MCP 用。
+ * 按状态分组，同时给出整体平均进度与「进行中但进度为 0」的清单
+ * （后者是最容易偷偷卡住的一类任务）。
+ * @param {object} db
+ * @param {{project_id?: string, actor_id?: string}} [query]
+ */
+export function taskProgressOverview(db, query = {}) {
+  const projectId = pick(query, 'project_id', 'projectId') ?? null;
+  const actorId = pick(query, 'actor_id', 'actorId') ?? null;
+
+  const where = [];
+  const params = [];
+  if (projectId) { where.push('t.project_id = ?'); params.push(String(projectId)); }
+  if (actorId) { where.push('t.assignee_id = ?'); params.push(String(actorId)); }
+
+  const rows = db.prepare(`SELECT t.task_id, t.project_id, t.purpose, t.status, t.progress,
+      t.progress_note, t.progress_updated_at, t.assignee_id, a.display_name AS assignee_name,
+      p.name AS project_name
+    FROM tasks t
+    LEFT JOIN actors a ON a.actor_id = t.assignee_id
+    LEFT JOIN projects p ON p.project_id = t.project_id
+    ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+    ORDER BY t.progress ASC, t.created_at ASC`).all(...params);
+
+  const byStatus = {};
+  let progressSum = 0;
+  let counted = 0;
+  const stalled = [];
+
+  for (const row of rows) {
+    const status = row.status || 'draft';
+    byStatus[status] = (byStatus[status] ?? 0) + 1;
+    const progress = Number(row.progress ?? 0);
+    if (!['cancelled', 'closed'].includes(status)) {
+      progressSum += progress;
+      counted += 1;
+    }
+    // 已认领/打回但进度仍是 0：很可能在偷偷卡着
+    if (['claimed', 'rework'].includes(status) && progress === 0) {
+      stalled.push({
+        task_id: row.task_id,
+        project_id: row.project_id,
+        project_name: row.project_name,
+        purpose: row.purpose,
+        status,
+        assignee_id: row.assignee_id,
+        assignee_name: row.assignee_name,
+        progress_updated_at: row.progress_updated_at,
+      });
+    }
+  }
+
+  return {
+    project_id: projectId,
+    actor_id: actorId,
+    total: rows.length,
+    by_status: byStatus,
+    average_progress: counted === 0 ? null : Math.round(progressSum / counted),
+    stalled,
+    stalled_total: stalled.length,
+    tasks: rows.map((row) => ({
+      task_id: row.task_id,
+      project_id: row.project_id,
+      project_name: row.project_name,
+      purpose: row.purpose,
+      status: row.status,
+      progress: Number(row.progress ?? 0),
+      progress_note: row.progress_note || '',
+      progress_updated_at: row.progress_updated_at,
+      assignee_id: row.assignee_id,
+      assignee_name: row.assignee_name,
+    })),
   };
 }

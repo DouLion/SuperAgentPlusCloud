@@ -21,6 +21,12 @@
 - `src/http/routes/*.mjs`：按领域拆分路由（projects / trunk / requirements / tasks / submissions / changes）。
 - `src/db/store.mjs`：连接、迁移、重置；`src/db/schema.sql` 是唯一建表来源。
 - `src/db/json.mjs`、`enums.mjs`、`events.mjs`：工具、枚举、事件。
+- 资产库（平台侧 / 项目侧，见 `docs/平台与项目资产库.md`）：
+  - `src/db/documents.mjs` + `document-files.mjs`：文档元数据与文件落盘（文件存 SAP 服务器，库里只存路径）
+  - `src/db/data-assets.mjs`：大数据登记（DEM / 遥感 / 模型数据，只记位置与联系人）
+  - `src/db/environments.mjs` + `secrets.mjs`：部署环境与凭据（AES-256-GCM 加密，对外只给脱敏提示）
+  - `src/db/features.mjs`：功能清单（需求 → 功能点 → 操作手册 / 录屏）
+  - `src/db/platform-project.mjs`：平台侧资产的系统项目归属（`prj_platform`）
 - `src/db/{projects,trunk,requirements,tasks,submissions,changes}.mjs`：核心链数据访问。
 - `src/db/{conventions,workflows,definition-events}.mjs`：T12 约定包、编排模板与全局定义事件。
 - `src/db/artifacts.mjs`、`src/contracts/openapi.mjs`：T13 项目制品、OpenAPI 校验、同源文档与 Mock。
@@ -52,6 +58,9 @@
   PostgreSQL 上由方言层翻译成 `BOOLEAN`：写入时 `0/1` → `true/false`，读出时再转回 `0/1`，
   业务代码不用改。判断「哪些列是布尔」按命名约定：`is_*` / `has_*` / `can_*` / `enabled` /
   `self_review` / `built_in`。
+  **反过来也要小心**：因为判定是「看列名」，`is_*` 的列在 PG 上一定是布尔。
+  想要 0/1 语义又不想被当布尔，就别用 `is_*` 前缀（例如 `projects.project_kind` 用
+  `'normal' / 'system'` 枚举，而不是 `is_system INTEGER`）。
 - `schema.sql` 里不允许用目标库保留字当列名（`key` 是 MySQL 保留字，历史上因此改过两处列名）；
   启动时会自检并报 `SCHEMA_RESERVED_WORD`。
 - 每个状态变更都要写 `events`，操作者、时间、理由不得缺失。

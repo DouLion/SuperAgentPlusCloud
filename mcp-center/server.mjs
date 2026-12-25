@@ -793,6 +793,206 @@ const TOOLS = [
       sanitize(await centerData({ method: 'GET', path: '/healthz', config: ctx.config, fetchImpl: ctx.fetchImpl })),
   },
   {
+    name: 'sap_task_progress',
+    description:
+      '任务进度：按状态分组 + 平均完成度 + 「已认领/打回但进度仍为 0」的卡住清单。'
+      + `progress 是完成度（0-100），与流程态 status 正交。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…）；不传则查全部项目' },
+        actor_id: { type: 'string', description: '只看某个主体名下的任务' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const payload = await centerData({
+        method: 'GET',
+        path: '/task-progress',
+        query: {
+          project_id: optionalString(args, 'project_id'),
+          actor_id: optionalString(args, 'actor_id'),
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), ['tasks', 'stalled']);
+    },
+  },
+  {
+    name: 'sap_progress_report',
+    description:
+      '上报任务进度（完成度 0-100 + 备注）。会写 task.progress_updated 事件。需要 SAP_TOKEN 与主体。',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string', description: '任务 ID（tsk_…），必填' },
+        progress: { type: 'number', description: '完成度 0-100，必填（超出范围会收敛）' },
+        note: { type: 'string', description: '进度说明，如「接口联调中」' },
+        reason: { type: 'string', description: '写入事件的理由；缺省自动生成' },
+        ...COMMAND_ID_PROPERTY,
+      },
+      required: ['task_id', 'progress'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const progress = args?.progress;
+      if (typeof progress !== 'number' || !Number.isFinite(progress)) {
+        throw new Error('progress 必须是数字（0-100）');
+      }
+      return patchWrite(ctx, `/tasks/${encodeURIComponent(requireString(args, 'task_id'))}/progress`, {
+        progress,
+        note: optionalString(args, 'note'),
+        reason: optionalString(args, 'reason'),
+        actor,
+      }, args);
+    },
+  },
+  {
+    name: 'sap_documents',
+    description:
+      '文档库检索：平台侧（国家规范/通用经验）与项目侧（实施方案/原型/论文/手册/录屏）的文档元数据。'
+      + `只返回路径与摘要，不返回文件内容。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scope: { type: 'string', enum: ['platform', 'team', 'industry', 'project'], description: '归属范围' },
+        project_id: { type: 'string', description: '项目 ID（scope=project 时常用）' },
+        category: {
+          type: 'string',
+          enum: ['guidance', 'implementation', 'prototype', 'diagram', 'paper', 'manual', 'demo_video', 'schema', 'other'],
+          description: '文档分类',
+        },
+        status: { type: 'string', enum: ['draft', 'published', 'superseded', 'retired'], description: '文档状态' },
+        q: { type: 'string', description: '标题/摘要关键词' },
+        tag: { type: 'string', description: '标签精确匹配' },
+        limit: { type: 'number', description: '返回条数上限，默认 50' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const payload = await centerData({
+        method: 'GET',
+        path: '/documents',
+        query: {
+          scope: optionalString(args, 'scope'),
+          project_id: optionalString(args, 'project_id'),
+          category: optionalString(args, 'category'),
+          status: optionalString(args, 'status'),
+          q: optionalString(args, 'q'),
+          tag: optionalString(args, 'tag'),
+          limit: optionalInt(args, 'limit') ?? 50,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), ['documents']);
+    },
+  },
+  {
+    name: 'sap_data_assets',
+    description:
+      '数据资产登记：DEM / 遥感 / 模型数据 / 图纸这类大文件「在哪、多大、什么坐标系、找谁要」。'
+      + `只登记位置，不存文件本体。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scope: { type: 'string', enum: ['platform', 'team', 'industry', 'project'], description: '归属范围' },
+        project_id: { type: 'string', description: '项目 ID' },
+        kind: {
+          type: 'string',
+          enum: ['dem', 'remote_sensing', 'model', 'drawing', 'database', 'dataset', 'other'],
+          description: '数据类型',
+        },
+        q: { type: 'string', description: '名称/位置/备注关键词' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const payload = await centerData({
+        method: 'GET',
+        path: '/data-assets',
+        query: {
+          scope: optionalString(args, 'scope'),
+          project_id: optionalString(args, 'project_id'),
+          kind: optionalString(args, 'kind'),
+          q: optionalString(args, 'q'),
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), ['assets']);
+    },
+  },
+  {
+    name: 'sap_environments',
+    description:
+      '部署环境：客户服务器地址、认证方式、远程方式（向日葵/VPN/RDP/SSH）。'
+      + `凭据加密存储，这里只返回脱敏提示（如 "admin / Su******23"），拿不到真密码。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scope: { type: 'string', enum: ['platform', 'team', 'industry', 'project'], description: '归属范围' },
+        project_id: { type: 'string', description: '项目 ID' },
+        is_current: { type: 'boolean', description: '只看当前生效的环境' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const payload = await centerData({
+        method: 'GET',
+        path: '/environments',
+        query: {
+          scope: optionalString(args, 'scope'),
+          project_id: optionalString(args, 'project_id'),
+          is_current: args?.is_current === true ? 'true' : undefined,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), ['environments']);
+    },
+  },
+  {
+    name: 'sap_features',
+    description:
+      '功能清单：需求 → 功能点 → 操作手册 / 录屏。回答「这个功能怎么用」。'
+      + READ_ONLY_NOTE,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID' },
+        requirement_id: { type: 'string', description: '按需求过滤' },
+        status: { type: 'string', enum: ['planned', 'building', 'online', 'deprecated'], description: '功能状态' },
+        q: { type: 'string', description: '名称/描述关键词' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const payload = await centerData({
+        method: 'GET',
+        path: '/features',
+        query: {
+          project_id: optionalString(args, 'project_id'),
+          requirement_id: optionalString(args, 'requirement_id'),
+          status: optionalString(args, 'status'),
+          q: optionalString(args, 'q'),
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), ['features']);
+    },
+  },
+  {
     name: 'sap_list_feedback',
     description: `按项目/类型/状态/严重度/主体/关键词读使用反馈，返回分页与状态计数，单次 ≤ 20 条。${READ_ONLY_NOTE}`,
     inputSchema: {
@@ -1690,6 +1890,20 @@ async function postWrite(ctx, path, body, args) {
   const commandId = resolveCommandId(args);
   const { status, data } = await centerCall({
     method: 'POST',
+    path,
+    body,
+    commandId,
+    config: ctx.config,
+    fetchImpl: ctx.fetchImpl,
+  });
+  return { commandId, status, data };
+}
+
+/** PATCH 写请求（如更新任务进度）。幂等键语义与 postWrite 一致。 */
+async function patchWrite(ctx, path, body, args) {
+  const commandId = resolveCommandId(args);
+  const { status, data } = await centerCall({
+    method: 'PATCH',
     path,
     body,
     commandId,

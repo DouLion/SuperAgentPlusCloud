@@ -51,6 +51,10 @@ import { ROUTES as LLM_ROUTES } from './routes/llm.mjs';
 import { ROUTES as LLM_GRANT_ROUTES } from './routes/llm-grants.mjs';
 import { ROUTES as ACTOR_IP_ROUTES } from './routes/actor-ips.mjs';
 import { ROUTES as MEETING_ROUTES } from './routes/meetings.mjs';
+import { ROUTES as DOCUMENT_ROUTES } from './routes/documents.mjs';
+import { ROUTES as DATA_ASSET_ROUTES } from './routes/data-assets.mjs';
+import { ROUTES as ENVIRONMENT_ROUTES } from './routes/environments.mjs';
+import { ROUTES as FEATURE_ROUTES } from './routes/features.mjs';
 import { RELAY_ROUTES } from './routes/relay.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
@@ -174,6 +178,10 @@ export const ROUTES = [
   ...ACTOR_IP_ROUTES,
   ...RELAY_ROUTES,
   ...MEETING_ROUTES,
+  ...DOCUMENT_ROUTES,
+  ...DATA_ASSET_ROUTES,
+  ...ENVIRONMENT_ROUTES,
+  ...FEATURE_ROUTES,
 ];
 
 /** 面板与接口的统一前缀（见 docs/08 §1）。 */
@@ -496,6 +504,15 @@ async function handleApiRequest(req, res, routes, db, url, pathForMessage) {
   }
 
   const response = toResponse(result);
+  // 原始字节响应（文档下载）：直接写 Buffer，不经 JSON 序列化。
+  if (result && typeof result === 'object' && Buffer.isBuffer(result.raw)) {
+    res.writeHead(
+      typeof result.status === 'number' ? result.status : 200,
+      result.headers || { 'content-type': 'application/octet-stream' },
+    );
+    res.end(result.raw);
+    return true;
+  }
   // 流式响应（中转站 SSE 透传）：不进幂等记账，直接管道给客户端
   if (result && typeof result === 'object' && result.stream) {
     res.writeHead(

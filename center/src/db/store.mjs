@@ -221,6 +221,17 @@ function ensureDataSourceKinds(db) {
 }
 
 /**
+ * 领域知识范围扩展：project / team / industry → 加上 platform（平台侧）。
+ *
+ * 平台侧指跨项目共享、由平台维护的资产：国家规范、通用工具经验（ArcGIS / QGIS）、
+ * 平台自身约定。原来这些只能塞进 industry，语义不对（industry 是行业知识，不是归属）。
+ */
+function ensureTrunkScopeKinds(db) {
+  ensureCheckValues(db, 'trunk_items', 'scope',
+    ['platform', 'team', 'industry', 'project'], '领域知识范围扩展');
+}
+
+/**
  * definition_events 的 object_type 扩展：约定包/编排模板 → 加上身份事件。
  */
 function ensureDefinitionEventTypes(db) {
@@ -473,6 +484,10 @@ export function migrateSync(db) {
   ensureColumn(handle, 'trunk_items', 'scope', "TEXT NOT NULL DEFAULT 'project'");
   ensureColumn(handle, 'trunk_items', 'topic', 'TEXT');
   ensureColumn(handle, 'trunk_items', 'granularity', "TEXT NOT NULL DEFAULT 'topic'");
+  // 项目类型：normal 普通 / system 系统（平台资产的归属落点）。
+  // 不用 is_* 命名，避免 PG 方言按「is_* 即布尔」的约定改写。
+  ensureColumn(handle, 'projects', 'project_kind', "TEXT NOT NULL DEFAULT 'normal'");
+  ensureCheckValues(handle, 'projects', 'project_kind', ['normal', 'system'], '项目类型');
   for (const [table, column] of ACTOR_TYPE_COLUMNS) {
     ensureColumn(handle, table, column, 'TEXT');
   }
@@ -480,6 +495,12 @@ export function migrateSync(db) {
   // 3) 约束与结构扩展。
   ensureContractOrchestrationSuggestionKind(handle);
   ensureDataSourceKinds(handle);
+  ensureTrunkScopeKinds(handle);
+  // 任务进度：status 是流程态，progress 是完成度，两者正交。
+  ensureColumn(handle, 'tasks', 'progress', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(handle, 'tasks', 'progress_note', 'TEXT');
+  ensureColumn(handle, 'tasks', 'progress_updated_at', 'TEXT');
+  ensureColumn(handle, 'tasks', 'progress_updated_by', 'TEXT');
   ensureDefinitionEventTypes(handle);
   ensureClaimLeaseColumns(handle);
   ensureImpactSourceColumns(handle);
@@ -598,8 +619,18 @@ export async function migrate(db = null) {
     ['judgment_split', 'memory_brief', 'memory_lookup', 'memory_chat', 'agent_draft']);
   await ensureCheckValuesAsync(handle, 'project_data_sources', 'kind',
     ['http', 'sqlite', 'mysql', 'sqlserver', 'dm']);
+  await ensureCheckValuesAsync(handle, 'trunk_items', 'scope',
+    ['platform', 'team', 'industry', 'project']);
   await ensureCheckValuesAsync(handle, 'definition_events', 'object_type',
     ['convention_pack', 'workflow_template', 'actor', 'credential', 'delegation', 'project_member']);
+
+  // 任务进度：status 是流程态，progress 是完成度，两者正交。
+  await ensure('tasks', 'progress', 'INTEGER NOT NULL DEFAULT 0');
+  await ensure('tasks', 'progress_note', 'TEXT');
+  await ensure('tasks', 'progress_updated_at', 'TEXT');
+  await ensure('tasks', 'progress_updated_by', 'TEXT');
+  await ensure('projects', 'project_kind', "TEXT NOT NULL DEFAULT 'normal'");
+  await ensureCheckValuesAsync(handle, 'projects', 'project_kind', ['normal', 'system']);
 
   await ensureClaimLeaseColumnsAsync(handle);
   await ensureImpactSourceColumnsAsync(handle);
