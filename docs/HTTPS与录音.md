@@ -25,17 +25,30 @@
 
 比自签证书好的地方：自签证书浏览器不认，每次都要点「继续访问」，而 `getUserMedia` 在不信任的证书下仍然会被拒绝。
 
-### 单端口双协议
+### 单端口双协议 + 明文只留本机
 
-**只有一个端口：8787。** 浏览器用 `https://HOST:8787`，本机的脚本、MCP、健康检查继续用 `http://127.0.0.1:8787`，两边都不用改配置。
+**只有一个端口：8787。**
 
-实现见 `center/src/http/connection-server.mjs`：`net` 层先偷看第一个字节，`0x16`（TLS handshake）交给 https server，其余交给 http server。
+| 谁 | 地址 | 结果 |
+|---|---|---|
+| 浏览器（局域网 IP / 域名） | `https://192.168.0.7:8787` | ✅ 正常 |
+| 浏览器（局域网 IP / 域名） | `http://192.168.0.7:8787` | ➡️ **301 跳到 https** |
+| 浏览器（本机 localhost） | `http://localhost:8787` | ✅ 正常（localhost 本身就是安全上下文） |
+| 本机脚本 / MCP / 健康检查 | `http://127.0.0.1:8787` | ✅ 正常，不用改配置 |
+
+两层机制：
+
+1. **分流**（`center/src/http/connection-server.mjs`）：`net` 层偷看第一个字节，`0x16`（TLS handshake）交给 https server，其余交给 http server。
+2. **明文管控**（`center/src/http/server.mjs` 的 `isLoopbackAddress` / `isLocalHostHeader`）：启用了 HTTPS 时，明文请求若不是本机发的，直接 301 到 `https://` 同地址。
 
 ```text
-                        ┌─ 0x16 → https server ─┐
-浏览器 https://HOST:8787 ┤                       ├→ 同一套路由 + 同一个数据库
-脚本  http://127.0.0.1:8787 └─ 其它 → http server ──┘
+                        ┌─ 0x16 → https server ─────────────┐
+浏览器 https://HOST:8787 ┤                                   ├→ 同一套路由
+浏览器  http://HOST:8787 └─ 其它 → http server → 301 → https ┤  + 同一个数据库
+脚本    http://127.0.0.1:8787 ────────────────► 直接放行 ────┘
 ```
+
+**为什么不能只看源地址**：容器里端口是通过 Docker 映射进来的，源地址会被改写成网桥网关（`172.x.x.1`），`127.0.0.1` 的判断会失效，连健康检查都会被重定向。所以要同时看 `Host` 头——脚本、MCP、健康检查都用 `127.0.0.1` / `localhost`，Host 就是本机名。
 
 ## 3. 一次性设置
 
@@ -145,7 +158,11 @@ node -e "const https=require('https'),fs=require('fs');https.get({host:'127.0.0.
 
 **为什么内部调用还在用 http？**
 
-因为单端口同时接受两种协议。`http://127.0.0.1:8787` 与 `https://127.0.0.1:8787` 打到同一个 Center 实例、同一个数据库，只是有没有 TLS 的区别。本机回环上的明文流量不出机器，可以接受。
+因为单端口同时接受两种协议，而且明文只对本机放行。`http://127.0.0.1:8787` 与 `https://127.0.0.1:8787` 打到同一个 Center 实例、同一个数据库，只是有没有 TLS 的区别。本机回环上的明文流量不出机器，可以接受；局域网 IP / 域名的明文会被 301 到 https。
+
+**用 http 打开局域网地址会怎样？**
+
+会自动跳到 https，地址栏最后是 `https://...`。如果没跳，检查 Center 日志里 HTTPS 是否启用（`HTTPS 已启用：https://...`），以及 `certs/` 是否挂进容器。
 
 ## 9. 相关文件
 

@@ -52,7 +52,9 @@ if (activeLlm) {
 // TLS：证书在 <TLS_DIR>/center.crt + center-key.pem 时，同一个端口同时接受
 // HTTP 与 HTTPS。录音（getUserMedia）只在安全上下文可用，非 localhost 必须走 HTTPS。
 const tlsConfig = resolveTlsConfig();
-const server = createServer(dbHandle, tlsConfig.enabled ? { tls: readTlsMaterial(tlsConfig) } : {});
+const server = createServer(dbHandle, tlsConfig.enabled
+  ? { tls: readTlsMaterial(tlsConfig), port }
+  : { port });
 
 server.on('error', (err) => {
   console.error(`Center 启动失败：${err.message}`);

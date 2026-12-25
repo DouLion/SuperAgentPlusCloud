@@ -541,7 +541,38 @@ async function handleApiRequest(req, res, routes, db, url, pathForMessage) {
 }
 
 /**
-* 创建 Center HTTP 服务。
+ * 是否本机回环地址。
+ * 明文请求只对回环放行（脚本、MCP、健康检查）；其它来源一律重定向到 HTTPS。
+ * 注意 Node 可能把 IPv4 报成 IPv4-mapped IPv6（::ffff:127.0.0.1）。
+ * @param {string|undefined} address
+ * @returns {boolean}
+ */
+export function isLoopbackAddress(address) {
+  if (!address) return false;
+  const normalized = String(address).toLowerCase().replace(/^::ffff:/, '');
+  if (normalized === '::1' || normalized === 'localhost') return true;
+  return normalized === '127.0.0.1' || normalized.startsWith('127.');
+}
+
+/**
+ * 请求是不是「本机自己发的」。
+ *
+ * 不能只看 remoteAddress：容器里端口是通过 Docker 映射进来的，源地址会被改写成
+ * 网桥网关（172.x.x.1 之类），127.0.0.1 的判断会失效，把健康检查也一起重定向掉。
+ * 所以同时看 Host 头：脚本、MCP、健康检查都用 http://127.0.0.1:8787 或
+ * http://localhost:8787，Host 就是本机名；浏览器用局域网 IP / 域名打开时 Host 不是。
+ * @param {string|undefined} hostHeader
+ * @returns {boolean}
+ */
+export function isLocalHostHeader(hostHeader) {
+  if (!hostHeader) return false;
+  // 去掉端口；[::1]:8787 这种要先去掉方括号。
+  const hostname = String(hostHeader).toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+}
+
+/**
+ * 创建 Center HTTP 服务。
 * @param {import('node:sqlite').DatabaseSync} db 已打开的数据库
  * @param {object} [options] `{ routes, tls: { cert, key } }`；
  *   传 tls 时单端口同时接受 HTTP 与 HTTPS（见 connection-server.mjs）。
@@ -560,6 +591,19 @@ export function createServer(db, options = {}) {
       const scheme = req.socket?.encrypted ? 'https' : 'http';
       const rawUrl = new URL(req.url, `${scheme}://${req.headers.host || 'localhost'}`);
       const { pathname } = rawUrl;
+
+      // 启用了 HTTPS 之后，明文只留给本机访问：脚本、MCP、容器健康检查都打
+      // 127.0.0.1 / localhost，不受影响；其它来源（浏览器用局域网 IP / 域名打开 http）
+      // 一律 301 到 https —— 否则录音会因为没有安全上下文而静默失效。
+      // 判定同时看源地址与 Host 头，原因见 isLocalHostHeader 的注释。
+      const isLocalRequest = isLoopbackAddress(req.socket?.remoteAddress)
+        || isLocalHostHeader(req.headers.host);
+      if (tls && scheme === 'http' && !isLocalRequest) {
+        const host = req.headers.host || `localhost:${options.port ?? 8787}`;
+        res.writeHead(301, { location: `https://${host}${req.url}`, 'content-length': 0 });
+        res.end();
+        return;
+      }
 
       // 1) 站点根：迁到面板基址。
       if (pathname === '/') {
