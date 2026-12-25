@@ -75,11 +75,10 @@ services:
       - ./client:/app/client
       - ./mcp-center:/app/mcp-center
       - ./web/dist:/app/web/dist
-      # docs：记忆分层注册表（docs/memory-layers.json）由 Center 运行时读取，
-      # 缺了会报「记忆分层注册表缺失」。只读挂载，代码不写它。
-      - ./docs:/app/docs:ro
       # 本地 HTTPS 证书（mkcert 生成；不存在时 Center 自动只用 HTTP）
       - ./certs:/app/certs:ro
+      # 注意：记忆分层注册表已移入代码（center/src/db/memory-layers.json），
+      # 随 ./center 一起挂载，不需要再单独挂 docs。
       # ── SAP 数据：三个独立挂载 ──
       # PostgreSQL 数据（单独映射，便于独立备份/迁移）
       - ${SAP_PGDATA_HOST:-D:/TzxProject/Dats/SAP/pgdata}:/sap/pgdata

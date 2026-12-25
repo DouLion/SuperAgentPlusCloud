@@ -110,7 +110,7 @@ npm run memory:render    # 重新生成分层表（层数可 5/7/9 或更多）
 
 首次启动无需配置：默认 SQLite、端口 8787。打开 `/sap-cloud/setup` 可完成初始化；模型可在设置页填入，未配置时 AI 功能返回 503，核心链不受影响。
 
-Center 的项目记录与本地 `AGENTS.md` 分离：Center 只保存项目元数据，本地仓库初始化时用 `npm run init:project` 生成 `AGENTS.md`；已有文件不会被覆盖。分层结构由 `docs/memory-layers.json` 驱动，层数不写死。
+Center 的项目记录与本地 `AGENTS.md` 分离：Center 只保存项目元数据，本地仓库初始化时用 `npm run init:project` 生成 `AGENTS.md`；已有文件不会被覆盖。分层结构由 `center/src/db/memory-layers.json` 驱动，层数不写死。
 
 ## 仓库结构
 

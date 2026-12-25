@@ -39,13 +39,19 @@ import { codedError, decodeJson, nowIso } from './json.mjs';
 import { getProject } from './projects.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-/** 仓库根：center/src/db → center/src → center → 仓库根。 */
-const REPO_ROOT = path.dirname(path.dirname(path.dirname(HERE)));
 
-/** registry 相对仓库根的路径。 */
-export const MEMORY_REGISTRY_FILE = path.join('docs', 'memory-layers.json');
-/** 默认 registry 绝对路径：仓库根 docs/memory-layers.json。 */
-export const DEFAULT_MEMORY_REGISTRY_PATH = path.join(REPO_ROOT, MEMORY_REGISTRY_FILE);
+/**
+ * registry 文件名：与本模块同目录（center/src/db/memory-layers.json）。
+ *
+ * 为什么放在代码里而不是 docs/ 或数据库：
+ *   · 层 id 与代码强绑定（memory-assist.mjs 硬编码 authority / evidence / domain…），
+ *     放进数据库会变成「看着能改、改了不生效」的假灵活性；
+ *   · 放 docs/ 会让服务运行时依赖文档目录，容器漏挂 docs 就 503（真实踩过）。
+ *   它和 schema.sql 同类：代码的一部分，随代码版本走。
+ */
+export const MEMORY_REGISTRY_FILE = 'memory-layers.json';
+/** 默认 registry 绝对路径：center/src/db/memory-layers.json。 */
+export const DEFAULT_MEMORY_REGISTRY_PATH = path.join(HERE, MEMORY_REGISTRY_FILE);
 /** gaps 返回条数上限（P1-brief §4.2 / P1-spec §6.4 G3）。 */
 export const MEMORY_GAP_LIMIT = 50;
 /** 「开放任务」口径：草稿 / 可认领 / 已认领 / 打回。 */
@@ -90,7 +96,8 @@ const TASK_STATUS_LABELS = {
  */
 export function memoryRegistryPath(env = process.env) {
   const raw = env.SAP_MEMORY_REGISTRY || DEFAULT_MEMORY_REGISTRY_PATH;
-  return path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(REPO_ROOT, raw);
+  // 相对路径按 registry 所在目录（center/src/db）解析，不再依赖仓库根。
+  return path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(HERE, raw);
 }
 
 /**

@@ -20,8 +20,8 @@ import { codedError, decodeJson, pick } from './json.mjs';
 import { getProject, listProjects } from './projects.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const REPO_ROOT = path.dirname(path.dirname(path.dirname(HERE)));
-const DEFAULT_REGISTRY_PATH = path.join(REPO_ROOT, 'docs', 'memory-layers.json');
+// 记忆分层注册表与本模块同目录（见 memory.mjs 的说明）。
+const DEFAULT_REGISTRY_PATH = path.join(HERE, 'memory-layers.json');
 
 export const TODAY_DEFAULT_LIMIT = 5;
 export const TODAY_MAX_LIMIT = 20;

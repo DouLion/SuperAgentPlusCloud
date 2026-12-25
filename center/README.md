@@ -52,7 +52,7 @@ center/
 | `GET` | `/submissions/:id/review-context` | 评审工作台上下文：任务/需求/主干/约定/契约/提交/评审/评论/边界/检查项 |
 | `GET` | `/submissions/:id/patch?hash=` | 只读 commit patch；需要仓库 `local_path`；512 KiB 截断 |
 | `GET/POST` | `/submissions/:id/comments` | 提交评论列表 / 追加；`DELETE /submissions/:id/comments/:commentId` 软删除 |
-| `GET` | `/memory/layers` | 读取 `docs/memory-layers.json` registry |
+| `GET` | `/memory/layers` | 读取 `center/src/db/memory-layers.json` registry |
 | `GET` | `/memory/health?project_id=` | 项目记忆健康：8 个质量数字、ratios、缺口列表 |
 | `GET` | `/reviews?project_id=&status=&sort=` | 评审列表：提交维度、5 状态、SLA、跨项目 `all` |
 | `PATCH` | `/projects/:id` | 更新项目评审 SLA（仅 `review_sla_hours`，1–720，null 恢复默认 24） |

@@ -643,7 +643,7 @@ const TOOLS = [
   },
   {
     name: 'sap_memory_layers',
-    description: `读取 docs/memory-layers.json 的分层、读取场景与不变量（registry 驱动，层数可变）。${READ_ONLY_NOTE}`,
+    description: `读取 center/src/db/memory-layers.json 的分层、读取场景与不变量（registry 驱动，层数可变）。${READ_ONLY_NOTE}`,
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     outputSchema: TOOL_OUTPUT_SCHEMA,
     handler: async (_args, ctx) =>

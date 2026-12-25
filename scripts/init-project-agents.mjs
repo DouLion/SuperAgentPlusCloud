@@ -9,7 +9,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATE_PATH = path.resolve(HERE, '../docs/templates/project-AGENTS.md');
 
 /** 记忆分层 registry 的仓库内相对路径；profile 默认 default。 */
-export const DEFAULT_MEMORY_REGISTRY = 'docs/memory-layers.json';
+export const DEFAULT_MEMORY_REGISTRY = 'center/src/db/memory-layers.json';
 export const DEFAULT_MEMORY_PROFILE = 'default';
 /** manifest 版本。 */
 export const PROJECT_MANIFEST_VERSION = 1;

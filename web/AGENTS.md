@@ -358,7 +358,7 @@ URL                                     文件
 /platform/memory/<layer>      单层（跨项目视角）
 ```
 
-- 层 id 只有 9 个，由 `docs/memory-layers.json` 决定；**不要在代码里硬编码层数**，层定义一律读 `GET /memory/layers`。
+- 层 id 只有 9 个，由 `center/src/db/memory-layers.json` 决定；**不要在代码里硬编码层数**，层定义一律读 `GET /memory/layers`。
 - 单层页面是薄壳：`views/<侧>/memory/<layer>.vue` 只挂 `components/MemoryLayerPanel.vue`（传 `layer` + `scope`），逻辑不复制九份。
 - 单层页要能回答三件事：这一层的**契约**（放什么/谁写/何时读/边界/失效）、这一层的**内容清单**（`GET /memory/layer-items`）、这一层的**检索**（`GET /memory/search?layer=`）。
 

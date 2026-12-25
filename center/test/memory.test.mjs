@@ -1,6 +1,6 @@
 // P1-brief §4 + P1-spec §4 / §6.1 F10、F11 / §6.4 G3：Memory Panel 后端。
 // 覆盖：
-// - registry 读取（真实 docs/memory-layers.json，不硬编码层数）；
+// - registry 读取（真实 center/src/db/memory-layers.json，不硬编码层数）；
 // - 正常项目的 profile / layer_count / quality / quality_definitions / ratios /
 //   gaps（title、project_id、detected_at、href）/ gaps_total / gaps_truncated / generated_at；
 // - gaps.issue 固定 7 值全覆盖，含 14 天阈值边界；
@@ -114,8 +114,11 @@ function issuesOf(health) {
   return health.gaps.map((gap) => gap.issue);
 }
 
-test('记忆分层：默认路径指向仓库根 docs/memory-layers.json，内容与文件一致', async () => {
-  assert.equal(DEFAULT_MEMORY_REGISTRY_PATH, path.join(REPO_ROOT, 'docs', 'memory-layers.json'));
+test('记忆分层：默认路径指向 center/src/db/memory-layers.json，内容与文件一致', async () => {
+  // registry 是代码资产（层 id 与 memory-assist.mjs 绑定），不是文档：
+  // 放在 center/src/db 下，和读它的 memory.mjs 同目录。
+  assert.equal(path.basename(DEFAULT_MEMORY_REGISTRY_PATH), 'memory-layers.json');
+  assert.equal(path.dirname(DEFAULT_MEMORY_REGISTRY_PATH), path.resolve(REPO_ROOT, 'center', 'src', 'db'));
   const registry = readMemoryRegistry();
   assert.deepEqual(registry, realRegistry());
   assert.equal(registry.profile, 'default');
@@ -278,14 +281,14 @@ test('registry 缺失：注入不存在路径返回 503 MEMORY_REGISTRY_MISSING'
   );
 });
 
-test('registry 路径：SAP_MEMORY_REGISTRY 可注入，相对路径按仓库根解析', async () => {
+test('registry 路径：SAP_MEMORY_REGISTRY 可注入，相对路径按 registry 所在目录解析', async () => {
   const previous = process.env.SAP_MEMORY_REGISTRY;
   try {
     const absolute = path.join(os.tmpdir(), `sap-memory-env-${tag()}.json`);
     process.env.SAP_MEMORY_REGISTRY = absolute;
     assert.equal(memoryRegistryPath(), absolute);
 
-    process.env.SAP_MEMORY_REGISTRY = path.join('docs', 'memory-layers.json');
+    process.env.SAP_MEMORY_REGISTRY = 'memory-layers.json';
     assert.equal(memoryRegistryPath(), DEFAULT_MEMORY_REGISTRY_PATH);
   } finally {
     if (previous === undefined) delete process.env.SAP_MEMORY_REGISTRY;

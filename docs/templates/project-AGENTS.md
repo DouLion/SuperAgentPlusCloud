@@ -24,7 +24,7 @@
 ## 公共记忆分层
 
 <!-- memory-layers:start -->
-> 本表由 `docs/memory-layers.json` 生成；当前 profile：`default`，共 **9** 层。修改层数、名称、顺序或读写边界请编辑 registry，然后运行 `npm run memory:render`；不要手改本表。
+> 本表由 `center/src/db/memory-layers.json` 生成；当前 profile：`default`，共 **9** 层。修改层数、名称、顺序或读写边界请编辑 registry，然后运行 `npm run memory:render`；不要手改本表。
 
 | 层（类型 / 存储） | 放什么 | 写入（何时 / 入口） | 读取（何时） | 读取边界 | 失效 |
 |---|---|---|---|---|---|

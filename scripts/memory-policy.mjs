@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 公共记忆分层 registry：校验、渲染、同步 AGENTS.md/模板/文档中的生成块。
-// 层数不固定；新增、删除或重排层只改 docs/memory-layers.json。
+// 层数不固定；新增、删除或重排层只改 center/src/db/memory-layers.json。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +9,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 
-export const DEFAULT_POLICY_PATH = path.join(ROOT, 'docs/memory-layers.json');
+// registry 与 Center 的 memory.mjs 同目录：它是代码资产（层 id 与代码绑定），
+// 不是文档。docs/ 里只保留由它生成的表格。
+export const DEFAULT_POLICY_PATH = path.join(ROOT, 'center/src/db/memory-layers.json');
 export const TARGETS = [
   path.join(ROOT, 'AGENTS.md'),
   path.join(ROOT, 'docs/templates/project-AGENTS.md'),
@@ -162,7 +164,7 @@ export function renderPolicy(policy) {
   const byId = new Map(layers.map((layer) => [layer.id, layer]));
   const lines = [];
 
-  lines.push(`> 本表由 \`docs/memory-layers.json\` 生成；当前 profile：\`${cell(policy.profile)}\`，共 **${layers.length}** 层。修改层数、名称、顺序或读写边界请编辑 registry，然后运行 \`npm run memory:render\`；不要手改本表。`);
+lines.push(`> 本表由 \`center/src/db/memory-layers.json\` 生成；当前 profile：\`${cell(policy.profile)}\`，共 **${layers.length}** 层。修改层数、名称、顺序或读写边界请编辑 registry，然后运行 \`npm run memory:render\`；不要手改本表。`);
   lines.push('');
   lines.push('| 层（类型 / 存储） | 放什么 | 写入（何时 / 入口） | 读取（何时） | 读取边界 | 失效 |');
   lines.push('|---|---|---|---|---|---|');
@@ -239,11 +241,11 @@ export function checkPolicy(policy, targets = TARGETS) {
 const HELP = `用法：node scripts/memory-policy.mjs <command>
 
 命令：
-  validate   校验 docs/memory-layers.json
+validate   校验 center/src/db/memory-layers.json
   render     重新生成 AGENTS.md、模板和记忆治理文档中的分层块
   check      只检查生成块是否最新，不写文件
 
-层数由 registry 决定；新增/删除/重排层只改 docs/memory-layers.json。
+层数由 registry 决定；新增/删除/重排层只改 center/src/db/memory-layers.json。
 `;
 
 export function main(argv = process.argv.slice(2)) {
