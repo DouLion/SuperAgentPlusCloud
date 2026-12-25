@@ -42,6 +42,74 @@ const dragging = ref(false);
 const dragStart = ref({ x: 0, y: 0, left: 0, top: 0 });
 const dragMoved = ref(0);
 
+// 面板位置：拖过就记住，没拖过用默认右下角（与宠物共用一套「拖完记住」的规则）
+const PANEL_KEY = 'sap.assistant.panelPos';
+const panelRef = ref(null);
+const panelPos = ref(readPanelPos());
+const panelDragging = ref(false);
+const panelDragStart = ref({ x: 0, y: 0, left: 0, top: 0 });
+
+function readPanelPos() {
+  try {
+    const raw = localStorage.getItem(PANEL_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed && Number.isFinite(parsed.left) && Number.isFinite(parsed.top)) return parsed;
+  } catch {
+    // 忽略损坏的本地记录
+  }
+  return null;
+}
+
+function savePanelPos(pos) {
+  panelPos.value = pos;
+  try {
+    localStorage.setItem(PANEL_KEY, JSON.stringify(pos));
+  } catch {
+    // 位置存不下不影响使用
+  }
+}
+
+const panelStyle = computed(() =>
+  panelPos.value
+    ? { left: `${panelPos.value.left}px`, top: `${panelPos.value.top}px`, right: 'auto', bottom: 'auto' }
+    : {},
+);
+
+// 按住标题栏拖整个面板；点到按钮 / 输入框不拖
+function onPanelPointerDown(event) {
+  if (event.button !== 0) return;
+  if (event.target.closest('button, input, textarea, .el-select, .el-input, .el-textarea')) return;
+  const rect = panelRef.value?.getBoundingClientRect();
+  if (!rect) return;
+  panelDragging.value = true;
+  panelDragStart.value = { x: event.clientX, y: event.clientY, left: rect.left, top: rect.top };
+  window.addEventListener('pointermove', onPanelPointerMove);
+  window.addEventListener('pointerup', onPanelPointerUp);
+}
+
+function onPanelPointerMove(event) {
+  if (!panelDragging.value) return;
+  const width = panelRef.value?.offsetWidth ?? 520;
+  const height = panelRef.value?.offsetHeight ?? 640;
+  const left = Math.min(
+    Math.max(panelDragStart.value.left + (event.clientX - panelDragStart.value.x), 8),
+    window.innerWidth - width - 8,
+  );
+  const top = Math.min(
+    Math.max(panelDragStart.value.top + (event.clientY - panelDragStart.value.y), 8),
+    window.innerHeight - height - 8,
+  );
+  panelPos.value = { left, top };
+}
+
+function onPanelPointerUp() {
+  if (!panelDragging.value) return;
+  panelDragging.value = false;
+  window.removeEventListener('pointermove', onPanelPointerMove);
+  window.removeEventListener('pointerup', onPanelPointerUp);
+  if (panelPos.value) savePanelPos(panelPos.value);
+}
+
 function readPos() {
   try {
     const raw = localStorage.getItem(POS_KEY);
@@ -138,12 +206,14 @@ function onPointerUp() {
 function resetPos() {
   try {
     localStorage.removeItem(POS_KEY);
+    localStorage.removeItem(PANEL_KEY);
   } catch {
     // 忽略
   }
   petPos.value = null;
+  panelPos.value = null;
   menuOpen.value = false;
-  ElMessage.success('宠物已回到右下角');
+  ElMessage.success('助手已回到右下角');
 }
 
 function onContextMenu(event) {
@@ -622,44 +692,50 @@ onBeforeUnmount(() => {
   <!-- 点开：助手面板 -->
   <section
     v-else
+    ref="panelRef"
     class="assistant"
+    :class="{ 'assistant--dragging': panelDragging }"
+    :style="panelStyle"
     role="dialog"
     aria-label="AI 助手"
     @dragover.prevent
     @drop.prevent="onDrop"
     @paste="onPaste"
   >
-    <header class="assistant__head">
-      <AssistantPetSprite :mood="mood" :size="40" />
+    <header class="assistant__head" @pointerdown="onPanelPointerDown">
       <div class="assistant__title">
         <strong>AI 助手</strong>
         <span class="assistant__sub">
           {{ activeProjectId ? `${projectName || '当前项目'} · 项目里的事都能问我` : '平台侧 · 不选项目也能问' }}
         </span>
       </div>
-      <el-button size="small" text :disabled="busy" @click="clearChat">清空</el-button>
-      <el-button size="small" text @click="open = false">收起</el-button>
+      <div class="assistant__actions">
+        <el-button size="small" text :disabled="busy" @click="newSession">新会话</el-button>
+        <el-button size="small" text @click="clearChat">清空</el-button>
+        <el-button size="small" text @click="open = false">收起</el-button>
+      </div>
     </header>
 
-    <div class="assistant__sessions">
-      <el-select
-        :model-value="currentSessionId"
-        size="small"
-        placeholder="选择会话"
-        style="flex: 1"
-        @change="openSession"
-      >
-        <el-option
-          v-for="one in sessions"
-          :key="one.session_id"
-          :label="one.title || '新会话'"
-          :value="one.session_id"
-        />
-      </el-select>
-      <el-button size="small" :disabled="busy" @click="newSession">新会话</el-button>
-    </div>
+    <div class="assistant__body">
+      <div class="assistant__chat">
+        <div class="assistant__sessions">
+          <el-select
+            :model-value="currentSessionId"
+            size="small"
+            placeholder="选择会话"
+            style="flex: 1"
+            @change="openSession"
+          >
+            <el-option
+              v-for="one in sessions"
+              :key="one.session_id"
+              :label="one.title || '新会话'"
+              :value="one.session_id"
+            />
+          </el-select>
+        </div>
 
-    <div ref="listRef" class="assistant__list">
+        <div ref="listRef" class="assistant__list">
       <div v-if="!messages.length && !pending" class="assistant__empty">
         <template v-if="activeProjectId">
           <p>我是这个项目的 AI 助手，能替你跑腿：</p>
@@ -798,7 +874,14 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="assistant__composer">
+        <aside class="assistant__pet">
+          <AssistantPetSprite :mood="mood" :size="104" />
+          <span class="assistant__pet-label">{{ petLabel }}</span>
+        </aside>
+      </div>
+    </div>
+
+      <div class="assistant__composer">
       <div v-if="files.length" class="assistant__attachments">
         <el-tag
           v-for="(file, index) in files"
@@ -945,7 +1028,7 @@ onBeforeUnmount(() => {
   background: var(--sap-bg-hover);
 }
 
-/* ── 助手面板 ─────────────────────────────────────────────────── */
+/* ── 助手面板：扁平化，白底细边，无圆角卡片感 ─────────────────────── */
 .assistant {
   position: fixed;
   right: 24px;
@@ -953,20 +1036,66 @@ onBeforeUnmount(() => {
   z-index: 2001;
   display: flex;
   flex-direction: column;
-  width: min(420px, calc(100vw - 32px));
-  height: min(640px, calc(100vh - 120px));
-  border-radius: var(--sap-radius-lg);
+  width: min(520px, calc(100vw - 32px));
+  height: min(660px, calc(100vh - 120px));
+  border: 1px solid var(--sap-border);
+  border-radius: var(--sap-radius);
   background: var(--sap-bg-card);
-  box-shadow: 0 8px 28px rgba(46, 42, 36, 0.22);
+  box-shadow: 0 2px 8px rgba(46, 42, 36, 0.06);
   overflow: hidden;
+}
+
+.assistant--dragging {
+  box-shadow: 0 6px 20px rgba(46, 42, 36, 0.12);
 }
 
 .assistant__head {
   display: flex;
   align-items: center;
   gap: var(--sap-gap);
-  padding: var(--sap-pad);
+  padding: 10px var(--sap-pad);
   background: var(--sap-bg-soft);
+  border-bottom: 1px solid var(--sap-border);
+  cursor: move;
+  user-select: none;
+}
+
+.assistant__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.assistant__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.assistant__chat {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 看板娘站位：右侧竖排，尺寸给足，不再挤在标题栏里 */
+.assistant__pet {
+  flex: 0 0 116px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sap-gap);
+  border-left: 1px solid var(--sap-border);
+  background: var(--sap-bg-soft);
+}
+
+.assistant__pet-label {
+  font-size: var(--sap-font-xs);
+  color: var(--sap-text-3);
 }
 
 .assistant__title {
@@ -1172,7 +1301,7 @@ onBeforeUnmount(() => {
   gap: var(--sap-gap);
   padding: var(--sap-pad);
   background: var(--sap-bg-card);
-  border-top: 1px solid var(--sap-border-soft);
+  border-top: 1px solid var(--sap-border);
 }
 
 .assistant__attachments {
@@ -1183,8 +1312,8 @@ onBeforeUnmount(() => {
 
 .assistant__input-row {
   display: flex;
+  flex-direction: column;
   gap: var(--sap-gap);
-  align-items: flex-end;
 }
 
 .assistant__input-row :deep(.el-textarea) {
@@ -1193,7 +1322,7 @@ onBeforeUnmount(() => {
 
 .assistant__send {
   display: flex;
-  flex-direction: column;
+  justify-content: flex-end;
   gap: var(--sap-gap);
 }
 
@@ -1223,8 +1352,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: var(--sap-gap);
-  padding: var(--sap-gap) var(--sap-pad);
-  border-bottom: 1px solid var(--sap-border-soft);
+  padding: var(--sap-gap) var(--sap-pad) 0;
 }
 
 .assistant__running {

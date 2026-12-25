@@ -600,6 +600,12 @@ function onFeedbackSuccess(payload) {
             </el-button>
           </el-tooltip>
 
+          <!-- P5 §4.1：全局反馈入口（从右下角浮标挪进顶栏，避免和助手面板抢位置） -->
+          <el-button size="small" text @click="openFeedback">
+            <el-icon><ChatDotRound /></el-icon>
+            反馈
+          </el-button>
+
           <el-tag
             v-loading="aiLoading"
             :type="ai.configured ? 'success' : 'info'"
@@ -629,13 +635,7 @@ function onFeedbackSuccess(payload) {
       </el-main>
     </el-container>
 
-<!-- P5 §4.1：全局反馈浮标（任何页面可点，z-index 高于内容、低于对话框） -->
-<button v-if="!bareLayout" type="button" class="feedback-fab" title="提交反馈" @click="openFeedback">
-      <el-icon><ChatDotRound /></el-icon>
-      <span class="feedback-fab__text">反馈</span>
-    </button>
-
-    <FeedbackDialog
+<FeedbackDialog
       v-model="feedbackOpen"
       :project-id="feedbackProjectId"
       :actor-id="feedbackActorId"
@@ -959,43 +959,5 @@ function onFeedbackSuccess(payload) {
   margin-top: 2px;
 }
 
-/* P5 §4.1：右下角反馈浮标；z-index 2000 高于内容、低于全局对话框。 */
-.feedback-fab {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 2000;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 18px;
-  border: none;
-  border-radius: 999px;
-  background: var(--sap-primary, var(--el-color-primary));
-  color: var(--sap-bg-card);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
-}
-
-.feedback-fab:hover {
-  filter: brightness(1.06);
-}
-
-/* 窄屏：收成 48px 圆形，避免遮挡移动端操作。 */
-@media (max-width: 768px) {
-  .feedback-fab {
-    right: 16px;
-    bottom: 16px;
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    justify-content: center;
-  }
-
-  .feedback-fab__text {
-    display: none;
-  }
-}
+/* P5 §4.1：反馈入口在顶栏（.feedback-fab 浮标已移除）。 */
 </style>
