@@ -9,9 +9,12 @@
 // 约定：
 //   · 证书放在 `<TLS_DIR>/center.crt` 与 `<TLS_DIR>/center-key.pem`；
 //   · TLS_DIR 默认 `<仓库根>/certs`，可用 SAP_CENTER_TLS_DIR 覆盖；
-//   · 两个文件都在 → 启用 HTTPS；缺任意一个 → 保持纯 HTTP，不报错（开发机没配证书时
-//     仍要能启动）；
+//   · 两个文件都在 → 同一个端口上同时接受 HTTP 与 HTTPS（见 connection-server.mjs）；
+//     缺任意一个 → 保持纯 HTTP，不报错（开发机没配证书时仍要能启动）；
 //   · SAP_CENTER_HTTPS=0 可以强制关闭，即使证书存在。
+//
+// 没有单独的 HTTPS 端口：浏览器访问 https://HOST:8787，本机脚本继续用
+// http://127.0.0.1:8787，两者同一个监听端口。
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -83,11 +86,12 @@ export function readTlsMaterial(config) {
 /**
  * 人类可读的 HTTPS 地址提示。
  * @param {{enabled: boolean, reason?: string}} config
- * @param {{host: string, tlsPort?: number}} target
+ * @param {{host: string, port: number}} target
  * @returns {string}
  */
 export function describeTls(config, target) {
   if (!config.enabled) return `HTTPS 未启用：${config.reason ?? '未配置证书'}`;
   const host = target.host === '0.0.0.0' ? 'localhost' : target.host;
-  return `HTTPS 已启用：https://${host}:${target.tlsPort}`;
+  // 同一个端口：https 与 http 都在 port 上，浏览器用 https。
+  return `HTTPS 已启用：https://${host}:${target.port}（同一端口也接受 http）`;
 }

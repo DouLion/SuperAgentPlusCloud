@@ -103,10 +103,12 @@ test('SAP_CENTER_TLS_DIR 覆盖默认目录', () => {
 });
 
 test('describeTls：启用时给 https 地址，未启用时给原因', () => {
-  const enabled = describeTls({ enabled: true }, { host: '0.0.0.0', tlsPort: 8443 });
-  assert.match(enabled, /https:\/\/localhost:8443/);
+  // 单端口：https 与 http 都在同一个 port 上。
+  const enabled = describeTls({ enabled: true }, { host: '0.0.0.0', port: 8787 });
+  assert.match(enabled, /https:\/\/localhost:8787/);
+  assert.match(enabled, /同一端口也接受 http/);
 
-  const disabled = describeTls({ enabled: false, reason: '证书不完整' }, { host: '0.0.0.0', tlsPort: 8443 });
+  const disabled = describeTls({ enabled: false, reason: '证书不完整' }, { host: '0.0.0.0', port: 8787 });
   assert.match(disabled, /HTTPS 未启用/);
   assert.match(disabled, /证书不完整/);
 });

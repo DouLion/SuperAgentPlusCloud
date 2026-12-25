@@ -8,8 +8,11 @@
 - 配置分两层，**不要再新增环境变量或配置文件**：
   - 启动只认四个环境变量：`SAP_CENTER_PORT` / `SAP_CENTER_HOST` / `SAP_CENTER_DB` / `SAP_CENTER_DB_TYPE`
     （用 `SAP_` 前缀避免和别的环境撞名；旧的 `CENTER_*` 仅作迁移期兼容）。
-  - HTTPS 三个（基础设施，不是业务配置）：`SAP_CENTER_TLS_DIR` / `SAP_CENTER_TLS_PORT` /
-    `SAP_CENTER_HTTPS`。证书由 mkcert 生成，见 `docs/HTTPS与录音.md`。
+  - HTTPS 两个（基础设施，不是业务配置）：`SAP_CENTER_TLS_DIR` / `SAP_CENTER_HTTPS`。
+    **没有单独的 HTTPS 端口**：有证书时 `SAP_CENTER_PORT`（默认 8787）同时接受
+    HTTP 与 HTTPS（`src/http/connection-server.mjs` 按首字节分流），
+    浏览器用 `https://HOST:8787`，本机脚本继续用 `http://127.0.0.1:8787`。
+    证书由 mkcert 生成，见 `docs/HTTPS与录音.md`。
   - `SAP_CENTER_DB` 既是 SQLite 文件路径，也是 PostgreSQL / MySQL 连接串
     （`postgres://user:pass@host:5432/db`、`mysql://user:pass@host:3306/db`）；
     `SAP_CENTER_DB_TYPE` 只在连接串无法推断类型时才需要。三库切换与方言架构见 `docs/数据库适配层.md`。
@@ -20,7 +23,8 @@
   `src/db/schema-translate.mjs`（schema.sql → 各库 DDL）、`src/db/dialects/*`（每个库一个实现）。
   **业务侧只写 SQLite 风格 SQL**，差异在适配层收口；新增数据库只动适配层，`db/*.mjs` 不改。
 - `src/http/server.mjs`：HTTP 服务、路由匹配、JSON 收发、错误映射。
-  `createServer(db, { tls: { cert, key } })` 可建 HTTPS 服务；TLS 配置解析见 `src/http/tls.mjs`
+  `createServer(db, { tls: { cert, key } })` 单端口同时接受 HTTP 与 HTTPS；
+  分流实现见 `src/http/connection-server.mjs`，TLS 配置解析见 `src/http/tls.mjs`
   （证书在 `certs/center.crt` + `center-key.pem` 时启用，缺失则自动降级为纯 HTTP，不报错）。
   录音用 `getUserMedia()`，非 localhost 访问必须走 HTTPS，见 `docs/HTTPS与录音.md`。
 - `src/http/routes/*.mjs`：按领域拆分路由（projects / trunk / requirements / tasks / submissions / changes）。

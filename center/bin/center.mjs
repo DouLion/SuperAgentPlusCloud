@@ -49,12 +49,10 @@ if (activeLlm) {
     timeout_ms: 30000,
   });
 }
-// TLS：证书在 <TLS_DIR>/center.crt + center-key.pem 时同时开 HTTPS。
-// 录音（getUserMedia）只在安全上下文可用，非 localhost 必须走 HTTPS。
+// TLS：证书在 <TLS_DIR>/center.crt + center-key.pem 时，同一个端口同时接受
+// HTTP 与 HTTPS。录音（getUserMedia）只在安全上下文可用，非 localhost 必须走 HTTPS。
 const tlsConfig = resolveTlsConfig();
-const tlsPort = Number(process.env.SAP_CENTER_TLS_PORT ?? 8443);
-const server = createServer(dbHandle);
-const servers = [server];
+const server = createServer(dbHandle, tlsConfig.enabled ? { tls: readTlsMaterial(tlsConfig) } : {});
 
 server.on('error', (err) => {
   console.error(`Center 启动失败：${err.message}`);
@@ -63,11 +61,14 @@ server.on('error', (err) => {
 });
 
 server.listen(port, host, () => {
-  console.log(`Center 已启动：http://${host}:${port}`);
+  const scheme = tlsConfig.enabled ? 'https' : 'http';
+  console.log(`Center 已启动：${scheme}://${host}:${port}`);
   console.log(`数据库：${db.type} ${db.type === 'sqlite' ? db.path : db.database ?? ''}`);
   if (tlsConfig.enabled) {
-    console.log(`HTTPS 已启用：https://${host}:${tlsPort}（证书目录 ${tlsConfig.dir}）`);
-    console.log('录音需要安全上下文：请用 https:// 地址访问，或 localhost');
+    const shown = host === '0.0.0.0' ? 'localhost' : host;
+    console.log(`HTTPS 已启用：https://${shown}:${port}（证书目录 ${tlsConfig.dir}）`);
+    console.log(`同一端口也接受 http://${shown}:${port}（本机脚本、健康检查用）`);
+    console.log('录音需要安全上下文：浏览器请用 https:// 地址访问，或 localhost');
   } else {
     console.log(`HTTPS 未启用：${tlsConfig.reason}`);
     console.log('  提示：跑 npm run certs 生成证书，录音才能在局域网 IP / 域名下使用');
@@ -77,29 +78,11 @@ server.listen(port, host, () => {
   }
 });
 
-// HTTPS 与 HTTP 共用同一套路由与数据库，只是多一层 TLS。
-if (tlsConfig.enabled) {
-  const tlsServer = createServer(dbHandle, {
-    tls: readTlsMaterial(tlsConfig),
-  });
-  tlsServer.on('error', (err) => {
-    console.error(`HTTPS 启动失败：${err.message}`);
-  });
-  tlsServer.listen(tlsPort, host, () => {
-    console.log(`HTTPS 监听：${host}:${tlsPort}`);
-  });
-  servers.push(tlsServer);
-}
-
 function shutdown() {
-  let pending = servers.length;
-  const done = () => {
-    pending -= 1;
-    if (pending > 0) return;
+  server.close(() => {
     dbHandle.close();
     process.exit(0);
-  };
-  for (const one of servers) one.close(done);
+  });
   // 兜底：连接没关干净时也不要一直挂着
   setTimeout(() => {
     dbHandle.close();

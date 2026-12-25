@@ -10,11 +10,13 @@
 | `http://127.0.0.1:8787` | ✅ 是 | ✅ 可用 |
 | `http://192.168.0.7:8787` | ❌ 否 | ❌ **被拒绝** |
 | `http://sap.example.com` | ❌ 否 | ❌ **被拒绝** |
-| `https://192.168.0.7:8443` | ✅ 是 | ✅ 可用 |
+| `https://192.168.0.7:8787` | ✅ 是 | ✅ 可用 |
 
 也就是说：**只要不是在本机用 localhost 访问，就必须上 HTTPS**，否则录音按钮点了没反应，或者直接报 `NotAllowedError`。
 
-## 2. 方案：mkcert
+## 2. 方案：mkcert + 单端口双协议
+
+### mkcert
 
 [mkcert](https://github.com/FiloSottile/mkcert) 生成本地受信任的证书：
 
@@ -22,6 +24,18 @@
 - 再用这个 CA 签发证书，浏览器认为是可信证书，不会弹警告
 
 比自签证书好的地方：自签证书浏览器不认，每次都要点「继续访问」，而 `getUserMedia` 在不信任的证书下仍然会被拒绝。
+
+### 单端口双协议
+
+**只有一个端口：8787。** 浏览器用 `https://HOST:8787`，本机的脚本、MCP、健康检查继续用 `http://127.0.0.1:8787`，两边都不用改配置。
+
+实现见 `center/src/http/connection-server.mjs`：`net` 层先偷看第一个字节，`0x16`（TLS handshake）交给 https server，其余交给 http server。
+
+```text
+                        ┌─ 0x16 → https server ─┐
+浏览器 https://HOST:8787 ┤                       ├→ 同一套路由 + 同一个数据库
+脚本  http://127.0.0.1:8787 └─ 其它 → http server ──┘
+```
 
 ## 3. 一次性设置
 
@@ -52,7 +66,7 @@ pwsh -File scripts/mkcert-setup.ps1 -ExtraHosts "sap.example.com","10.0.0.5"
 
 ## 4. 使用
 
-重启 Center 后自动启用 HTTPS：
+重启 Center 后自动启用：
 
 ```powershell
 docker compose restart center
@@ -62,27 +76,18 @@ docker compose restart center
 启动日志会打印：
 
 ```
-Center 已启动：http://0.0.0.0:8787
-HTTPS 已启用：https://0.0.0.0:8443（证书目录 /app/certs）
-录音需要安全上下文：请用 https:// 地址访问，或 localhost
-HTTPS 监听：0.0.0.0:8443
+Center 已启动：https://0.0.0.0:8787
+HTTPS 已启用：https://localhost:8787（证书目录 /app/certs）
+同一端口也接受 http://localhost:8787（本机脚本、健康检查用）
+录音需要安全上下文：浏览器请用 https:// 地址访问，或 localhost
 ```
 
 然后访问：
 
 ```
-https://localhost:8443/sap-cloud/
-https://192.168.0.7:8443/sap-cloud/     ← 局域网其它设备用这个，录音可用
+https://localhost:8787/sap-cloud/
+https://192.168.0.7:8787/sap-cloud/     ← 局域网其它设备用这个，录音可用
 ```
-
-### 端口分工
-
-| 端口 | 协议 | 用途 |
-|---|---|---|
-| `8787` | HTTP | 健康检查、脚本调用、兼容旧地址 |
-| `8443` | HTTPS | **浏览器访问用这个**，录音需要 |
-
-两个端口共用同一套路由与数据库，只是多一层 TLS。
 
 ## 5. 浏览器差异
 
@@ -97,10 +102,10 @@ https://192.168.0.7:8443/sap-cloud/     ← 局域网其它设备用这个，录
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `SAP_CENTER_TLS_DIR` | `<仓库根>/certs` | 证书目录，需含 `center.crt` 与 `center-key.pem` |
-| `SAP_CENTER_TLS_PORT` | `8443` | HTTPS 端口 |
 | `SAP_CENTER_HTTPS` | 自动 | 设为 `0` / `false` / `off` / `no` 可强制只用 HTTP |
+| `SAP_CENTER_PORT` | `8787` | 唯一监听端口（HTTP 与 HTTPS 共用） |
 
-**证书缺失时不会报错**：只要 `center.crt` 或 `center-key.pem` 缺一个，Center 就继续用纯 HTTP，并在日志里说明原因。这样新机器没生成证书也能正常启动。
+**证书缺失时不会报错**：只要 `center.crt` 或 `center-key.pem` 缺一个，Center 就退回纯 HTTP，并在日志里说明原因。这样新机器没生成证书也能正常启动。
 
 ## 7. 安全提醒
 
@@ -133,10 +138,14 @@ https://192.168.0.7:8443/sap-cloud/     ← 局域网其它设备用这个，录
 
 ```powershell
 # 用 mkcert 的 CA 校验，authorized 应为 true
-node -e "const https=require('https'),fs=require('fs');https.get({host:'127.0.0.1',port:8443,path:'/sap-cloud/api/healthz',ca:fs.readFileSync('certs/rootCA.pem'),servername:'localhost'},r=>{console.log(r.statusCode);r.resume()})"
+node -e "const https=require('https'),fs=require('fs');https.get({host:'127.0.0.1',port:8787,path:'/sap-cloud/api/healthz',ca:fs.readFileSync('certs/rootCA.pem'),servername:'localhost'},r=>{console.log(r.statusCode);r.resume()})"
 ```
 
 > 注意：Node.js 默认**不用** Windows 证书库（它用自己的 CA 列表），所以 Node 脚本要显式传 `ca`。浏览器会用系统证书库，不需要额外参数。
+
+**为什么内部调用还在用 http？**
+
+因为单端口同时接受两种协议。`http://127.0.0.1:8787` 与 `https://127.0.0.1:8787` 打到同一个 Center 实例、同一个数据库，只是有没有 TLS 的区别。本机回环上的明文流量不出机器，可以接受。
 
 ## 9. 相关文件
 
@@ -144,6 +153,8 @@ node -e "const https=require('https'),fs=require('fs');https.get({host:'127.0.0.
 |---|---|
 | `scripts/mkcert-setup.ps1` | 安装 mkcert、装 CA、生成证书 |
 | `center/src/http/tls.mjs` | TLS 配置解析（路径、启用条件、降级原因） |
-| `center/src/http/server.mjs` | `createServer(db, { tls })` 支持 HTTPS |
-| `center/bin/center.mjs` | 同时监听 HTTP 与 HTTPS |
-| `center/test/tls.test.mjs` | 配置解析测试（7 个） |
+| `center/src/http/connection-server.mjs` | 单端口同时接受 HTTP 与 HTTPS |
+| `center/src/http/server.mjs` | `createServer(db, { tls })` |
+| `center/bin/center.mjs` | 启动与日志 |
+| `center/test/tls.test.mjs` | TLS 配置解析测试（7 个） |
+| `center/test/connection-server.test.mjs` | 单端口双协议测试（3 个，需要 mkcert） |

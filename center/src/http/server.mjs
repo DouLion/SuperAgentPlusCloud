@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import http from 'node:http';
-import https from 'node:https';
+import { createMixedServer } from './connection-server.mjs';
 import path from 'node:path';
 import { webDist } from '../config.mjs';
 import { ROUTES as PROJECT_ROUTES } from './routes/projects.mjs';
@@ -541,23 +541,24 @@ async function handleApiRequest(req, res, routes, db, url, pathForMessage) {
 }
 
 /**
- * 创建 Center HTTP 服务。
- * @param {import('node:sqlite').DatabaseSync} db 已打开的数据库
- * @param {object} [options] 预留：{ routes }
- * @returns {import('node:http').Server}
+* 创建 Center HTTP 服务。
+* @param {import('node:sqlite').DatabaseSync} db 已打开的数据库
+ * @param {object} [options] `{ routes, tls: { cert, key } }`；
+ *   传 tls 时单端口同时接受 HTTP 与 HTTPS（见 connection-server.mjs）。
+ * @returns {import('node:net').Server}
  */
 export function createServer(db, options = {}) {
   const routes = options.routes ?? ROUTES;
 
-  // TLS：传了 { tls: { cert, key } } 就建 HTTPS 服务，否则保持 HTTP。
+  // TLS：传了 { tls: { cert, key } } 就同时接受 HTTPS，否则保持纯 HTTP。
   // 录音（getUserMedia）需要安全上下文，见 src/http/tls.mjs。
   const tls = options.tls && options.tls.cert && options.tls.key ? options.tls : null;
-  const createHttpServer = tls ? https.createServer : http.createServer;
-  const serverOptions = tls ? { cert: tls.cert, key: tls.key } : undefined;
 
-  return createHttpServer(serverOptions, async (req, res) => {
+  const handler = async (req, res) => {
     try {
-      const rawUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      // 协议按实际连接判断：TLS 连接用 https，明文连接用 http。
+      const scheme = req.socket?.encrypted ? 'https' : 'http';
+      const rawUrl = new URL(req.url, `${scheme}://${req.headers.host || 'localhost'}`);
       const { pathname } = rawUrl;
 
       // 1) 站点根：迁到面板基址。
@@ -639,5 +640,10 @@ export function createServer(db, options = {}) {
         ...(err && err.details && typeof err.details === 'object' ? err.details : {}),
       });
     }
-  });
+  };
+
+  // 有证书就单端口同时接受 HTTP 与 HTTPS（浏览器走 https，内部脚本继续用 http），
+  // 没证书就退回纯 HTTP。
+  if (tls) return createMixedServer(handler, tls);
+  return http.createServer(handler);
 }
