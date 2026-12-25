@@ -8,6 +8,10 @@
 import { computed } from 'vue';
 import { currentTheme } from '../theme.js';
 
+// 资源版本号：换 web/public/pets 里的图之后，把这个数字 +1，
+// 浏览器就会重新取图（Center 给静态图发了 max-age=3600，不加版本号会看到旧图）。
+const ASSET_VERSION = 1;
+
 const props = defineProps({
   // sleep | idle | busy | happy
   mood: { type: String, default: 'idle' },
@@ -25,7 +29,7 @@ const MOOD_TO_STATE = {
 const src = computed(() => {
   const state = MOOD_TO_STATE[props.mood] || 'idle';
   const who = currentTheme.value === 'contrast' ? '' : 'claude-';
-  return `${import.meta.env.BASE_URL}pets/mascot-${who}${state}.gif`;
+  return `${import.meta.env.BASE_URL}pets/mascot-${who}${state}.gif?v=${ASSET_VERSION}`;
 });
 
 const sizePx = computed(() => `${props.size}px`);
