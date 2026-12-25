@@ -1036,18 +1036,19 @@ onBeforeUnmount(() => {
   z-index: 2001;
   display: grid;
   /* 左列：聊天 + 输入；右列：看板娘通高（草图第二种布局） */
-  grid-template-columns: minmax(0, 1fr) 116px;
+  grid-template-columns: minmax(0, 1fr) 112px;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas:
     'head head'
     'body pet'
     'composer pet';
-  width: min(520px, calc(100vw - 32px));
-  height: min(660px, calc(100vh - 120px));
+  /* 扁：宽大于高，直角，只有一条细边 */
+  width: min(560px, calc(100vw - 32px));
+  height: min(520px, calc(100vh - 120px));
   border: 1px solid var(--sap-border);
-  border-radius: var(--sap-radius);
+  border-radius: 0;
   background: var(--sap-bg-card);
-  box-shadow: 0 2px 8px rgba(46, 42, 36, 0.06);
+  box-shadow: 0 1px 4px rgba(46, 42, 36, 0.08);
   overflow: hidden;
 }
 
@@ -1060,7 +1061,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: var(--sap-gap);
-  padding: 10px var(--sap-pad);
+  padding: 6px var(--sap-pad);
   background: var(--sap-bg-soft);
   border-bottom: 1px solid var(--sap-border);
   cursor: move;
@@ -1124,7 +1125,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--sap-pad);
+  padding: 12px var(--sap-pad);
   display: flex;
   flex-direction: column;
   gap: var(--sap-gap);
@@ -1306,8 +1307,8 @@ onBeforeUnmount(() => {
   grid-area: composer;
   display: flex;
   flex-direction: column;
-  gap: var(--sap-gap);
-  padding: var(--sap-pad);
+  gap: 6px;
+  padding: 10px var(--sap-pad);
   background: var(--sap-bg-card);
   border-top: 1px solid var(--sap-border);
 }
