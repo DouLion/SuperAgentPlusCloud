@@ -13,7 +13,7 @@ const rows = ref([]);
 const busyId = ref('');
 const total = ref(0);
 const page = ref(1);
-const pageSize = ref(10);
+const pageSize = ref(20);
 
 const filters = reactive({
   keyword: '',
@@ -371,7 +371,6 @@ onMounted(load);
     <div class="page-header">
       <div>
         <h2 class="page-title">成员管理</h2>
-        <div class="page-subtitle">一人一码，长期有效；换码后旧码立即失效。权限看项目内角色，不写进码里。</div>
       </div>
       <div class="head-actions">
         <el-button size="small" @click="load">刷新</el-button>
