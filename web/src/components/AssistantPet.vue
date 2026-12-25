@@ -1072,9 +1072,9 @@ onBeforeUnmount(() => {
     'composer pet';
   gap: var(--sap-gap);
   padding: var(--sap-gap);
-  /* 扁：宽大于高，只有一条细边 */
-  width: min(560px, calc(100vw - 32px));
-  height: min(520px, calc(100vh - 120px));
+  /* 扁长：宽大于高，只有一条细边 */
+  width: min(760px, calc(100vw - 32px));
+  height: min(420px, calc(100vh - 120px));
   border: 1px solid var(--sap-border);
   border-radius: var(--sap-radius);
   background: var(--sap-bg-card);
