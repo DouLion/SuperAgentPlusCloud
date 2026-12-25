@@ -75,6 +75,9 @@ services:
       - ./client:/app/client
       - ./mcp-center:/app/mcp-center
       - ./web/dist:/app/web/dist
+      # docs：记忆分层注册表（docs/memory-layers.json）由 Center 运行时读取，
+      # 缺了会报「记忆分层注册表缺失」。只读挂载，代码不写它。
+      - ./docs:/app/docs:ro
       # 本地 HTTPS 证书（mkcert 生成；不存在时 Center 自动只用 HTTP）
       - ./certs:/app/certs:ro
       # ── SAP 数据：三个独立挂载 ──
