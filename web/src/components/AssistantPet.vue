@@ -1034,8 +1034,14 @@ onBeforeUnmount(() => {
   right: 24px;
   bottom: 84px;
   z-index: 2001;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  /* 左列：聊天 + 输入；右列：看板娘通高（草图第二种布局） */
+  grid-template-columns: minmax(0, 1fr) 116px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'head head'
+    'body pet'
+    'composer pet';
   width: min(520px, calc(100vw - 32px));
   height: min(660px, calc(100vh - 120px));
   border: 1px solid var(--sap-border);
@@ -1050,6 +1056,7 @@ onBeforeUnmount(() => {
 }
 
 .assistant__head {
+  grid-area: head;
   display: flex;
   align-items: center;
   gap: var(--sap-gap);
@@ -1069,21 +1076,20 @@ onBeforeUnmount(() => {
 }
 
 .assistant__body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
+  display: contents;
 }
 
 .assistant__chat {
-  flex: 1;
+  grid-area: body;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* 看板娘站位：右侧竖排，尺寸给足，不再挤在标题栏里 */
+/* 看板娘站位：右侧整条通高，尺寸给足，不再挤在标题栏里 */
 .assistant__pet {
-  flex: 0 0 116px;
+  grid-area: pet;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1116,6 +1122,7 @@ onBeforeUnmount(() => {
 
 .assistant__list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: var(--sap-pad);
   display: flex;
@@ -1296,6 +1303,7 @@ onBeforeUnmount(() => {
 }
 
 .assistant__composer {
+  grid-area: composer;
   display: flex;
   flex-direction: column;
   gap: var(--sap-gap);
