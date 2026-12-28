@@ -974,7 +974,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
-        scope: { type: 'string', enum: ['platform', 'team', 'industry', 'project'], description: '约定包作用域' },
+        scope: { type: 'string', enum: ['team', 'project'], description: '约定包作用域：team 团队模板 / project 项目快照' },
         category: { type: 'string', description: '规则分类；缺省分类是 other' },
         limit: { type: 'integer', description: '返回约定包数上限（≤20）' },
       },
@@ -997,7 +997,8 @@ const TOOLS = [
         config: ctx.config,
         fetchImpl: ctx.fetchImpl,
       });
-      return capFields(sanitize(payload), ['items'], limit);
+      // Center 已经多取一条判截断并回布尔 truncated，MCP 层不再二次截断，避免两种形态。
+      return sanitize(payload);
     },
   },
   {
@@ -1036,7 +1037,8 @@ const TOOLS = [
         config: ctx.config,
         fetchImpl: ctx.fetchImpl,
       });
-      return capFields(sanitize(payload), ['items'], limit);
+      // Center 已经多取一条判截断并回布尔 truncated，MCP 层不再二次截断，避免两种形态。
+      return sanitize(payload);
     },
   },
   {

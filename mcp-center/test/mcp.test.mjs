@@ -201,8 +201,9 @@ const FIXTURES = {
       { item_id: 'item_2', kind: 'data_contract', statement: '成果流量只读 outlet.csv 的 qcms 列', rationale: '平台最初口径', status: 'active', scope: 'project' },
       { item_id: 'item_3', kind: 'architecture_decision', statement: '业务侧只写 SQLite 风格 SQL', rationale: '差异在适配层收口', status: 'active', scope: 'team' },
     ],
-    truncated: false,
-    limit: 20,
+    // mock 固定回 3 条，工具传 limit=2：Center 侧已判出截断。
+    truncated: true,
+    limit: 2,
   },
   inbox: {
     generated_at: '2026-01-01T00:00:00.000Z',
@@ -665,7 +666,8 @@ test('sap_conventions 走 /conventions/active 并透传过滤参数', async () =
   }));
   assert.equal(payload.items[0].pack_id, 'pack_1');
   assert.equal(payload.items[0].rules.length, 2);
-  assert.deepEqual(payload.truncated, {});
+  // 与 sap_search / sap_list_feedback 同形态：只读工具的 truncated 是布尔。
+  assert.equal(payload.truncated, false);
   const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/conventions/active');
   assert.ok(call, 'Center 必须收到 /sap-cloud/api/conventions/active 请求');
   assert.equal(call.query.project_id, PROJECT_ID);
@@ -692,10 +694,11 @@ test('sap_domain_knowledge 走 /domain-knowledge 并透传 kind 与 q', async ()
     q: 'qcms',
     limit: 2,
   }));
-  assert.equal(payload.items.length, 2);
+  // MCP 层不再二次截断：mock 回 3 条就原样带回 3 条，截断由 Center 判定。
+  assert.equal(payload.items.length, 3);
   assert.equal(payload.items[0].kind, 'business_rule');
-  // capFields 把截断量记在分段名下（mock 固定回 3 条，工具按 limit=2 截断）。
-  assert.deepEqual(payload.truncated, { items: 3 });
+  assert.equal(payload.truncated, true);
+  assert.equal(payload.limit, 2);
   const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/domain-knowledge');
   assert.ok(call, 'Center 必须收到 /sap-cloud/api/domain-knowledge 请求');
   assert.equal(call.query.project_id, PROJECT_ID);
