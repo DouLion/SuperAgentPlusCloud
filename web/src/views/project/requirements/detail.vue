@@ -14,6 +14,9 @@ import {
   TASK_CONCERN_TEXT,
   TASK_CONCERN_TAG,
   CONCLUSION_TEXT,
+  LEVEL_TEXT,
+  levelText,
+  levelOption,
 } from '../../../status.js';
 import StatusTag from '../../../components/StatusTag.vue';
 import SuggestionCard from '../../../components/SuggestionCard.vue';
@@ -695,8 +698,8 @@ onBeforeUnmount(clearFocus);
           <span class="muted">来源：{{ requirement.source_ref || '—' }}</span>
         </div>
         <div class="queue-item__meta" style="margin-top: 6px">
-          <el-tag size="small" effect="plain" type="info">自报 {{ requirement.claimed_level || '—' }}</el-tag>
-          <el-tag size="small" effect="plain" type="info">最终 {{ requirement.final_level || '—' }}</el-tag>
+          <el-tag size="small" effect="plain" type="info">自报 {{ levelText(requirement.claimed_level) }}</el-tag>
+          <el-tag size="small" effect="plain" type="info">最终 {{ levelText(requirement.final_level) }}</el-tag>
         </div>
         <el-alert
           v-if="levelMismatch"
@@ -737,7 +740,7 @@ onBeforeUnmount(clearFocus);
             <template v-if="advice">
               <div class="row">
                 <span>类型：<strong>{{ REQUIREMENT_KIND_TEXT[advice.draft.kind_confirmed] || advice.draft.kind_confirmed || '—' }}</strong></span>
-                <span>建议等级：<strong>{{ advice.draft.assessed_level }}</strong></span>
+                <span>建议等级：<strong>{{ levelText(advice.draft.assessed_level) }}</strong></span>
                 <span>建议动作：{{ advice.draft.proposed_action }}</span>
                 <span>置信：{{ CONFIDENCE_TEXT[advice.draft.confidence] || advice.draft.confidence || '—' }}</span>
                 <span class="muted mono">依据：</span><IdText :id="advice.suggestion.suggestion_id" muted />
@@ -802,7 +805,7 @@ onBeforeUnmount(clearFocus);
                   <el-option
                     v-for="value in OPTIONS.assessmentLevels"
                     :key="value"
-                    :label="value"
+                    :label="levelOption(value)"
                     :value="value"
                   />
                 </el-select>
@@ -898,7 +901,12 @@ onBeforeUnmount(clearFocus);
               </el-form-item>
               <el-form-item v-if="['accepted', 'relevelled'].includes(decisionForm.conclusion)" label="最终等级">
                 <el-select v-model="decisionForm.final_level">
-                  <el-option v-for="value in OPTIONS.levels" :key="value" :label="value" :value="value" />
+                  <el-option
+                    v-for="value in OPTIONS.levels"
+                    :key="value"
+                    :label="levelOption(value)"
+                    :value="value"
+                  />
                 </el-select>
               </el-form-item>
               <el-form-item label="确认人">
@@ -1175,7 +1183,7 @@ onBeforeUnmount(clearFocus);
               >
                 <div class="event-head">
                   <el-tag size="small" effect="plain" type="warning">{{ item.assessor_type }}</el-tag>
-                  <strong>{{ item.assessed_level }}</strong>
+                  <strong>{{ levelText(item.assessed_level) }}</strong>
                   <span v-if="item.kind_confirmed" class="muted">{{ REQUIREMENT_KIND_TEXT[item.kind_confirmed] || item.kind_confirmed }}</span>
                   <span class="muted">建议 {{ item.proposed_action || '—' }}</span>
                   <span v-if="item.confidence" class="muted">置信 {{ CONFIDENCE_TEXT[item.confidence] || item.confidence }}</span>
@@ -1199,7 +1207,7 @@ onBeforeUnmount(clearFocus);
               >
                 <div class="event-head">
                   <strong>{{ CONCLUSION_TEXT[item.conclusion] || item.conclusion }}</strong>
-                  <span v-if="item.final_level" class="muted">最终 {{ item.final_level }}</span>
+                  <span v-if="item.final_level" class="muted">最终 {{ levelText(item.final_level) }}</span>
                   <span class="muted">{{ item.confirmed_by }}</span>
                 </div>
                 <div v-if="item.reason" class="muted">{{ item.reason }}</div>

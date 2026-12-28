@@ -207,6 +207,31 @@ export const OPTIONS = {
   projectStatuses: ['active', 'paused', 'archived'],
 };
 
+/**
+ * 影响等级的人话标签。L0 影响最高、最接近项目主干，L4 局部影响最低。
+ * 含义见 docs/bak/02_核心概念与原则.md §4。
+ * 页面上只显示中文，代码值（L0…L4）留在 title/数据里便于对照。
+ */
+export const LEVEL_TEXT = {
+  L0: '改目标或范围',
+  L1: '改跨模块或接口',
+  L2: '改单个模块',
+  L3: '局部行为调整',
+  L4: '实现细节',
+  undecided: '未定级',
+};
+
+/** 影响等级 → 中文；未知值原样返回，避免丢信息。 */
+export function levelText(value) {
+  if (!value) return '—';
+  return LEVEL_TEXT[value] || value;
+}
+
+/** 下拉选项用：中文 · 代码。 */
+export function levelOption(value) {
+  return `${LEVEL_TEXT[value] || value}（${value}）`;
+}
+
 export const TRUNK_KIND_TEXT = {  goal: '目标',
   scope: '范围',
   capability: '能力',

@@ -9,12 +9,16 @@ import {
   REQUIREMENT_KIND_TEXT,
   REQUIREMENT_KIND_TAG,
   CONCLUSION_TEXT,
+  LEVEL_TEXT,
+  levelText,
+  levelOption,
 } from '../../../status.js';
 import StatusTag from '../../../components/StatusTag.vue';
 import EmptyState from '../../../components/EmptyState.vue';
 import FilterBar from '../../../components/FilterBar.vue';
 import IdText from '../../../components/IdText.vue';
 import { go } from '../../../nav.js';
+import { currentActor } from '../../../actor.js';
 
 const route = useRoute();
 const router = useRouter();
@@ -136,9 +140,9 @@ const totalCount = computed(() => Object.values(statusCounts.value)
   .reduce((sum, count) => sum + Number(count || 0), 0));
 
 /** 等级摘要：只在有等级时占位，没有就什么都不显示。 */
-function levelText(row) {
+function levelSummary(row) {
   if (!row.claimed_level && !row.final_level) return '';
-  return `自报 ${row.claimed_level || '—'} · 最终 ${row.final_level || '—'}`;
+  return `自报 ${levelText(row.claimed_level)} · 最终 ${levelText(row.final_level)}`;
 }
 
 function levelAdjusted(row) {
@@ -216,7 +220,8 @@ function openCreate() {  Object.assign(form, {
     claimed_level: '',
     claimed_reason: '',
     source_ref: '',
-    author: '',
+    // 提出人默认为当前登录用户，可自行改成别人（代提）
+    author: currentActor()?.display_name || '',
   });
   dialogVisible.value = true;
 }
@@ -457,9 +462,9 @@ onMounted(load);
             <dt>来源</dt>
             <dd>{{ selected.source_ref || '—' }}</dd>
             <dt>自报等级</dt>
-            <dd>{{ selected.claimed_level || '—' }}</dd>
+            <dd>{{ levelText(selected.claimed_level) }}</dd>
             <dt>最终等级</dt>
-            <dd>{{ selected.final_level || '—' }}</dd>
+            <dd>{{ levelText(selected.final_level) }}</dd>
           </dl>
 
           <div v-if="selected.claimed_reason" class="detail-block">
@@ -469,7 +474,7 @@ onMounted(load);
 
           <div v-if="latestAssessment" class="detail-block">
             <div class="detail-block__title">评估</div>
-            <div>{{ latestAssessment.assessed_level }} · {{ latestAssessment.assessor_type }}</div>
+            <div>{{ levelText(latestAssessment.assessed_level) }} · {{ latestAssessment.assessor_type }}</div>
             <div class="muted">{{ formatTime(latestAssessment.created_at) }}</div>
           </div>
 
@@ -478,7 +483,7 @@ onMounted(load);
             <div>
               {{ CONCLUSION_TEXT[latestDecision.conclusion] || latestDecision.conclusion }}
               <span v-if="latestDecision.final_level" class="muted">
-                最终 {{ latestDecision.final_level }}
+                最终 {{ levelText(latestDecision.final_level) }}
               </span>
             </div>
             <div v-if="latestDecision.reason" class="muted">{{ latestDecision.reason }}</div>
@@ -530,17 +535,22 @@ onMounted(load);
         </el-form-item>
         <el-form-item label="自报等级">
           <el-select v-model="form.claimed_level" clearable placeholder="等级">
-            <el-option v-for="value in OPTIONS.levels" :key="value" :label="value" :value="value" />
+            <el-option
+              v-for="value in OPTIONS.levels"
+              :key="value"
+              :label="levelOption(value)"
+              :value="value"
+            />
           </el-select>
         </el-form-item>
         <el-form-item label="自报理由">
           <el-input v-model="form.claimed_reason" placeholder="理由" />
         </el-form-item>
         <el-form-item label="来源">
-          <el-input v-model="form.source_ref" placeholder="会议 / 文档 / 链接" />
+          <el-input v-model="form.source_ref" placeholder="例：甲方张工口头 / 周会纪要 / 某文档" />
         </el-form-item>
         <el-form-item label="提出人">
-          <el-input v-model="form.author" />
+          <el-input v-model="form.author" placeholder="默认当前登录用户，代提时可改" />
         </el-form-item>
       </el-form>
       <template #footer>

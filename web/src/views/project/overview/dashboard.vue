@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage } from '../../../api.js';
-import { formatTime, TRUNK_KIND_TEXT } from '../../../status.js';
+import { formatTime, TRUNK_KIND_TEXT, levelText } from '../../../status.js';
 import { go } from '../../../nav.js';
 import StatusTag from '../../../components/StatusTag.vue';
 import EmptyState from '../../../components/EmptyState.vue';
@@ -64,7 +64,7 @@ const judgeQueue = computed(() => {
     items.push({
       key: requirement.requirement_id,
       title: requirement.raw_text,
-      note: `自报 ${requirement.claimed_level || '—'} / 最终 ${requirement.final_level || '—'}`,
+      note: `自报 ${levelText(requirement.claimed_level)} / 最终 ${levelText(requirement.final_level)}`,
       meta: [{ group: 'requirement', value: requirement.status }],
       to: {
         name: 'requirement-detail',

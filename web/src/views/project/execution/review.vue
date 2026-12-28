@@ -10,7 +10,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../../../api.js';
-import { formatTime } from '../../../status.js';
+import { formatTime, levelText } from '../../../status.js';
 import StatusTag from '../../../components/StatusTag.vue';
 import EmptyState from '../../../components/EmptyState.vue';
 import IdText from '../../../components/IdText.vue';
@@ -505,7 +505,7 @@ onBeforeUnmount(() => {
               <span class="desc-label">原文</span>
               <span>{{ truncate(requirement.raw_text, 200) }}</span>
               <span class="desc-label">等级</span>
-              <span>{{ requirement.final_level || requirement.claimed_level || '—' }}</span>
+              <span>{{ levelText(requirement.final_level || requirement.claimed_level) }}</span>
             </div>
             <div v-else class="muted">该任务没有关联需求（探索任务）</div>
           </div>

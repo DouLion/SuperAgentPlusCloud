@@ -1,9 +1,9 @@
-<script setup>
+﻿<script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../../../api.js';
-import { formatTime } from '../../../status.js';
+import { formatTime, levelText } from '../../../status.js';
 import EmptyState from '../../../components/EmptyState.vue';
 import IdText from '../../../components/IdText.vue';
 import { go } from '../../../nav.js';
@@ -388,7 +388,7 @@ onMounted(async () => {
                 <template v-if="row.kind === 'requirement'">
                   <div class="draft-text">{{ row.payload.raw_text }}</div>
                   <div v-if="row.payload.claimed_level" class="muted">
-                    自报等级：{{ row.payload.claimed_level }}
+                    自报等级：{{ levelText(row.payload.claimed_level) }}
                     <span v-if="row.payload.claimed_reason">（{{ row.payload.claimed_reason }}）</span>
                   </div>
                 </template>
