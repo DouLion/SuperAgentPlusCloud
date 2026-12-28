@@ -1165,3 +1165,71 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_by TEXT,
   updated_at TEXT NOT NULL
 );
+
+-- 知识类表 ---------------------------------------------------------------
+-- 术语表与模型清单回答「词是什么意思」「项目有哪些模型」，与 trunk_items（陈述）
+-- 和 data_assets（模型数据文件在哪）分工不同，故单独建表。
+-- 两张表的外键都指向 projects，必须写在 projects 之后（MySQL 建表时就校验被引用表）。
+-- 本设计不含布尔列：范围 / 类型 / 状态一律 TEXT 枚举，避免 PG 方言按 is_* 约定改写类型。
+
+-- 项目术语表：回答「这个词在本项目里指什么」。
+CREATE TABLE IF NOT EXISTS project_glossary (
+  term_id      TEXT PRIMARY KEY,
+  project_id   TEXT NOT NULL REFERENCES projects (project_id),
+  -- 范围：project（本项目专有）→ team（团队通用）→ industry（行业通用，如 SL323-2011）
+  scope        TEXT NOT NULL DEFAULT 'project'
+               CHECK (scope IN ('project', 'team', 'industry')),
+  -- 主题：同一主题下的术语归成一组（如「水文」「调度」），对应 trunk_items.topic
+  topic        TEXT,
+  term         TEXT NOT NULL,
+  definition   TEXT NOT NULL,
+  -- 出处：标准号 / 规范名 / 文档名 / 会议结论，一句话即可
+  source       TEXT,
+  status       TEXT NOT NULL DEFAULT 'active'
+               CHECK (status IN ('active', 'retired')),
+  created_by   TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_glossary_project
+  ON project_glossary (project_id, scope, topic);
+CREATE INDEX IF NOT EXISTS idx_project_glossary_term
+  ON project_glossary (term);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_project_glossary_term
+  ON project_glossary (project_id, term);
+
+-- 项目模型清单：回答「这个项目有哪些模型、它干什么、输入输出是什么、谁调它、有什么约定」。
+-- inputs / outputs 是扁平的端口列表（{name, unit, description}），不是参数 schema 树；
+-- callers 存 {model_id, name, role} 快照，读取时按当前模型名刷新。
+CREATE TABLE IF NOT EXISTS project_models (
+  model_id     TEXT PRIMARY KEY,
+  project_id   TEXT NOT NULL REFERENCES projects (project_id),
+  name         TEXT NOT NULL,
+  -- 模型类型：够分类就行，不追求穷举
+  kind         TEXT NOT NULL DEFAULT 'other'
+               CHECK (kind IN ('rainfall_runoff', 'routing', 'reservoir_dispatch',
+                               'water_quality', 'groundwater', 'hydraulic',
+                               'statistical', 'other')),
+  purpose      TEXT NOT NULL,
+  -- 输入 / 输出：有序数组，元素 { name, unit, description }
+  inputs       TEXT NOT NULL DEFAULT '[]',
+  outputs      TEXT NOT NULL DEFAULT '[]',
+  -- 谁调用它：数组，元素 { model_id, name, role }（role 如 upstream / downstream / report）
+  callers      TEXT NOT NULL DEFAULT '[]',
+  -- 项目里与这个模型相关的约定（单位、时段、率定口径、命名规则）
+  conventions  TEXT,
+  -- 文档 / 代码位置：只记引用，不复制内容
+  doc_ref      TEXT,
+  repo_ref     TEXT,
+  status       TEXT NOT NULL DEFAULT 'active'
+               CHECK (status IN ('active', 'retired')),
+  created_by   TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_models_project
+  ON project_models (project_id, kind, status);
+CREATE INDEX IF NOT EXISTS idx_project_models_status
+  ON project_models (status);

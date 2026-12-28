@@ -221,6 +221,32 @@ export function assertProjectMember(db, req, projectId, action = 'project.write'
   return { member: true, actor, roles };
 }
 
+/**
+ * 知识资产（项目术语表 / 项目模型清单）的写入门禁。
+ *
+ * 与 HUMAN_ONLY 的区别：这几个动作不在角色表里，也不发 command_id，
+ * 所以不走 assertCan，而是「先过项目成员门禁，再要求主体必须是人员」。
+ * 理由（docs/05_phase2b_规格.md §8 第 7 条）：术语与模型清单写错会污染所有 AI 判断，
+ * 当前是「人写 AI 读」，等 Phase 4 有建议态再放开 agent 写。
+ *
+ * 无 token 的 legacy 请求按兼容期放行（与 assertCan 的 optional 模式一致）。
+ * @returns {{actor: object|null, actor_id: string|null}}
+ * @throws 403 PROJECT_MEMBER_REQUIRED / 403 HUMAN_ACTION_REQUIRED
+ */
+export function assertHumanProjectWriter(db, req, projectId, action = 'project.write') {
+  assertProjectMember(db, req, projectId, action);
+  const resolved = resolveRequestActor(db, req);
+  if (!resolved) return { actor: null, actor_id: null };
+  if (resolved.actor.type !== 'human') {
+    throw codedError(
+      'HUMAN_ACTION_REQUIRED',
+      `知识资产写入只能由人员执行，当前主体是 ${resolved.actor.type}`,
+      403,
+    );
+  }
+  return { actor: resolved.actor, actor_id: resolved.actor.actor_id };
+}
+
 /** 签署快照列：表 → 列。白名单，避免动态拼接任意表名。 */
 const STAMP_COLUMNS = new Map([
   ['decisions', 'confirmed_actor_type'],

@@ -54,7 +54,10 @@ try {
   check(true, '连接成功', `${db.type}`);
 
   const tables = await db.listTables();
-  const required = ['projects', 'trunk_items', 'requirements', 'tasks', 'submissions', 'events', 'settings'];
+  const required = [
+    'projects', 'trunk_items', 'requirements', 'tasks', 'submissions', 'events', 'settings',
+    'project_glossary', 'project_models',
+  ];
   const missing = required.filter((table) => !tables.includes(table));
   check(missing.length === 0, '关键表存在', missing.length ? `缺少 ${missing.join(', ')}` : `${tables.length} 张表`);
 

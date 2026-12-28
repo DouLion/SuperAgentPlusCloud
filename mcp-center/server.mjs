@@ -1050,6 +1050,100 @@ const TOOLS = [
     },
   },
   {
+    name: 'sap_glossary',
+    description:
+      '项目术语表：查「某个词在本项目里指什么」。scope 区分项目专有术语与行业通用术语，'
+      + '项目内优先。q 匹配 term / definition。'
+      + `只读。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        q: { type: 'string', description: '关键词，匹配 term / definition' },
+        topic: { type: 'string', description: '主题过滤，如「水文」「调度」' },
+        scope: { type: 'string', enum: ['project', 'team', 'industry'], description: '只看某一范围' },
+        limit: { type: 'integer', description: '返回条数上限（≤20）' },
+      },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const projectId = requireString(args, 'project_id');
+      const limit = Math.min(optionalInt(args, 'limit') ?? MAX_ITEMS, MAX_ITEMS);
+      const payload = await centerData({
+        method: 'GET',
+        path: '/glossary',
+        query: {
+          project_id: projectId,
+          q: optionalString(args, 'q'),
+          topic: optionalString(args, 'topic'),
+          scope: optionalString(args, 'scope'),
+          limit,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      // Center 已经多取一条判截断并回布尔 truncated；这里只做超发兜底，不覆盖语义。
+      return clampItems(payload, limit);
+    },
+  },
+  {
+    name: 'sap_models',
+    description:
+      '项目模型清单与详情：有哪些模型、它干什么、输入输出是什么、谁调用它、项目里有什么约定。'
+      + '不带 model_id 返回清单（摘要）；带 model_id 返回详情（含 inputs / outputs / callers / conventions）。'
+      + `只读。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填；详情也用它做隔离' },
+        model_id: { type: 'string', description: '模型 ID（mdl_…）；给出则返回详情，否则返回清单' },
+        kind: {
+          type: 'string',
+          enum: ['rainfall_runoff', 'routing', 'reservoir_dispatch', 'water_quality',
+            'groundwater', 'hydraulic', 'statistical', 'other'],
+          description: '按模型类型过滤（仅清单模式）',
+        },
+        q: { type: 'string', description: '关键词，匹配 name / purpose（仅清单模式）' },
+        limit: { type: 'integer', description: '清单条数上限（≤20）' },
+      },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const projectId = requireString(args, 'project_id');
+      const modelId = optionalString(args, 'model_id');
+      if (modelId) {
+        // 详情模式：返回体直接是模型对象，没有 items 包裹。
+        const payload = await centerData({
+          method: 'GET',
+          path: `/project-models/${encodeURIComponent(modelId)}`,
+          query: { project_id: projectId },
+          config: ctx.config,
+          fetchImpl: ctx.fetchImpl,
+        });
+        return sanitize(payload);
+      }
+      const limit = Math.min(optionalInt(args, 'limit') ?? MAX_ITEMS, MAX_ITEMS);
+      const payload = await centerData({
+        method: 'GET',
+        path: '/project-models',
+        query: {
+          project_id: projectId,
+          kind: optionalString(args, 'kind'),
+          q: optionalString(args, 'q'),
+          limit,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      // Center 已经多取一条判截断并回布尔 truncated；这里只做超发兜底，不覆盖语义。
+      return clampItems(payload, limit);
+    },
+  },
+  {
     name: 'sap_task_progress',
     description:
       '任务进度：按状态分组 + 平均完成度 + 「已认领/打回但进度仍为 0」的卡住清单。'

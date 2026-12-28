@@ -62,6 +62,8 @@ const TABLES = [
   'requirements',
   'trunk_items',
   'events',
+  'project_glossary',
+  'project_models',
   'projects',
 ];
 

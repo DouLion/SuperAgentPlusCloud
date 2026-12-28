@@ -205,6 +205,49 @@ const FIXTURES = {
     truncated: true,
     limit: 2,
   },
+  glossary: {
+    items: [
+      {
+        term_id: 'trm_1',
+        project_id: PROJECT_ID,
+        scope: 'project',
+        topic: '水文',
+        term: '河段',
+        definition: '本项目指模型网格中的一段河道，上下游断面由率定文件 grid.csv 定义。',
+        source: '项目需求文档 R-012',
+        status: 'active',
+      },
+      {
+        term_id: 'trm_2',
+        project_id: PROJECT_ID,
+        scope: 'industry',
+        topic: '水文',
+        term: '雨水情库',
+        definition: '按 SL323-2011 组织的水雨情数据存储。',
+        source: 'SL323-2011',
+        status: 'active',
+      },
+    ],
+    truncated: false,
+    limit: 20,
+  },
+  'project-models': {
+    items: [
+      {
+        model_id: 'mdl_1',
+        project_id: PROJECT_ID,
+        name: '水库优化调度模型',
+        kind: 'reservoir_dispatch',
+        purpose: '在满足下游生态流量与防洪限制的前提下求解密闭水库的日放水过程。',
+        callers: [{ model_id: 'mdl_9', name: '降雨径流模型', role: 'upstream' }],
+        doc_ref: 'docs/模型说明-水库优化调度.md',
+        repo_ref: 'sap-hydro/models/dispatch',
+        status: 'active',
+      },
+    ],
+    truncated: true,
+    limit: 2,
+  },
   inbox: {
     generated_at: '2026-01-01T00:00:00.000Z',
     actor: { actor_id: ACTOR_ID, display_name: '测试主体', type: 'human' },
@@ -399,6 +442,26 @@ function createMockCenter() {
         return;
       }
 
+      // 模型详情：带 model_id 查详情，用 project_id 做跨项目隔离。
+      const modelMatch = /^\/project-models\/([^/]+)$/.exec(apiPath);
+      if (req.method === 'GET' && modelMatch) {
+        const modelId = decodeURIComponent(modelMatch[1]);
+        if (modelId === 'mdl_1' && url.searchParams.get('project_id') === PROJECT_ID) {
+          send(200, {
+            ...FIXTURES['project-models'].items[0],
+            inputs: [{ name: '入库流量', unit: 'm³/s', description: '日尺度，来自降雨径流模型出口' }],
+            outputs: [{ name: '放水流量', unit: 'm³/s', description: '日尺度' }],
+            conventions: '单位统一 m³/s 与 m；计算时段为日。',
+            created_by: ACTOR_ID,
+            created_at: '2026-01-01T00:00:00.000Z',
+            updated_at: '2026-01-01T00:00:00.000Z',
+          });
+        } else {
+          send(404, { ok: false, error: `模型不存在：${modelId}`, code: 'MODEL_NOT_FOUND' });
+        }
+        return;
+      }
+
       const listKey = apiPath.replace(/^\//, '');
       if (req.method === 'GET' && Object.hasOwn(FIXTURES, listKey)) {
         send(200, FIXTURES[listKey]);
@@ -554,7 +617,7 @@ test('notifications/initialized 不产生响应', async () => {
   assert.equal(client.pendingCount(), 0, '通知不应产生任何响应');
 });
 
-test('tools/list 暴露 43 个工具（含身份、开工包、约定与领域知识、任务流、收件箱、能力目录）', async () => {
+test('tools/list 暴露 45 个工具（含身份、开工包、约定与领域知识、术语与模型、任务流、收件箱、能力目录）', async () => {
   const response = await request('tools/list');
   const tools = response.result.tools;
   assert.deepEqual(tools.map((tool) => tool.name), [
@@ -577,6 +640,8 @@ test('tools/list 暴露 43 个工具（含身份、开工包、约定与领域�
     'sap_capabilities',
     'sap_conventions',
     'sap_domain_knowledge',
+    'sap_glossary',
+    'sap_models',
     'sap_task_progress',
     'sap_progress_report',
     'sap_documents',
@@ -602,7 +667,7 @@ test('tools/list 暴露 43 个工具（含身份、开工包、约定与领域�
     'fs_grep',
     'server_run_script',
   ]);
-  assert.equal(tools.length, 43);
+  assert.equal(tools.length, 45);
   for (const tool of tools) {
     assert.equal(tool.inputSchema?.type, 'object', `${tool.name} 必须有 object 入参 schema`);
     assert.equal(tool.outputSchema?.type, 'object', `${tool.name} 必须有 outputSchema`);
@@ -732,6 +797,82 @@ test('sap_domain_knowledge Center 超发时出口兜底到 ≤20 并强制 trunc
   assert.equal(payload.truncated, true);
 });
 
+test('sap_glossary 走 /glossary 并透传 q / scope / topic', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_glossary', {
+    project_id: PROJECT_ID,
+    q: '河段',
+    scope: 'industry',
+    topic: '水文',
+    limit: 5,
+  }));
+  assert.equal(payload.items.length, 2);
+  assert.equal(payload.items[0].term, '河段');
+  // 与 sap_conventions 同形态：只读工具的 truncated 是布尔。
+  assert.equal(payload.truncated, false);
+  const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/glossary');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/glossary 请求');
+  assert.equal(call.query.project_id, PROJECT_ID);
+  assert.equal(call.query.q, '河段');
+  assert.equal(call.query.scope, 'industry');
+  assert.equal(call.query.topic, '水文');
+  assert.equal(call.query.limit, '5');
+  assert.equal(call.headers.authorization, `Bearer ${TOKEN}`);
+  // 只读工具不写 command_ledger：不得带幂等键。
+  assert.equal(call.headers['x-sap-command-id'], undefined);
+});
+
+test('sap_glossary 缺 project_id 报参数错误且不访问 Center', async () => {
+  const before = mock.requests.length;
+  const payload = assertFailure(await callTool('sap_glossary', {}), {
+    code: 'INVALID_ARGUMENT',
+    httpStatus: 400,
+  });
+  assert.match(payload.error, /project_id/);
+  assert.equal(mock.requests.length, before, '缺必填参数时不得请求 Center');
+});
+
+test('sap_models 不带 model_id 走 /project-models 返回清单', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_models', { project_id: PROJECT_ID, limit: 5 }));
+  assert.equal(payload.items.length, 1);
+  assert.equal(payload.items[0].model_id, 'mdl_1');
+  // 清单模式不含 inputs / outputs / conventions。
+  assert.equal('inputs' in payload.items[0], false);
+  assert.ok('truncated' in payload);
+  const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/project-models');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/project-models 请求');
+  assert.equal(call.query.project_id, PROJECT_ID);
+  assert.equal(call.query.limit, '5');
+  assert.equal(call.headers['x-sap-command-id'], undefined);
+});
+
+test('sap_models 带 model_id 走 /project-models/:id 返回详情对象', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_models', { project_id: PROJECT_ID, model_id: 'mdl_1' }));
+  // 详情模式直接返回模型对象，没有 items 包裹。
+  assert.equal('items' in payload, false);
+  assert.equal(payload.model_id, 'mdl_1');
+  assert.equal(payload.inputs.length, 1);
+  assert.equal(payload.inputs[0].unit, 'm³/s');
+  assert.equal(payload.outputs.length, 1);
+  assert.equal(payload.callers.length, 1);
+  assert.match(payload.conventions, /m³\/s/);
+  const call = mock.requests.slice(before)
+    .find((item) => item.path === '/sap-cloud/api/project-models/mdl_1');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/project-models/mdl_1 请求');
+  assert.equal(call.query.project_id, PROJECT_ID);
+  assert.equal(call.headers['x-sap-command-id'], undefined);
+});
+
+test('sap_models Center 404 转成 isError + MODEL_NOT_FOUND', async () => {
+  const payload = assertFailure(await callTool('sap_models', {
+    project_id: 'prj_other',
+    model_id: 'mdl_1',
+  }), { code: 'MODEL_NOT_FOUND', httpStatus: 404 });
+  assert.match(payload.error, /模型不存在/);
+});
+
 test('sap_my_tasks 传 assignee_id 与 page/page_size', async () => {
   const before = mock.requests.length;
   const payload = toolJson(await callTool('sap_my_tasks', { project_id: PROJECT_ID, limit: 5 }));
@@ -784,7 +925,7 @@ test('sap_capabilities 不访问 Center 且列出工具', async () => {
   const before = mock.requests.length;
   const payload = toolJson(await callTool('sap_capabilities', {}));
   assert.equal(payload.tool, 'sap_capabilities');
-  assert.ok(payload.tools.length >= 43);
+  assert.ok(payload.tools.length >= 45);
   assert.ok(payload.tools.some((tool) => tool.name === 'sap_me'));
   assert.equal(mock.requests.length, before, 'sap_capabilities 不应访问 Center');
 });

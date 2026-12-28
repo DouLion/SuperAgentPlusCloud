@@ -160,6 +160,30 @@ export const VERSIONED_DEFINITION_STATUSES = ['draft', 'active', 'superseded', '
 export const CONVENTION_PACK_SCOPES = ['team', 'project'];
 export const CONVENTION_RULE_SEVERITIES = ['must', 'should', 'preference'];
 
+/**
+ * 项目术语表的范围：这是「谁的」说法。
+ * 读取权重从高到低：project（本项目专有）> team（团队通用）> industry（行业通用，如 SL323-2011）。
+ * 不用 is_* 布尔：三值枚举比布尔多表达一层，且避免 PG 方言按 is_* 约定把列当布尔。
+ */
+export const PROJECT_GLOSSARY_SCOPES = ['project', 'team', 'industry'];
+export const PROJECT_GLOSSARY_STATUSES = ['active', 'retired'];
+
+/**
+ * 项目模型清单的模型类型：够分类就行，不追求穷举；新增值走 ensureCheckValues。
+ * 与 llm_models（AI 模型配置）、data_assets.kind='model'（模型数据文件）都不是一回事。
+ */
+export const PROJECT_MODEL_KINDS = [
+  'rainfall_runoff',
+  'routing',
+  'reservoir_dispatch',
+  'water_quality',
+  'groundwater',
+  'hydraulic',
+  'statistical',
+  'other',
+];
+export const PROJECT_MODEL_STATUSES = ['active', 'retired'];
+
 /** 项目制品（T13）：API 契约是文档与 Mock 的唯一事实源。 */
 export const ARTIFACT_TYPES = [
   'api_contract',
