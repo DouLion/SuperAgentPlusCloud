@@ -43,6 +43,30 @@ if [ "${SAP_VLLM_AUTOSTART:-1}" = "1" ]; then
   /usr/local/bin/sap-start-vllm.sh || echo "[entrypoint] vLLM 启动失败（不影响 Center）" >&2
 fi
 
-# 3) Center：前台运行，容器主进程
+# 3) 优雅退出：容器 stop 时先关 Center、再关 PG 和 vLLM
+#
+# 为什么必须手动关：PG 由 pg_ctl 拉到后台，不属于 entrypoint 的进程组。
+# 容器收到 SIGTERM 时如果直接 exec 前台进程、没人管 PG，它会被 Docker 直接杀掉，
+# 下次启动就认定「非正常关闭」，要做整目录 fsync —— 实测这台机器上要 40 秒以上，
+# 表现就是每次重启都要等一分钟，还常常撞上启动超时。
+# 正常关闭后启动是「干净启动」，不需要 recovery，几秒就能就绪。
+shutdown() {
+  echo "[entrypoint] 收到停止信号，关 Center…" >&2
+  if [ -n "$CENTER_PID" ]; then
+    kill -TERM "$CENTER_PID" 2>/dev/null || true
+    wait "$CENTER_PID" 2>/dev/null || true
+  fi
+  echo "[entrypoint] 关 PostgreSQL…" >&2
+  su postgres -s /bin/sh -c "/usr/lib/postgresql/16/bin/pg_ctl -D ${SAP_PGDATA:-/sap/pgdata} -m fast -w -t 120 stop" || true
+  echo "[entrypoint] 关 vLLM…" >&2
+  pkill -f 'vllm serve' 2>/dev/null || true
+  exit 0
+}
+trap shutdown TERM INT
+
+# 4) Center：后台跑、主进程 wait。
+# 不能 exec：exec 会替换掉这个 shell，信号就传不到 trap 里了。
 echo "[entrypoint] 启动 Center：$*"
-exec "$@"
+"$@" &
+CENTER_PID=$!
+wait "$CENTER_PID"

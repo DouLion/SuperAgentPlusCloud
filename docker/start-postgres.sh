@@ -37,7 +37,13 @@ echo "[postgres] 二进制：$PGBIN（$("$PGBIN/postgres" --version 2>/dev/null 
 
 # 数据目录：必须归 postgres 且权限 0700（PG 强制要求）
 mkdir -p "$PGDATA"
-chown -R postgres:postgres "$PGDATA" 2>/dev/null || true
+# chown -R 在 Windows bind mount 上实测要 26 秒（1.6 万个文件逐个改属主），
+# 而属主通常本来就是对的。每次启动白跑这一遍是启动慢的第二大原因，
+# 所以先看顶层属主，对了就跳过。
+if [ "$(stat -c %U "$PGDATA" 2>/dev/null)" != "postgres" ]; then
+  echo "[postgres] 修正 $PGDATA 属主…"
+  chown -R postgres:postgres "$PGDATA" 2>/dev/null || true
+fi
 chmod 700 "$PGDATA" 2>/dev/null || true
 
 # 日志目录（挂在宿主机，便于排查）
