@@ -39,9 +39,11 @@ function repoRoot() {
 function serverConfig(flags) {
   const root = flags.root || repoRoot();
   const serverPath = flags.server || path.join(root, 'mcp-center', 'server.mjs');
+  // 身份只来自本机系统环境变量 SAP_AUTH_TOKEN（员工设一次，所有客户端共用）。
+  // 这里不写任何令牌：Claude Code / Hermes 会继承父进程环境；
+  // 只有 DSH 会 scrub 子进程环境，由 bundle 用 !!js 显式引用。
   const env = { CENTER_URL: flags.center || DEFAULT_CENTER };
-  if (flags.actor) env.SAP_ACTOR_ID = flags.actor;
-  if (flags.token) env.SAP_AUTH_TOKEN = flags.token;
+  if (flags.actor) env.SAP_ACTOR_ID = flags.actor; // 仅调试：跳过令牌解析
   return {
     command: flags.node || 'node',
     args: [serverPath],
@@ -122,7 +124,9 @@ function dsh(flags, cfg) {
     ...cfg.args.map((a) => `          - ${JSON.stringify(a)}`),
     `        cwd: ${JSON.stringify(cfg.cwd)}`,
     '        env:',
-    ...Object.entries(cfg.env).map(([k, v]) => `          ${k}: ${JSON.stringify(v)}`),
+    `          CENTER_URL: ${JSON.stringify(cfg.env.CENTER_URL)}`,
+    // DSH 会 scrub 子进程环境，必须用 !!js 从 process.env 取令牌
+    "          SAP_AUTH_TOKEN: !!js process.env.SAP_AUTH_TOKEN || ''",
     '        toolCallTimeoutMs: 30000',
     '        startupTimeoutMs: 15000',
     '        failOnStartupError: false',
@@ -203,6 +207,9 @@ function main() {
   } else {
     console.log(`\n已写入${plan.existed ? '' : '（原文件已备份）'}。${host.hint}`);
   }
+  console.log('\n身份令牌不写进配置：请设本机系统环境变量 SAP_AUTH_TOKEN，然后重开客户端。');
+  console.log('  PowerShell：setx SAP_AUTH_TOKEN "sap_xxx"');
+  console.log('  bash：      export SAP_AUTH_TOKEN="sap_xxx"');
 }
 
 main();

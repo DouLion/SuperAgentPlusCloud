@@ -1,4 +1,4 @@
-// mcp-center 测试（P1-brief §5 + P1-spec §5/§6.6）：spawn 真实 server 进程，走 stdio JSON-RPC 2.0，
+﻿// mcp-center 测试（P1-brief §5 + P1-spec §5/§6.6）：spawn 真实 server 进程，走 stdio JSON-RPC 2.0，
 // 用本地 mock Center HTTP server 验证请求前缀、Bearer、command_id、错误形状与只读铁律。
 //
 // 运行：node --test mcp-center/test/mcp.test.mjs
@@ -542,7 +542,7 @@ let nextId = 1;
 
 function spawnServer(envOverrides = {}) {
   const proc = spawn(process.execPath, [serverPath], {
-    env: { ...process.env, CENTER_URL: centerUrl, SAP_TOKEN: TOKEN, SAP_ACTOR_ID: ACTOR_ID, ...envOverrides },
+    env: { ...process.env, CENTER_URL: centerUrl, SAP_AUTH_TOKEN: TOKEN, SAP_ACTOR_ID: ACTOR_ID, ...envOverrides },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   return { proc, client: connect(proc) };
@@ -1034,8 +1034,8 @@ test('sap_list_feedback 透出筛选条件与偏移', async () => {
   assert.equal(call.query.offset, '5');
 });
 
-test('写工具缺 SAP_TOKEN 时返回 401 AUTH_REQUIRED', async () => {
-  const session = spawnServer({ SAP_TOKEN: '' });
+test('写工具缺 SAP_AUTH_TOKEN 时返回 401 AUTH_REQUIRED', async () => {
+  const session = spawnServer({ SAP_AUTH_TOKEN: '' });
   const before = mock.requests.length;
   try {
     const response = await callTool('sap_create_requirement', {
@@ -1043,12 +1043,12 @@ test('写工具缺 SAP_TOKEN 时返回 401 AUTH_REQUIRED', async () => {
       raw_text: '无凭据写入',
     }, session.client);
     const payload = assertFailure(response, { code: 'AUTH_REQUIRED', httpStatus: 401 });
-    assert.match(payload.error, /SAP_TOKEN/);
+    assert.match(payload.error, /SAP_AUTH_TOKEN/);
     const feedback = assertFailure(
       await callTool('sap_create_feedback', { kind: 'bug', title: '无凭据反馈' }, session.client),
       { code: 'AUTH_REQUIRED', httpStatus: 401 },
     );
-    assert.match(feedback.error, /SAP_TOKEN/);
+    assert.match(feedback.error, /SAP_AUTH_TOKEN/);
     assert.equal(
       mock.requests.slice(before).some((item) => item.method === 'POST'),
       false,

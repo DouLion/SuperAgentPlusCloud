@@ -1,14 +1,14 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 // Center MCP server（P1-brief §5 + P1-spec §5/§6.6）：零依赖 stdio JSON-RPC 2.0。
 //
 // 职责只有一件事：协议转换。
-//   MCP 工具调用 → Center HTTP API（统一 /sap-cloud/api 前缀，有 SAP_TOKEN 时带 Bearer）
+//   MCP 工具调用 → Center HTTP API（统一 /sap-cloud/api 前缀，有 SAP_AUTH_TOKEN 时带 Bearer）
 // 不做业务逻辑、不写 events、不写 command_ledger、不直连数据库、不执行本地命令。
 // 所有留痕（events / command_ledger）都落在 Center，避免第二份事实。
 //
 // 环境变量：
 //   CENTER_URL          Center origin，默认 http://127.0.0.1:8787
-//   SAP_TOKEN           可选；有值时所有请求带 Authorization: Bearer <token>
+//   SAP_AUTH_TOKEN           可选；有值时所有请求带 Authorization: Bearer <token>
 //   SAP_ACTOR_ID        可选；工具未显式给 actor_id / author / submitted_by 时的默认主体
 //   CENTER_TIMEOUT_MS   可选；单次 Center 请求超时，默认 30000
 //
@@ -98,7 +98,7 @@ export function resolveConfig(env = process.env) {
   }
   return {
     centerUrl: raw.replace(/\/+$/, ''),
-    token: String(env?.SAP_TOKEN || '').trim(),
+    token: String(env?.SAP_AUTH_TOKEN || env?.SAP_TOKEN || '').trim(),
     actorId: String(env?.SAP_ACTOR_ID || '').trim(),
     mcpSecret: String(env?.SAP_MCP_SECRET || '').trim(),
     dbSources,
@@ -244,7 +244,7 @@ function resolveActor(args, config, key = 'actor_id') {
 }
 
 /**
- * 写工具前置：必须有 Bearer/SAP_TOKEN，且能解析出主体（P1-spec §5.3）。
+ * 写工具前置：必须有 Bearer/SAP_AUTH_TOKEN，且能解析出主体（P1-spec §5.3）。
  * requireActor=false 用于主体可空的写工具（如反馈）：仍必须有 Bearer，但允许不带主体。
  * @returns {string} actor id
  */
@@ -252,7 +252,7 @@ function requireWriteAuth(config, args, key = 'actor_id', { requireActor = true 
   if (!config.token) {
     throw new ToolFailure({
       code: 'AUTH_REQUIRED',
-      error: '写工具需要 Bearer 凭据：请设置 SAP_TOKEN（Center 的 actor 凭据）',
+      error: '写工具需要 Bearer 凭据：请设置 SAP_AUTH_TOKEN（Center 的 actor 凭据）',
       httpStatus: 401,
     });
   }
@@ -886,7 +886,7 @@ const TOOLS = [
   {
     name: 'sap_claim',
     description:
-      '认领任务：拿到租约与 fencing token。已被别人持有时返回 TASK_TAKEN，不要硬抢。需要 SAP_TOKEN 与主体。',
+      '认领任务：拿到租约与 fencing token。已被别人持有时返回 TASK_TAKEN，不要硬抢。需要 SAP_AUTH_TOKEN 与主体。',
     write: true,
     inputSchema: {
       type: 'object',
@@ -1180,7 +1180,7 @@ const TOOLS = [
   {
     name: 'sap_progress_report',
     description:
-      '上报任务进度（完成度 0-100 + 备注）。会写 task.progress_updated 事件。需要 SAP_TOKEN 与主体。',
+      '上报任务进度（完成度 0-100 + 备注）。会写 task.progress_updated 事件。需要 SAP_AUTH_TOKEN 与主体。',
     write: true,
     inputSchema: {
       type: 'object',
@@ -1393,7 +1393,7 @@ const TOOLS = [
   /* ── 写 ───────────────────────────────────────────────────────── */
   {
     name: 'sap_create_requirement',
-    description: '把用户原话登记为需求草稿（status 只能是 submitted）。需要 SAP_TOKEN 与主体。',
+    description: '把用户原话登记为需求草稿（status 只能是 submitted）。需要 SAP_AUTH_TOKEN 与主体。',
     write: true,
     inputSchema: {
       type: 'object',
@@ -1427,7 +1427,7 @@ const TOOLS = [
   },
   {
     name: 'sap_create_task',
-    description: '拆解任务草稿并开放为可认领。done_when 非空；serves_item_ids 会逐个校验存在。需要 SAP_TOKEN 与主体。',
+    description: '拆解任务草稿并开放为可认领。done_when 非空；serves_item_ids 会逐个校验存在。需要 SAP_AUTH_TOKEN 与主体。',
     write: true,
     inputSchema: {
       type: 'object',
@@ -1469,7 +1469,7 @@ const TOOLS = [
   },
   {
     name: 'sap_submit',
-    description: '登记任务成果提交（commit_refs + 自测证据）。必须持有该任务的活跃认领。需要 SAP_TOKEN 与主体。',
+    description: '登记任务成果提交（commit_refs + 自测证据）。必须持有该任务的活跃认领。需要 SAP_AUTH_TOKEN 与主体。',
     write: true,
     inputSchema: {
       type: 'object',
@@ -1511,7 +1511,7 @@ const TOOLS = [
     name: 'sap_review',
     description:
       '写评审结论。confirm 必须逐条覆盖任务完成条件且全部 pass；reject 必须给 reason。'
-      + '仅人员可执行：agent 主体一律 403 HUMAN_ACTION_REQUIRED，绝不把 agent 写成评审人/确认人。需要 SAP_TOKEN 与人员主体。',
+      + '仅人员可执行：agent 主体一律 403 HUMAN_ACTION_REQUIRED，绝不把 agent 写成评审人/确认人。需要 SAP_AUTH_TOKEN 与人员主体。',
     write: true,
     inputSchema: {
       type: 'object',
@@ -1556,7 +1556,7 @@ const TOOLS = [
   },
   {
     name: 'sap_add_comment',
-    description: '在提交下追加讨论评论（不编辑历史）。正文 1–4000 字符。需要 SAP_TOKEN 与主体。',
+    description: '在提交下追加讨论评论（不编辑历史）。正文 1–4000 字符。需要 SAP_AUTH_TOKEN 与主体。',
     write: true,
     inputSchema: {
       type: 'object',
@@ -1588,7 +1588,7 @@ const TOOLS = [
   {
     name: 'sap_quick_change',
     description:
-      '低影响快速通道：一条调用完成“需求→评估→决定→任务”，全程留痕。kind 白名单；需要 SAP_TOKEN 与主体。',
+      '低影响快速通道：一条调用完成“需求→评估→决定→任务”，全程留痕。kind 白名单；需要 SAP_AUTH_TOKEN 与主体。',
     write: true,
     inputSchema: {
       type: 'object',
@@ -1632,7 +1632,7 @@ const TOOLS = [
     name: 'sap_create_feedback',
     description:
       '登记一条使用反馈（bug / 建议 / 改进 / 问题 / 表扬），带页面与版本上下文。'
-      + '需要 SAP_TOKEN 与 command_id；actor_id 可空，缺省用 SAP_ACTOR_ID。',
+      + '需要 SAP_AUTH_TOKEN 与 command_id；actor_id 可空，缺省用 SAP_ACTOR_ID。',
     write: true,
     inputSchema: {
       type: 'object',
