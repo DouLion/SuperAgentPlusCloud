@@ -17,8 +17,12 @@ import { codedError } from './db/json.mjs';
 import { resolveConfig } from './config.mjs';
 import { createSession, startSessionMessage } from './ai/agent-session.mjs';
 
-/** Qwen3-ASR（vLLM）在同一容器里监听 8000；宿主机经 8786 暴露同一服务。 */
-export const ASR_BASE_URL = 'http://127.0.0.1:8000';
+/**
+ * Qwen3-ASR（vLLM）的地址。
+ * 单容器部署时在同一个容器里（127.0.0.1:8000）；
+ * 拆成独立容器后用 service 名（http://models:8000），由 SAP_ASR_BASE_URL 指定。
+ */
+export const ASR_BASE_URL = process.env.SAP_ASR_BASE_URL || 'http://127.0.0.1:8000';
 export const ASR_MODEL_NAME = 'Qwen3-ASR-1.7B';
 /** 每块音频的转写超时（15 秒音频通常 1-3 秒出结果，给足余量）。 */
 const ASR_TIMEOUT_MS = 180000;
@@ -323,8 +327,13 @@ export async function transcribeAudioStream(buffer, {
 
 /**
  * 探测 ASR 服务是否可用。页面右上角的小图标用它判断状态。
- * 只探活、不转写：超时 3 秒，避免探测本身拖慢页面。
- * @returns {Promise<{ ok: boolean, model: string, status?: number, error?: string }>}
+ *
+ * 除了 ok / 不可用，还要区分「正在启动」：vLLM 冷启动要 4 分多钟
+ * （模型加载 + torch.compile），这段时间端口没监听，探活只能拿到连接失败。
+ * 如果一律报「不可用」，用户会以为服务坏了，实际只是还在加载。
+ *
+ * 判据：vLLM 的进程在跑、但端口还没通 → starting；连进程都没有 → down。
+ * @returns {Promise<{ ok: boolean, model: string, status?: number, error?: string, starting?: boolean }>}
  */
 export async function asrHealth({ timeoutMs = 3000 } = {}) {
   try {
@@ -341,7 +350,34 @@ export async function asrHealth({ timeoutMs = 3000 } = {}) {
     const reason = error?.name === 'TimeoutError'
       ? `响应超时（${timeoutMs}ms）`
       : String(error?.message || error);
-    return { ok: false, model: ASR_MODEL_NAME, error: reason };
+    return { ok: false, model: ASR_MODEL_NAME, error: reason, starting: isAsrStarting() };
+  }
+}
+
+/**
+ * vLLM 是否还在启动中。
+ *
+ * 拆成独立容器后 Center 看不到 models 容器的进程，只能看共享卷里的日志：
+ * 日志在写、但还没出现「Application startup complete」→ 正在启动。
+ * 日志太久没更新说明进程已经死了，不算启动中。
+ */
+function isAsrStarting() {
+  const logPath = process.env.SAP_VLLM_LOG || '/sap/logs/models/Qwen3-ASR-1.7B.log';
+  try {
+    if (!fs.existsSync(logPath)) return false;
+    const stat = fs.statSync(logPath);
+    // 超过 10 分钟没写入：不是「正在启动」，是挂了
+    if (Date.now() - stat.mtimeMs > 10 * 60 * 1000) return false;
+    const tail = Buffer.alloc(Math.min(4096, stat.size));
+    const fd = fs.openSync(logPath, 'r');
+    try {
+      fs.readSync(fd, tail, 0, tail.length, Math.max(0, stat.size - tail.length));
+    } finally {
+      fs.closeSync(fd);
+    }
+    return !tail.toString('utf8').includes('Application startup complete');
+  } catch {
+    return false;
   }
 }
 

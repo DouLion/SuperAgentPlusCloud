@@ -88,13 +88,17 @@ RUN npm ci --omit=dev --no-audit --no-fund
 USER root
 
 # 入口脚本：把只读挂载的 SSH 密钥复制到可写位置并修正权限（挂进来是 0777，ssh 会拒绝）
-# 启动脚本：entrypoint 负责 SSH 密钥 + 拉起 PG / vLLM / Node
+# 启动脚本：三个容器各一份主进程（postgres / models / center）
 COPY docker/entrypoint.sh /usr/local/bin/sap-entrypoint.sh
 COPY docker/start-postgres.sh /usr/local/bin/sap-start-postgres.sh
 COPY docker/start-vllm.sh /usr/local/bin/sap-start-vllm.sh
+COPY docker/models-main.sh /usr/local/bin/sap-models-main.sh
+COPY docker/center-main.sh /usr/local/bin/sap-center-main.sh
 RUN chmod +x /usr/local/bin/sap-entrypoint.sh \
              /usr/local/bin/sap-start-postgres.sh \
-             /usr/local/bin/sap-start-vllm.sh
+             /usr/local/bin/sap-start-vllm.sh \
+             /usr/local/bin/sap-models-main.sh \
+             /usr/local/bin/sap-center-main.sh
 
 EXPOSE 8787
 EXPOSE 5432

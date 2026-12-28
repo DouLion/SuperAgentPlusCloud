@@ -11,7 +11,7 @@ const props = defineProps({
 });
 const emit = defineEmits(['change']);
 
-// checking | ok | down
+// checking | ok | starting | down
 const state = ref('checking');
 const model = ref('');
 const detail = ref('');
@@ -20,7 +20,14 @@ let timer = null;
 async function check() {
   try {
     const data = await api.asrHealth();
-    state.value = data?.ok ? 'ok' : 'down';
+    if (data?.ok) {
+      state.value = 'ok';
+    } else if (data?.starting) {
+      // vLLM 冷启动要 4 分多钟（模型加载 + torch.compile），这期间不能说「不可用」
+      state.value = 'starting';
+    } else {
+      state.value = 'down';
+    }
     model.value = data?.model || '';
     detail.value = data?.ok ? '' : (data?.error || '');
   } catch (error) {
@@ -33,6 +40,7 @@ async function check() {
 const tip = computed(() => {
   const name = model.value || 'Qwen3-ASR';
   if (state.value === 'ok') return `转写服务可用 · ${name}`;
+  if (state.value === 'starting') return `转写服务启动中 · ${name}（首次或重建后要加载模型，约 4 分钟）`;
   if (state.value === 'down') {
     return `转写服务不可用 · ${name}${detail.value ? `（${detail.value}）` : ''}`;
   }
@@ -42,6 +50,7 @@ const tip = computed(() => {
 const iconClass = computed(() => ({
   'asr-status__icon': true,
   'is-ok': state.value === 'ok',
+  'is-starting': state.value === 'starting',
   'is-down': state.value === 'down',
   'is-checking': state.value === 'checking',
 }));
@@ -62,7 +71,7 @@ defineExpose({ check, state, model });
 <template>
   <el-tooltip :content="tip" placement="bottom" effect="dark">
     <span class="asr-status" role="img" :aria-label="tip">
-      <el-icon v-if="state === 'checking'" class="is-checking is-loading"><Loading /></el-icon>
+      <el-icon v-if="state === 'checking' || state === 'starting'" :class="state === 'starting' ? 'is-starting is-loading' : 'is-checking is-loading'"><Loading /></el-icon>
       <el-icon v-else-if="state === 'ok'" class="is-ok"><CircleCheckFilled /></el-icon>
       <el-icon v-else class="is-down"><CircleCloseFilled /></el-icon>
     </span>
@@ -91,6 +100,11 @@ defineExpose({ check, state, model });
 
 .is-checking {
   color: var(--sap-muted);
+}
+
+/* 启动中：同样的琥珀色转圈，和「不可用」的红叉明确区分 */
+.is-starting {
+  color: var(--sap-warning);
 }
 
 .is-loading {

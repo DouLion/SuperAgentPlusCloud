@@ -1,78 +1,135 @@
-# SuperAgentPlusCloud 编排。
+# SuperAgentPlusCloud 编排：三个容器。
 #
-# **单容器**：Center(Node) + PostgreSQL + vLLM 全在 sap-center 里。
-# 镜像只提供运行环境，代码与数据都留在宿主机（bind mount），改代码不用重新构建镜像。
+#   postgres  PostgreSQL + pgvector（数据卷 sap-pgdata）
+#   models    vLLM 推理服务（ASR / 将来的 embedding / reranker，数据卷 sap-models）
+#   center    Center(Node) + Web 静态页（代码从宿主机 bind mount）
 #
-# 三个独立数据挂载（互不干扰，便于分别备份/迁移）：
-#   sap-pgdata（Docker 命名卷，WSL2 ext4）→ /sap/pgdata    PostgreSQL 数据
-#   D:\TzxProject\Dats\SAP                → /sap           SAP 其他数据（backup/logs/initdb/scripts）
-#   D:\TzxProject\Dats\Models             → /models        ASR / embedding 模型
+# 为什么拆开：
+#   · Center 重启（改代码、发版）不该影响 PG 和推理服务。原来三者挤在一个容器，
+#     每改一次代码就重启整组，ASR 要重新加载模型 4 分多钟，纯浪费时间。
+#   · 模型容器独立后，加新模型只动这一个服务，不影响业务。
 #
-# 为什么 pgdata 用命名卷而不是 bind mount：
-#   Windows 目录经 Docker Desktop 挂进容器后 fsync 只有 114 MB/s，
-#   容器内 overlayfs 是 1.8 GB/s（差 16 倍），PG 的 WAL 刷盘和启动 fsync
-#   全走这条慢路径。命名卷落在 WSL2 的 ext4 上，速度接近原生。
-#   代价是宿主机不能再直接浏览数据目录，要用 `docker exec` / `docker cp`，
-#   或者用数据库连接工具（5433 端口已映射）。
-#   旧数据仍留在 D:\TzxProject\Dats\SAP\pgdata，可当备份，确认无误后手动删。
+# 数据都在命名卷里（WSL2 ext4，性能接近原生）：
+#   sap-pgdata       PostgreSQL 数据
+#   sap-models       模型权重
+#   sap-vllm-cache   vLLM 编译缓存（不持久化的话每次重建都要重跑 torch.compile）
+#   sap-logs         PG / 模型日志（宿主机可读）
+#
+# 旧数据仍在 D:\TzxProject\Dats\SAP\pgdata 与 D:\TzxProject\Dats\Models，可当备份。
 #
 # 用法：
 #   npm --prefix web run build     # 先在宿主机构建前端
-#   docker compose up -d --build   # 起容器（首次会自动 initdb + 导入数据）
-#   docker compose logs -f center  # 看日志（PG / vLLM / Center 都在里面）
+#   docker compose up -d --build   # 起三个容器
+#   docker compose logs -f center  # 看日志
 #
 # 数据库：只用 PostgreSQL。SQLite / MySQL 的兼容代码已删（架构保留在 docs/数据库适配层.md）。
 # 自检：npm run db:doctor（连库、建表、读写与事务回滚）
-#
-# 校验：docker compose config
 
 name: superagentplus-cloud
 
+x-common-image: &common-image
+  build:
+    context: .
+    dockerfile: Dockerfile
+  image: superagentplus-cloud:center
+
 services:
+  # ── PostgreSQL ──────────────────────────────────────────────────────────
+  postgres:
+    <<: *common-image
+    container_name: sap-postgres
+    restart: unless-stopped
+    stop_grace_period: 60s
+    command: ["/usr/local/bin/sap-start-postgres.sh"]
+    # 显式清掉镜像里的 entrypoint，否则会先跑一遍 sap-entrypoint.sh
+    entrypoint: []
+    environment:
+      SAP_PGDATA: /sap/pgdata
+      SAP_PG_USER: sap
+      SAP_PG_PASSWORD: sap
+      SAP_PG_DATABASE: sap
+      SAP_PG_PORT: "5432"
+      SAP_PG_INIT_SQL: /sap/initdb/sap.sql
+      # 初始化完成后由本脚本 exec 成前台进程，容器才有 PID 1 收信号
+      SAP_PG_FOREGROUND: "1"
+    volumes:
+      - sap-pgdata:/sap/pgdata
+      # 只需要 initdb 与日志；代码不用挂
+      - sap-logs:/sap/logs
+      - ./sap-initdb:/sap/initdb:ro
+    ports:
+      # 宿主机 5433 → 容器 5432，给数据库客户端直连用
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$SAP_PG_USER -d $$SAP_PG_DATABASE"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # ── 推理服务（vLLM）────────────────────────────────────────────────────
+  models:
+    <<: *common-image
+    container_name: sap-models
+    restart: unless-stopped
+    stop_grace_period: 60s
+    # 把宿主机的 GPU 分给容器
+    gpus: all
+    command: ["/usr/local/bin/sap-models-main.sh"]
+    entrypoint: []
+    environment:
+      SAP_MODELS: /models
+      SAP_MODEL_LOG_DIR: /sap/logs/models
+      SAP_MODEL_MAX_LEN: "16384"
+      # vLLM 编译缓存目录（跟着卷走，重建容器后不用重跑 torch.compile）
+      VLLM_CACHE_ROOT: /root/.cache/vllm
+    volumes:
+      - sap-models:/models
+      - sap-vllm-cache:/root/.cache/vllm
+      - sap-logs:/sap/logs
+      # vLLM 的 Python 环境在 data/qwen3asr-venv 里（镜像本身没装 vllm）
+      - ./data:/data
+    ports:
+      - "8786:8000"   # ASR（将来的 embedding 会用 8001 等，见 models-main.sh）
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -o /dev/null http://127.0.0.1:8000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      # 冷启动要加载 4.4 GB 权重 + 编译，留足时间
+      start_period: 180s
+
+  # ── Center（Node + Web）───────────────────────────────────────────────
   center:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: superagentplus-cloud:center
+    <<: *common-image
     container_name: sap-center
     restart: unless-stopped
     stop_grace_period: 30s
-    # 把宿主机的 GPU 分给容器（vLLM 需要）
-    gpus: all
-    ports:
-      # Center 单端口：同时接受 HTTP 与 HTTPS。
-      # 浏览器用 https://HOST:8787（录音 getUserMedia 需要安全上下文），
-      # 本机脚本/健康检查继续用 http://127.0.0.1:8787。
-      - "8787:8787"
-      - "5433:5432"   # PostgreSQL（宿主机 5433，避开可能已有的 5432）
-      - "8786:8000"   # vLLM（ASR / embedding）
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["/usr/local/bin/sap-center-main.sh", "node", "center/bin/center.mjs"]
+    # 显式清掉镜像里的 entrypoint，否则会先跑一遍 sap-entrypoint.sh
+    entrypoint: []
     environment:
       # Center 启动变量
       SAP_CENTER_PORT: "8787"
       SAP_CENTER_HOST: "0.0.0.0"
-      # 只用 PostgreSQL；连接串指向容器内的 PG
-      SAP_CENTER_DB: postgres://sap:sap@127.0.0.1:5432/sap
+      # 连另一个容器的 PG：用 service 名（Docker 内置 DNS），不是 127.0.0.1
+      SAP_CENTER_DB: postgres://sap:sap@postgres:5432/sap
+      SAP_PG_HOST: postgres
+      SAP_PG_PORT: "5432"
+      SAP_PG_USER: sap
+      SAP_PG_DATABASE: sap
       SAP_WEB_DIST: /app/web/dist
       SAP_AGENT_ROOT: /opt/agent
       # HTTPS：证书目录（mkcert 生成，宿主机 ./certs 挂进来）。
       # 录音用 getUserMedia，非 localhost 访问必须走 HTTPS，否则浏览器拒绝麦克风。
       SAP_CENTER_TLS_DIR: /app/certs
-      # SAP 数据根：pgdata / backup / logs / initdb / scripts
       SAP_DATA_ROOT: /sap
-      SAP_PGDATA: /sap/pgdata
-      SAP_PG_USER: sap
-      SAP_PG_PASSWORD: sap
-      SAP_PG_DATABASE: sap
-      # 首次启动时导入的初始数据（已在 D:\TzxProject\Dats\SAP\initdb\sap.sql）
-      SAP_PG_INIT_SQL: /sap/initdb/sap.sql
-      # vLLM：模型目录 + 显存占比（0.9 会把 96G 吃到只剩 1G，这里给 0.10）
-      SAP_MODELS: /models
-      SAP_VLLM_GPU_UTIL: "0.30"
-      # 15 秒音频块用不到 65536 上下文，KV cache 按长度预留，调小能省大量显存。
-      # 镜像内的旧版启动脚本还不读这个变量，重建镜像后才会生效。
-      SAP_VLLM_MAX_MODEL_LEN: "16384"
-      SAP_VLLM_AUTOSTART: "1"
-      SAP_PG_AUTOSTART: "1"
+      # ASR 服务在另一个容器：用 service 名
+      SAP_ASR_BASE_URL: http://models:8000
+      SAP_VLLM_LOG: /sap/logs/models/Qwen3-ASR-1.7B.log
       # TzxProject 根目录（数据/服务/网页都在这下面），agent 靠它找工作区
       SAP_TZXPROJECT_ROOT: /TzxProject
       # 需要限制访问来源时打开（默认 optional：无 token 走 legacy）。
@@ -81,7 +138,6 @@ services:
       # ── 代码：宿主机 → 容器（改完重启容器即可，不用重新构建镜像）──
       - ./package.json:/app/package.json
       - ./package-lock.json:/app/package-lock.json
-      # 依赖：pg / mysql2 由镜像构建时安装；这里与宿主机保持一致
       - ./node_modules:/app/node_modules
       - ./center:/app/center
       - ./client:/app/client
@@ -89,40 +145,43 @@ services:
       - ./web/dist:/app/web/dist
       # 本地 HTTPS 证书（mkcert 生成；不存在时 Center 自动只用 HTTP）
       - ./certs:/app/certs:ro
-      # 注意：记忆分层注册表已移入代码（center/src/db/memory-layers.json），
-      # 随 ./center 一起挂载，不需要再单独挂 docs。
-      # ── SAP 数据：三个独立挂载 ──
-      # PostgreSQL 数据：命名卷（WSL2 ext4），不要改回 Windows bind mount，见文件头说明
-      - sap-pgdata:/sap/pgdata
-      # SAP 其他数据：backup / logs / initdb / scripts
-      - ${SAP_DATA_HOST:-D:/TzxProject/Dats/SAP}:/sap
-      # 模型：ASR / 将来的 BGE-M3 + Reranker
-      - ${SAP_MODELS_HOST:-D:/TzxProject/Dats/Models}:/models
-      # ── agent 的工作目录：脚本、临时产物、vLLM 的 Python 环境 ──
+      # 日志：与 models 容器共享，便于一起看
+      - sap-logs:/sap/logs
+      # ── agent 的工作目录：脚本、临时产物 ──
       - ./agent:/opt/agent
       - ./data:/data
       # ── TzxProject 整个目录：Dats 数据 / Svrs 后台服务 / Webs 网页 ──
       - ${SAP_TZXPROJECT_ROOT:-D:/TzxProject}:/TzxProject
       # ── SSH 密钥：只读挂到 /opt/agent-keys，entrypoint 复制成可用副本 ──
       - ${SAP_SSH_DIR:-C:/Users/PC/.ssh}:/opt/agent-keys:ro
+    ports:
+      # Center 单端口：同时接受 HTTP 与 HTTPS。
+      # 浏览器用 https://HOST:8787（录音 getUserMedia 需要安全上下文），
+      # 本机脚本/健康检查继续用 http://127.0.0.1:8787。
+      - "8787:8787"
     healthcheck:
       test:
         - CMD
-        - sh
-        - "-c"
-        - 'pg_isready -U "$$SAP_PG_USER" -d "$$SAP_PG_DATABASE" >/dev/null 2>&1 && node -e "fetch(\"http://127.0.0.1:\"+(process.env.SAP_CENTER_PORT||8787)+\"/sap-cloud/api/healthz\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"'
+        - node
+        - "-e"
+        - 'fetch("http://127.0.0.1:"+(process.env.SAP_CENTER_PORT||8787)+"/sap-cloud/api/healthz").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
       interval: 30s
       timeout: 10s
       retries: 5
-      # PG 首次 initdb + 导入 1797 行 + vLLM 加载模型，给足启动时间
-      start_period: 90s
+      start_period: 30s
     logging:
       driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
 
-# PostgreSQL 数据卷。显式指定 name，避免 compose 自动加项目前缀导致换目录后找不到卷。
+# 数据卷。都显式指定 name，避免 compose 自动加项目前缀导致换目录后找不到卷。
 volumes:
   sap-pgdata:
     name: sap-pgdata
+  sap-models:
+    name: sap-models
+  sap-vllm-cache:
+    name: sap-vllm-cache
+  sap-logs:
+    name: sap-logs

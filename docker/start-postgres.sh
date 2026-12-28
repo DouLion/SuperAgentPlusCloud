@@ -121,3 +121,16 @@ su postgres -s /bin/sh -c "\"$PGBIN/psql\" -p $PGPORT -U \"$PGUSER_NAME\" -d \"$
   || echo "[postgres] pgvector 扩展不可用（RAG 检索将不可用）"
 
 echo "[postgres] 就绪"
+
+# 容器主进程模式（独立 PG 容器用）：初始化都做完后，前台运行 postgres。
+#
+# 为什么不用 pg_ctl：容器需要一个前台进程当 PID 1 收信号。pg_ctl 会把 PG
+# 拉到后台然后自己退出，容器就跟着结束了。
+# 用 exec 让 postgres 直接接管 PID 1，SIGTERM 原生被 PG 理解成「智能关闭」，
+# 下次启动不需要 crash recovery。
+if [ "${SAP_PG_FOREGROUND:-0}" = "1" ]; then
+  # pg_ctl 起的那份先停掉，改由前台这份接管（同一条数据目录不能跑两个实例）
+  su postgres -s /bin/sh -c "\"$PGBIN/pg_ctl\" -D \"$PGDATA\" -m fast -w -t 120 stop" >/dev/null 2>&1 || true
+  echo "[postgres] 前台运行（PID 1）：$PGDATA"
+  exec su postgres -s /bin/sh -c "exec \"$PGBIN/postgres\" -D \"$PGDATA\" -c listen_addresses=0.0.0.0 -p $PGPORT -c max_connections=200"
+fi

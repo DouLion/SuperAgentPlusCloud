@@ -272,9 +272,12 @@ async function startRecording() {
     ElMessage.warning('请先选择一个项目');
     return;
   }
-  // 开录前先探一次：转写服务挂了就直说，免得录完才发现没文字
+  // 开录前先探一次：转写服务不可用就说清楚是「还在启动」还是「真挂了」
   await asrStatus.value?.check?.();
-  if (asrStatus.value?.state === 'down') {
+  const asrState = asrStatus.value?.state;
+  if (asrState === 'starting') {
+    ElMessage.warning('转写服务正在启动（首次或重建后约 4 分钟），仍可录音，文字会在就绪后补上');
+  } else if (asrState === 'down') {
     ElMessage.warning(`转写服务不可用（${asrStatus.value.model || 'ASR'}），仍可录音，但暂时不会出文字`);
   }
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
