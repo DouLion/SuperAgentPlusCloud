@@ -1,0 +1,27 @@
+# Config-only DSH bundle: connects the SAP project workbench's Center MCP server.
+#
+# The server is mcp-center/server.mjs in this repository; it talks to Center over
+# HTTP and exposes sap_* tools (identity, bootstrap, tasks, inbox, conventions,
+# glossary, models, domain knowledge, data).
+#
+# Per-machine overrides (no secret is copied into this file):
+#   SAP_CENTER_MCP   absolute path to mcp-center/server.mjs
+#   SAP_CENTER_URL   Center origin, default http://127.0.0.1:8787
+#   SAP_ACTOR_ID     actor this DSH identity acts as (omit to require a token)
+#   SAP_AUTH_TOKEN   Center identity token (recommended once auth_mode=required)
+- insert:
+    - id: mcp-sap-center
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: sap_center
+        transport: stdio
+        command: node
+        args:
+          - 'D:/work/SuperAgentPlusCloud/mcp-center/server.mjs'
+        cwd: 'D:/work/SuperAgentPlusCloud'
+        env:
+          CENTER_URL: 'http://127.0.0.1:8787'
+          SAP_ACTOR_ID: 'act_3f97270547c6444693cfab5e6d566a37'
+        toolCallTimeoutMs: 30000
+        startupTimeoutMs: 15000
+        failOnStartupError: false
