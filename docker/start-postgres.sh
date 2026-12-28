@@ -60,11 +60,14 @@ if [ -f "$HBA" ] && ! grep -q "^host all all 0.0.0.0/0" "$HBA"; then
 fi
 
 echo "[postgres] 启动中…"
-su postgres -s /bin/sh -c "\"$PGBIN/pg_ctl\" -D \"$PGDATA\" -l /sap/logs/postgres.log -o '-c listen_addresses=0.0.0.0 -p $PGPORT -c max_connections=200' -w -t 60 start"
+# 启动超时给足 900 秒：数据目录有几十 GB 时，PG 启动要做整目录 fsync，
+# 实测超过 60 秒。原来 -t 60 会在这种机器上误报失败，容器直接退出、
+# 又因 restart 策略反复重启，每次 fsync 都被打断，永远起不来。
+su postgres -s /bin/sh -c "\"$PGBIN/pg_ctl\" -D \"$PGDATA\" -l /sap/logs/postgres.log -o '-c listen_addresses=0.0.0.0 -p $PGPORT -c max_connections=200' -w -t 900 start"
 
 # 等就绪
 i=0
-while [ $i -lt 30 ]; do
+while [ $i -lt 900 ]; do
   if "$PGBIN/pg_isready" -h 127.0.0.1 -p "$PGPORT" -U "$PGUSER_NAME" >/dev/null 2>&1; then
     break
   fi
