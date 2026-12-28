@@ -16,6 +16,7 @@ import { getDefaultLlmModelWithSecret } from '../src/db/llm.mjs';
 import { setActiveLlmModel } from '../src/config.mjs';
 import { importLegacyConfig, readSettings, setSetting } from '../src/db/settings.mjs';
 import { markInterruptedSessions } from '../src/ai/agent-session.mjs';
+import { recoverInterruptedRuns, startScheduler } from '../src/schedule/runner.mjs';
 
 // 未初始化时也正常启动（开箱即用），设置向导在 /setup。
 const resolved = resolveConfig();
@@ -49,6 +50,13 @@ if (activeLlm) {
     timeout_ms: 30000,
   });
 }
+// 自动化任务：先收拾上一轮没跑完的运行（进程已经没了），再启动调度循环。
+const interruptedRuns = recoverInterruptedRuns(dbHandle);
+if (interruptedRuns > 0) {
+  console.log(`${interruptedRuns} 条自动化任务运行在上次退出时中断，已标记为失败`);
+}
+const scheduler = startScheduler(dbHandle);
+
 // TLS：证书在 <TLS_DIR>/center.crt + center-key.pem 时，同一个端口同时接受
 // HTTP 与 HTTPS。录音（getUserMedia）只在安全上下文可用，非 localhost 必须走 HTTPS。
 const tlsConfig = resolveTlsConfig();
@@ -81,6 +89,7 @@ server.listen(port, host, () => {
 });
 
 function shutdown() {
+  scheduler.stop();
   server.close(() => {
     dbHandle.close();
     process.exit(0);

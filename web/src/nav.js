@@ -239,6 +239,12 @@ export function globalNavGroups() {
       items: [],
     },
     {
+      title: '自动化',
+      icon: 'Timer',
+      route: 'automation-platform',
+      items: [],
+    },
+    {
       title: '待办',
       icon: 'Bell',
       route: 'workload-overview',
@@ -317,6 +323,12 @@ export function projectNavGroups() {
         { name: 'tasks', path: 'tasks', title: '任务工作台' },
         { name: 'reviews', path: 'reviews', title: '评审工作台' },
       ],
+    },
+    {
+      title: '自动化',
+      path: 'automation',
+      icon: 'Timer',
+      items: [{ name: 'automation-project', path: 'tasks', title: '任务' }],
     },
     {
       title: '目标与共识',

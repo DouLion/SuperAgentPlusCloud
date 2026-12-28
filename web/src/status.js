@@ -78,6 +78,16 @@ export const STATUS_MAPS = {
     human: '人工',
     rule: '规则',
   },
+  automationRun: {
+    running: '运行中',
+    succeeded: '成功',
+    failed: '失败',
+    cancelled: '已取消',
+  },
+  automationTrigger: {
+    schedule: '定时触发',
+    manual: '手动触发',
+  },
   kind: {
     assessment: '评估建议',
     task_plan: '任务草稿',
@@ -144,6 +154,8 @@ export const STATUS_TYPES = {
   },
   action: { accept: 'success', relevel: 'warning', ask: 'primary', reject: 'danger', investigate: 'primary' },
   assessor: { AI: 'warning', human: 'success', rule: 'info' },
+  automationRun: { running: 'primary', succeeded: 'success', failed: 'danger', cancelled: 'info' },
+  automationTrigger: { schedule: 'primary', manual: 'info' },
   kind: { assessment: 'warning', task_plan: 'primary', impact: 'danger' },
   objectType: {},
 };

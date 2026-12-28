@@ -553,6 +553,19 @@ export const api = {
   deleteDiagramEdge: (id, edgeId) =>
     request('DELETE', `/diagrams/${encodeURIComponent(id)}/edges/${encodeURIComponent(edgeId)}`),
   createSubDiagram: (id, input) => request('POST', `/diagrams/${encodeURIComponent(id)}/sub`, input),
+
+  // 自动化任务：定时运行 / 临时手动运行，平台侧与项目侧各一套
+  listAutomationTasks: (query) => request('GET', `/automation/tasks${queryString(query)}`),
+  createAutomationTask: (input) => request('POST', '/automation/tasks', input),
+  getAutomationTask: (id) => request('GET', `/automation/tasks/${encodeURIComponent(id)}`),
+  updateAutomationTask: (id, input) =>
+    request('PATCH', `/automation/tasks/${encodeURIComponent(id)}`, input),
+  deleteAutomationTask: (id) => request('DELETE', `/automation/tasks/${encodeURIComponent(id)}`),
+  // 立即运行一次：定时任务与手动任务都允许
+  runAutomationTask: (id) => request('POST', `/automation/tasks/${encodeURIComponent(id)}/run`),
+  listAutomationRuns: (id, query) =>
+    request('GET', `/automation/tasks/${encodeURIComponent(id)}/runs${queryString(query)}`),
+  previewAutomation: (input) => request('POST', '/automation/preview', input),
 };
 
 /** 统一错误文案：网络错误与 AI 未配置给出可操作提示，其余透出服务端中文错误。 */

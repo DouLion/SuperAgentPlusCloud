@@ -56,7 +56,7 @@
 
 `item_` 主干条目、`req_` 需求、`asm_` 评估、`dec_` 决定、`task_` 任务、
 `clm_` 认领、`sub_` 提交、`rev_` 评审、`chg_` 主干变更、`imp_` 影响项、
-`evt_` 事件、`prj_` 项目。前缀后用 `crypto.randomUUID()` 去横线，保证全局唯一且可读。
+`evt_` 事件、`prj_` 项目、`atk_` 自动化任务、`arun_` 自动化运行。前缀后用 `crypto.randomUUID()` 去横线，保证全局唯一且可读。
 
 ## 存储约定
 

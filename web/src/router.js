@@ -45,6 +45,7 @@ import ProjectMemoryEvidence from './views/project/memory/evidence.vue';
 import PlatformMemoryEvidence from './views/platform/memory/evidence.vue';
 import Workload from './views/project/delivery/workload.vue';
 import Team from './views/project/members/team.vue';
+import ProjectAutomation from './views/project/automation/tasks.vue';
 
 import PlatformOverview from './views/platform/overview/Index.vue';
 import PlatformTimeline from './views/platform/timeline/Index.vue';
@@ -55,6 +56,7 @@ import ModelGrants from './views/platform/relay/grants.vue';
 import PlatformToken from './views/platform/relay/token.vue';
 import IpGuard from './views/platform/relay/ip-guard.vue';
 import Settings from './views/platform/setting/Index.vue';
+import PlatformAutomation from './views/platform/automation/Index.vue';
 
 import Today from './views/project/overview/today.vue';
 import Inbox from './views/project/overview/inbox.vue';
@@ -85,6 +87,7 @@ const routes = [
   { path: '/platform/relay/token', name: 'relay-token', component: PlatformToken, meta: { title: '令牌' } },
   { path: '/platform/relay/ip-guard', name: 'ip-guard', component: IpGuard, meta: { title: '来源管控' } },
   { path: '/platform/setting', name: 'settings', component: Settings, meta: { title: '设置' } },
+  { path: '/platform/automation', name: 'automation-platform', component: PlatformAutomation, meta: { title: '自动化任务' } },
   // 记忆（平台侧）：跨项目总览 + 九层各一个子域
   { path: '/platform/memory/overview', name: 'platform-memory-overview', component: PlatformMemoryOverview, meta: { title: '记忆总览' } },
   { path: '/platform/memory/instruction', name: 'platform-memory-instruction', component: PlatformMemoryInstruction, meta: { title: 'L0 指令入口' } },
@@ -177,6 +180,9 @@ const routes = [
 
   // 成员
   { path: '/project/members/team', name: 'team', component: Team, meta: { title: '团队' } },
+
+  // 自动化任务（项目侧）：定时运行 / 临时手动运行
+  { path: '/project/automation/tasks', name: 'automation-project', component: ProjectAutomation, meta: { title: '自动化任务' } },
 
   { path: '/login', name: 'login', component: Login, meta: { title: '登录', public: true } },
 

@@ -1,0 +1,27 @@
+version: 1
+functions:
+- name: 自动化任务（定时/手动）
+  type: feature
+  status: active
+  summary: 任务支持定时运行与临时手动运行，分平台侧与项目侧；到点由 Center 自己跑一轮 AI 会话
+  entry: center/src/schedule/runner.mjs
+  endpoints:
+  - GET/POST /automation/tasks
+  - PATCH/DELETE /automation/tasks/:id
+  - POST /automation/tasks/:id/run
+  - GET /automation/tasks/:id/runs
+  - POST /automation/preview
+  design:
+  - 执行方式只有两种：scheduled（rrule 到点触发，也允许手动立即跑一次）与 manual（无规则，只人工触发）
+  - rrule 自实现子集（DAILY/WEEKLY/MONTHLY + BYHOUR/BYMINUTE/BYDAY/BYMONTHDAY + COUNT/UNTIL），不引入第三方依赖；时区换算用 Intl
+  - 平台侧任务挂系统项目 prj_platform，与平台资产同一口径（events.project_id 是外键）
+  - 执行复用 AI 助手会话：一次任务=一个会话发一条消息，运行记录回填成败与摘要
+  - 先推进 next_run_at 再执行，避免失败或长跑导致同一时刻反复触发；上一轮未结束时跳过本轮
+  files:
+  - center/src/db/automation.mjs
+  - center/src/schedule/rrule.mjs
+  - center/src/schedule/runner.mjs
+  - center/src/http/routes/automation.mjs
+  - web/src/components/AutomationPanel.vue
+  changelog:
+  - 2026-12-28 新增：Center 自动化任务表与运行记录、rrule 子集、后台调度循环、HTTP 接口与平台/项目两侧页面

@@ -1233,3 +1233,51 @@ CREATE INDEX IF NOT EXISTS idx_project_models_project
   ON project_models (project_id, kind, status);
 CREATE INDEX IF NOT EXISTS idx_project_models_status
   ON project_models (status);
+
+-- 自动化任务：任务可以定时运行，也可以临时手动运行一次（定时任务同样允许手动触发）。
+-- 任务分平台侧（scope=platform，project_id 为空）与项目侧（scope=project，project_id 必填）。
+CREATE TABLE IF NOT EXISTS automation_tasks (
+  task_id        TEXT PRIMARY KEY,
+  scope          TEXT NOT NULL CHECK (scope IN ('platform', 'project')),
+  project_id     TEXT REFERENCES projects (project_id),
+  title          TEXT NOT NULL,
+  prompt         TEXT NOT NULL,
+  -- 执行方式：scheduled 定时运行（也允许手动立即跑一次）/ manual 临时手动运行
+  execution_mode TEXT NOT NULL DEFAULT 'scheduled'
+                 CHECK (execution_mode IN ('scheduled', 'manual')),
+  -- 定时规则（DTSTART + RRULE 两行）；execution_mode='manual' 时为空
+  rrule          TEXT,
+  timezone       TEXT NOT NULL DEFAULT 'Asia/Shanghai',
+  enabled        INTEGER NOT NULL DEFAULT 1,
+  next_run_at    TEXT,
+  last_run_at    TEXT,
+  last_status    TEXT,
+  created_by     TEXT,
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_automation_tasks_scope
+  ON automation_tasks (scope, project_id, enabled, next_run_at);
+CREATE INDEX IF NOT EXISTS idx_automation_tasks_due
+  ON automation_tasks (enabled, next_run_at);
+
+-- 运行记录：一次触发一行，记触发方式、状态与结果摘要。
+CREATE TABLE IF NOT EXISTS automation_runs (
+  run_id       TEXT PRIMARY KEY,
+  task_id      TEXT NOT NULL REFERENCES automation_tasks (task_id),
+  trigger_type TEXT NOT NULL CHECK (trigger_type IN ('schedule', 'manual')),
+  status       TEXT NOT NULL CHECK (status IN ('running', 'succeeded', 'failed', 'cancelled')),
+  session_id   TEXT,
+  actor_id     TEXT,
+  started_at   TEXT NOT NULL,
+  finished_at  TEXT,
+  summary      TEXT,
+  error        TEXT,
+  created_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_automation_runs_task
+  ON automation_runs (task_id, started_at);
+CREATE INDEX IF NOT EXISTS idx_automation_runs_status
+  ON automation_runs (status);

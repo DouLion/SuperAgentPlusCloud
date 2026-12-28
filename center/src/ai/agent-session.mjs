@@ -247,9 +247,12 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
   const state = { cancelled: false };
   active.set(String(id), state);
   const projectId = meta.scope_key === 'platform' ? '' : meta.scope_key;
+  // onDone 给后台任务用（自动化任务要等这一轮结束才知道成败）；不往下传给模型循环。
+  const { onDone, ...chatOptions } = options ?? {};
 
   // 后台跑：HTTP 立刻返回，浏览器关了也继续
   void (async () => {
+    const outcome = { status: 'failed', answer: '', error: null };
     try {
       const history = readJsonl(path.join(dir, 'messages.jsonl'))
         .map((one) => ({ role: one.role, content: one.content }));
@@ -259,7 +262,7 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
         messages: history,
         files: attached,
       }, {
-        ...options,
+        ...chatOptions,
         isCancelled: () => state.cancelled,
         onStep: (step) => {
           try {
@@ -280,6 +283,8 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
         });
         meta.status = 'idle';
         meta.error = null;
+        outcome.status = 'cancelled';
+        outcome.answer = '（已停止）';
       } else {
         appendJsonl(dir, 'messages.jsonl', {
           message_id: newId('amsg'),
@@ -296,10 +301,14 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
         });
         meta.status = 'idle';
         meta.error = null;
+        outcome.status = 'succeeded';
+        outcome.answer = result.answer;
       }
     } catch (error) {
       meta.status = 'error';
       meta.error = String(error?.message || error).slice(0, 1000);
+      outcome.status = 'failed';
+      outcome.error = meta.error;
     } finally {
       meta.updated_at = nowIso();
       try {
@@ -308,6 +317,11 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
         // 忽略
       }
       active.delete(String(id));
+      try {
+        onDone?.(outcome);
+      } catch {
+        // 回调出错不能影响会话收尾
+      }
     }
   })();
 

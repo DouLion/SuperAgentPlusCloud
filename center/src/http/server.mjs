@@ -61,6 +61,7 @@ import { ROUTES as DOCUMENT_ROUTES } from './routes/documents.mjs';
 import { ROUTES as DATA_ASSET_ROUTES } from './routes/data-assets.mjs';
 import { ROUTES as ENVIRONMENT_ROUTES } from './routes/environments.mjs';
 import { ROUTES as FEATURE_ROUTES } from './routes/features.mjs';
+import { ROUTES as AUTOMATION_ROUTES } from './routes/automation.mjs';
 import { RELAY_ROUTES } from './routes/relay.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
@@ -193,6 +194,7 @@ export const ROUTES = [
   ...DATA_ASSET_ROUTES,
   ...ENVIRONMENT_ROUTES,
   ...FEATURE_ROUTES,
+  ...AUTOMATION_ROUTES,
 ];
 
 /** 面板与接口的统一前缀（见 docs/08 §1）。 */
