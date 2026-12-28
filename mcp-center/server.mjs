@@ -351,6 +351,14 @@ function capListPayload(payload, { limit = MAX_ITEMS, offset = 0 } = {}) {
   };
 }
 
+/** 只读工具的轻量兜底：items 超上限时截断并标 truncated；正常情况原样透传。 */
+function clampItems(payload, max = MAX_ITEMS) {
+  const clean = sanitize(payload);
+  if (!isPlainObject(clean) || !Array.isArray(clean.items)) return clean;
+  if (clean.items.length <= max) return clean;
+  return { ...clean, items: clean.items.slice(0, max), truncated: true };
+}
+
 /** 截断长文本，避免摘要工具把整库原文带回。 */
 function clip(text, max = 160) {
   const value = String(text ?? '');
@@ -997,8 +1005,8 @@ const TOOLS = [
         config: ctx.config,
         fetchImpl: ctx.fetchImpl,
       });
-      // Center 已经多取一条判截断并回布尔 truncated，MCP 层不再二次截断，避免两种形态。
-      return sanitize(payload);
+      // Center 已经多取一条判截断并回布尔 truncated；这里只做超发兜底，不覆盖语义。
+      return clampItems(payload, limit);
     },
   },
   {
@@ -1037,8 +1045,8 @@ const TOOLS = [
         config: ctx.config,
         fetchImpl: ctx.fetchImpl,
       });
-      // Center 已经多取一条判截断并回布尔 truncated，MCP 层不再二次截断，避免两种形态。
-      return sanitize(payload);
+      // Center 已经多取一条判截断并回布尔 truncated；这里只做超发兜底，不覆盖语义。
+      return clampItems(payload, limit);
     },
   },
   {

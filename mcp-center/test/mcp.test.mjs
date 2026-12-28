@@ -384,6 +384,21 @@ function createMockCenter() {
         return;
       }
 
+      // Center 超发用例：回 25 条且不标截断，用来验证 MCP 出口的兜底分支。
+      if (req.method === 'GET' && apiPath === '/domain-knowledge'
+        && url.searchParams.get('project_id') === 'prj_many_knowledge') {
+        const items = Array.from({ length: 25 }, (_, index) => ({
+          item_id: `item_${index}`,
+          kind: 'business_rule',
+          statement: `业务规则 ${index}`,
+          rationale: '',
+          status: 'active',
+          scope: 'project',
+        }));
+        send(200, { items, truncated: false, limit: 20 });
+        return;
+      }
+
       const listKey = apiPath.replace(/^\//, '');
       if (req.method === 'GET' && Object.hasOwn(FIXTURES, listKey)) {
         send(200, FIXTURES[listKey]);
@@ -694,8 +709,8 @@ test('sap_domain_knowledge 走 /domain-knowledge 并透传 kind 与 q', async ()
     q: 'qcms',
     limit: 2,
   }));
-  // MCP 层不再二次截断：mock 回 3 条就原样带回 3 条，截断由 Center 判定。
-  assert.equal(payload.items.length, 3);
+  // MCP 出口按 limit 兜底：mock 回 3 条、limit=2，出口截到 2 条。
+  assert.equal(payload.items.length, 2);
   assert.equal(payload.items[0].kind, 'business_rule');
   assert.equal(payload.truncated, true);
   assert.equal(payload.limit, 2);
@@ -706,6 +721,15 @@ test('sap_domain_knowledge 走 /domain-knowledge 并透传 kind 与 q', async ()
   assert.equal(call.query.q, 'qcms');
   assert.equal(call.query.limit, '2');
   assert.equal(call.headers['x-sap-command-id'], undefined);
+});
+
+test('sap_domain_knowledge Center 超发时出口兜底到 ≤20 并强制 truncated', async () => {
+  const payload = toolJson(await callTool('sap_domain_knowledge', {
+    project_id: 'prj_many_knowledge',
+    limit: 20,
+  }));
+  assert.equal(payload.items.length, 20);
+  assert.equal(payload.truncated, true);
 });
 
 test('sap_my_tasks 传 assignee_id 与 page/page_size', async () => {
