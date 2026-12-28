@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img src="logo.svg" alt="SuperAgentPlusCloud" width="180" />
 </p>
 
@@ -90,7 +90,7 @@ npm run center
     args: ['D:\dev\SuperAgentPlusCloud\mcp-center\server.mjs']
     env:
       CENTER_URL: 'http://127.0.0.1:8787'
-      SAP_TOKEN: '${credential:SAP_TOKEN}'
+      SAP_AUTH_TOKEN: '${credential:SAP_AUTH_TOKEN}'
       SAP_ACTOR_ID: 'act_xxx'
 ```
 

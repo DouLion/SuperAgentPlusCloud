@@ -1,4 +1,4 @@
-// Client P4：Agent 接入命令（inbox / claim / deliver）与错误透出。
+﻿// Client P4：Agent 接入命令（inbox / claim / deliver）与错误透出。
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -84,7 +84,7 @@ function io() {
 test('agent inbox/claim 使用 agent 接口并输出上下文摘要', async () => {
   const fake = await fakeCenter();
   process.env.CENTER_URL = fake.url;
-  process.env.SAP_TOKEN = 'sap_token_agent';
+  process.env.SAP_AUTH_TOKEN = 'SAP_AUTH_TOKEN_agent';
   try {
     let capture = io();
     assert.equal(await runAgent(['inbox', '--project', 'prj_1'], capture.value), 0);
@@ -98,7 +98,7 @@ test('agent inbox/claim 使用 agent 接口并输出上下文摘要', async () =
     assert.ok(capture.out.some((line) => line.includes('b'.repeat(64))));
   } finally {
     delete process.env.CENTER_URL;
-    delete process.env.SAP_TOKEN;
+    delete process.env.SAP_AUTH_TOKEN;
     await new Promise((resolve) => fake.server.close(resolve));
   }
 });
@@ -106,7 +106,7 @@ test('agent inbox/claim 使用 agent 接口并输出上下文摘要', async () =
 test('agent deliver 把 CONTEXT_STALE 透出为非零退出', async () => {
   const fake = await fakeCenter();
   process.env.CENTER_URL = fake.url;
-  process.env.SAP_TOKEN = 'sap_token_agent';
+  process.env.SAP_AUTH_TOKEN = 'SAP_AUTH_TOKEN_agent';
   try {
     const capture = io();
     const code = await runAgent([
@@ -117,7 +117,7 @@ test('agent deliver 把 CONTEXT_STALE 透出为非零退出', async () => {
     assert.ok(capture.err.some((line) => line.includes('上下文')));
   } finally {
     delete process.env.CENTER_URL;
-    delete process.env.SAP_TOKEN;
+    delete process.env.SAP_AUTH_TOKEN;
     await new Promise((resolve) => fake.server.close(resolve));
   }
 });
@@ -125,7 +125,7 @@ test('agent deliver 把 CONTEXT_STALE 透出为非零退出', async () => {
 test('caps set 与 candidates 输出', async () => {
   const fake = await fakeCenter();
   process.env.CENTER_URL = fake.url;
-  process.env.SAP_TOKEN = 'sap_token_agent';
+  process.env.SAP_AUTH_TOKEN = 'SAP_AUTH_TOKEN_agent';
   try {
     let capture = io();
     assert.equal(await runCaps(['set', '--actor', 'act_agent', '--key', 'backend', '--level', 'expert'], capture.value), 0);
@@ -137,7 +137,7 @@ test('caps set 与 candidates 输出', async () => {
     assert.ok(capture.out.some((line) => line.includes('评分 3')));
   } finally {
     delete process.env.CENTER_URL;
-    delete process.env.SAP_TOKEN;
+    delete process.env.SAP_AUTH_TOKEN;
     await new Promise((resolve) => fake.server.close(resolve));
   }
 });

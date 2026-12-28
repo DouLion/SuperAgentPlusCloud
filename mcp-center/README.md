@@ -1,10 +1,10 @@
-# mcp-center｜Center MCP server
+﻿# mcp-center｜Center MCP server
 
 P1-brief §5 + P1-spec §5/§6.6 + P5-brief §6：一个**零依赖** stdio MCP server，把 Center 的 Today / Search / 项目上下文 / 记忆 / 评审依据 / 需求 / 任务 / 提交 / 评审 / 评论 / 快速通道 / 使用反馈暴露给 Agent。
 
 - 协议：stdio 上的 JSON-RPC 2.0，换行分隔 JSON（同时兼容 `Content-Length` 帧）。
 - 依赖：只用 Node 内置模块，零第三方包；要求 Node ≥ 26。
-- 职责：**只做协议转换**。MCP 工具调用 → Center HTTP API（统一 `/sap-cloud/api` 前缀，有 `SAP_TOKEN` 时带 Bearer）。
+- 职责：**只做协议转换**。MCP 工具调用 → Center HTTP API（统一 `/sap-cloud/api` 前缀，有 `SAP_AUTH_TOKEN` 时带 Bearer）。
 - 边界：**不写 secrets、不执行本地命令、不直连数据库**；不写 `events`、不写 `command_ledger`——所有留痕都落在 Center，避免第二份事实。
 
 ## 运行
@@ -20,7 +20,7 @@ node mcp-center/server.mjs
 | 变量 | 必填 | 默认 | 说明 |
 |---|---|---|---|
 | `CENTER_URL` | 否 | `http://127.0.0.1:8787` | Center origin（不含 `/sap-cloud/api`） |
-| `SAP_TOKEN` | 写工具必填 | 空 | 有值时所有请求带 `Authorization: Bearer <token>`；为空则不发该头 |
+| `SAP_AUTH_TOKEN` | 写工具必填 | 空 | 有值时所有请求带 `Authorization: Bearer <token>`；为空则不发该头 |
 | `SAP_ACTOR_ID` | 写工具必填 | 空 | 工具未显式给 `actor_id` / `author` / `created_by` / `submitted_by` 时的默认主体 |
 | `CENTER_TIMEOUT_MS` | 否 | `30000` | 单次 Center 请求超时；超时映射为 `CENTER_TIMEOUT` / `http_status: 504` |
 
@@ -88,7 +88,7 @@ node mcp-center/server.mjs
 
 只读工具统一做两件事：数组字段截到 ≤ 20 并给出 `truncated` / `next_offset`；递归剔除 `token` / `secret` / `password` / `api_key` / `credential` / `authorization` / `local_path` 字段（仓库只给名字与是否配置）。
 
-### 写（必须 `SAP_TOKEN` + 可解析主体；带 `command_id`；失败返回 `{code,error,http_status}`）
+### 写（必须 `SAP_AUTH_TOKEN` + 可解析主体；带 `command_id`；失败返回 `{code,error,http_status}`）
 
 | 工具 | 入参 | Center 调用 |
 |---|---|---|
@@ -106,7 +106,7 @@ node mcp-center/server.mjs
 { "tool": "sap_create_requirement", "command_id": "…", "http_status": 201, "result": { …Center 返回… } }
 ```
 
-`sap_create_feedback` 是例外：`actor_id` 可空（Center 允许匿名反馈），但仍必须有 `SAP_TOKEN`；有 `SAP_ACTOR_ID` 时自动带入。
+`sap_create_feedback` 是例外：`actor_id` 可空（Center 允许匿名反馈），但仍必须有 `SAP_AUTH_TOKEN`；有 `SAP_ACTOR_ID` 时自动带入。
 
 ### `sap_review` 的人类专属保护
 
@@ -134,7 +134,7 @@ DSH 通过 `@deepseek-ai/dsh-mcp-client` 连接 MCP server；stdio 用 `transpor
         env:
           CENTER_URL: http://127.0.0.1:8787
           SAP_ACTOR_ID: act_your_id
-          # SAP_TOKEN 不要写进仓库；用 Loader 的 !!js 引用已有凭据
+          # SAP_AUTH_TOKEN 不要写进仓库；用 Loader 的 !!js 引用已有凭据
         failOnStartupError: true
 ```
 
@@ -180,18 +180,18 @@ node --test mcp-center/test/mcp.test.mjs
 测试 spawn 真实 server 进程，用本地 mock Center HTTP server 验证：
 
 - `initialize` → `tools/list` → `tools/call` 全链路，18 个工具齐全且都有 `inputSchema` / `outputSchema`；
-- 请求确实打到 `/sap-cloud/api/...`，带 `x-sap-protocol-version: 1` 与 `Authorization: Bearer <SAP_TOKEN>`；
+- 请求确实打到 `/sap-cloud/api/...`，带 `x-sap-protocol-version: 1` 与 `Authorization: Bearer <SAP_AUTH_TOKEN>`；
 - 只读工具**不带** `x-sap-command-id`（不写 `command_ledger`）；写工具带调用方给的 `command_id`；
 - `actor_id` / `author` / `created_by` / `submitted_by` 缺省取 `SAP_ACTOR_ID`；
 - 只读工具 ≤ 20 条并给 `truncated` / `next_offset`；`local_path` 不出现在返回里；
 - `sap_list_feedback` 透出 `project_id` / `kind` / `status` / `severity` / `q` / `offset`，保留 `counts`，25 条时截到 20 并给 `next_offset`；
-- 写工具缺 `SAP_TOKEN` → 401 `AUTH_REQUIRED` 且不发请求；`sap_review` 对 agent → 403 `HUMAN_ACTION_REQUIRED` 且不发请求；
+- 写工具缺 `SAP_AUTH_TOKEN` → 401 `AUTH_REQUIRED` 且不发请求；`sap_review` 对 agent → 403 `HUMAN_ACTION_REQUIRED` 且不发请求；
 - `sap_create_feedback` 带 `Bearer` + `command_id` 打到 `POST /feedback`，`source` 默认 `mcp`、`actor_id` 缺省取 `SAP_ACTOR_ID`，并校验 `kind` / `severity` / 长度；
 - 未知工具、Center 4xx、缺参、非法 JSON、未知方法都按约定返回；
 - 运行期 stderr 无异常输出（诊断不污染协议流）。
 
 ## 安全边界
 
-- 只从环境变量读 `CENTER_URL` / `SAP_TOKEN` / `SAP_ACTOR_ID` / `CENTER_TIMEOUT_MS`；不写日志、不回显 token、不落盘。
+- 只从环境变量读 `CENTER_URL` / `SAP_AUTH_TOKEN` / `SAP_ACTOR_ID` / `CENTER_TIMEOUT_MS`；不写日志、不回显 token、不落盘。
 - 不执行任何本地命令，不读写本地文件（除自身代码），不直连 Center DB。
 - 错误文案只包含地址、HTTP 状态、服务端 `error`/`code`，不包含请求头。

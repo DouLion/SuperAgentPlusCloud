@@ -1,4 +1,4 @@
-// 客户端帮助文本与命令清单。
+﻿// 客户端帮助文本与命令清单。
 // 已实现：submit / decide / show / tasks / claim / release（T2/T3）；
 // deliver / review（T4）；change / impact（T5）；trunk（T6）；
 // advise / plan / impacts（T8，需 Center 配置模型）；
@@ -320,7 +320,7 @@ export function buildHelp(centerUrl = DEFAULT_CENTER_URL) {
     '',
     `Center 地址：${centerUrl}（环境变量 CENTER_URL 可覆盖）`,
     '',
-    '鉴权：设置 SAP_TOKEN 或追加 --token <token>（人员专属动作必须使用 human 凭据）。',
+    '鉴权：设置 SAP_AUTH_TOKEN 或追加 --token <token>（人员专属动作必须使用 human 凭据）。',
     '幂等：写操作自动带 command_id；超时后用 sap command result --id <id> 查结果。',
     '',
     '可用命令：',

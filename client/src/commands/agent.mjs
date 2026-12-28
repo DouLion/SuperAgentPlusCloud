@@ -1,5 +1,5 @@
-// sap agent：Agent 接入命令（P4）。
-// 所有子命令都要求 Bearer token（--token 或 SAP_TOKEN），主体必须是 agent 或 service。
+﻿// sap agent：Agent 接入命令（P4）。
+// 所有子命令都要求 Bearer token（--token 或 SAP_AUTH_TOKEN），主体必须是 agent 或 service。
 
 import { api } from '../api.mjs';
 import { collectFlagValues, optionalFlag, parseArgs, requireFlag } from '../args.mjs';

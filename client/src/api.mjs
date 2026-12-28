@@ -94,8 +94,9 @@ export async function apiRequest(method, path, body, options = {}) {
   const env = options.env || process.env;
 
   const init = { method, headers: {} };
-  // token 优先级：显式 options.token > 环境变量 SAP_TOKEN。缺失时不发送该头（兼容 legacy 模式）。
-  const token = options.token ?? env.SAP_TOKEN ?? '';
+  // token 优先级：显式 options.token > 环境变量 SAP_AUTH_TOKEN > 旧名 SAP_TOKEN（迁移期兼容）。
+  // 缺失时不发送该头（兼容 legacy 模式）。
+  const token = options.token ?? env.SAP_AUTH_TOKEN ?? env.SAP_TOKEN ?? '';
   if (token) init.headers.authorization = `Bearer ${token}`;
 
   // 协议版本与幂等键：写操作默认生成 command_id，便于超时后查询而不是盲目重试。

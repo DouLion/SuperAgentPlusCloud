@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 // 系统设置（T10）：查看并修改端口、监听、数据库与模型配置。
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -1022,7 +1022,7 @@ const restartHint = () => {
             <el-icon><Refresh /></el-icon>
             刷新
           </el-button>
-          <el-tooltip content="需要管理员 human 凭据（SAP_TOKEN）" placement="top">
+          <el-tooltip content="需要管理员 human 凭据（SAP_AUTH_TOKEN）" placement="top">
             <el-button size="small" type="primary" plain @click="backupNow">
               立即备份
             </el-button>

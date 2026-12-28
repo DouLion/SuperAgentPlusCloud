@@ -1,4 +1,4 @@
-// AI 工具注册表：MCP（mcp-center 只读工具）+ 本地 git 只读工具。
+﻿// AI 工具注册表：MCP（mcp-center 只读工具）+ 本地 git 只读工具。
 // 对外只暴露 tools 定义与 execute(name,args)；模型只能看到白名单内的工具。
 
 import { codedError } from '../db/json.mjs';
@@ -184,7 +184,7 @@ export async function createToolRuntime(options = {}) {
       CENTER_TIMEOUT_MS: '30000',
       SAP_MCP_SECRET: mcpSecretValue,
     };
-    if (token) env.SAP_TOKEN = token;
+    if (token) env.SAP_AUTH_TOKEN = token;
     if (actorId && actorId !== 'legacy') env.SAP_ACTOR_ID = actorId;
     mcp = new McpStdioClient({ env });
     await mcp.connect();
@@ -275,7 +275,7 @@ export async function createPlatformToolRuntime(options = {}) {
       CENTER_TIMEOUT_MS: '30000',
       SAP_MCP_SECRET: mcpSecret(),
     };
-    if (options.token) env.SAP_TOKEN = options.token;
+    if (options.token) env.SAP_AUTH_TOKEN = options.token;
     if (options.actorId && options.actorId !== 'legacy') env.SAP_ACTOR_ID = options.actorId;
     mcp = new McpStdioClient({ env });
     await mcp.connect();

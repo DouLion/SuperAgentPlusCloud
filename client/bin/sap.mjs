@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 // SuperAgentPlus 命令行客户端入口。
 // 只负责参数分发与退出码；业务逻辑在 src/commands/*.mjs，请求在 src/api.mjs。
 
@@ -44,7 +44,7 @@ import { run as runSubscribe } from '../src/commands/subscribe.mjs';
 import { run as runVerify } from '../src/commands/verify.mjs';
 import { run as runQuick } from '../src/commands/quick.mjs';
 
-/** 提取全局 --token：写入 SAP_TOKEN 后从参数里移除，避免各命令重复处理。 */
+/** 提取全局 --token：写入 SAP_AUTH_TOKEN 后从参数里移除，避免各命令重复处理。 */
 function extractToken(argv) {
   const rest = [];
   let token;
@@ -61,7 +61,7 @@ function extractToken(argv) {
     }
     rest.push(arg);
   }
-  if (token) process.env.SAP_TOKEN = token;
+  if (token) process.env.SAP_AUTH_TOKEN = token;
   return rest;
 }
 
