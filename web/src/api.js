@@ -336,6 +336,8 @@ export const api = {
   askMeeting: (id, question) => request('POST', `/meetings/${encodeURIComponent(id)}/ask`, { question }),
   // AI 助手语音输入：浏览器录音 → Qwen3-ASR 转文字
   transcribeVoice: (input) => request('POST', '/ai/asr', input),
+  // ASR 服务探活：页面上的状态图标用
+  asrHealth: () => request('GET', '/ai/asr/health'),
   // 项目数据源：AI 助手能查的业务数据（连接信息 + 白名单动作）
   listDataSources: (projectId) =>
     request('GET', `/ai/data/sources${queryString({ project_id: projectId })}`),

@@ -200,8 +200,7 @@ export function transcriptText(id) {
  * 调 Qwen3-ASR 转写一段音频（vLLM 的 OpenAI 兼容 /v1/audio/transcriptions）。
  * @returns {Promise<{ text: string, seconds: number }>}
  */
-export async function transcribeAudio(buffer, { mime = 'audio/webm', filename = 'chunk.webm', timeoutMs = ASR_TIMEOUT_MS } = {}) {
-  if (!buffer || buffer.length === 0) throw codedError('AUDIO_EMPTY', '音频没有内容', 400);
+export async function transcribeAudio(buffer, { mime = 'audio/webm', filename = 'chunk.webm', timeoutMs = ASR_TIMEOUT_MS } = {}) {  if (!buffer || buffer.length === 0) throw codedError('AUDIO_EMPTY', '音频没有内容', 400);
   const form = new FormData();
   form.append('model', ASR_MODEL_NAME);
   form.append('file', new Blob([buffer], { type: mime || 'audio/webm' }), filename);
@@ -231,6 +230,30 @@ export async function transcribeAudio(buffer, { mime = 'audio/webm', filename = 
     text: String(payload?.text ?? '').trim(),
     seconds: Number(payload?.usage?.seconds || 0),
   };
+}
+
+/**
+ * 探测 ASR 服务是否可用。页面右上角的小图标用它判断状态。
+ * 只探活、不转写：超时 3 秒，避免探测本身拖慢页面。
+ * @returns {Promise<{ ok: boolean, model: string, status?: number, error?: string }>}
+ */
+export async function asrHealth({ timeoutMs = 3000 } = {}) {
+  try {
+    const response = await fetch(`${ASR_BASE_URL}/v1/models`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      return { ok: false, model: ASR_MODEL_NAME, status: response.status, error: `HTTP ${response.status}` };
+    }
+    const payload = await response.json().catch(() => null);
+    const served = payload?.data?.[0]?.id;
+    return { ok: true, model: String(served || ASR_MODEL_NAME) };
+  } catch (error) {
+    const reason = error?.name === 'TimeoutError'
+      ? `响应超时（${timeoutMs}ms）`
+      : String(error?.message || error);
+    return { ok: false, model: ASR_MODEL_NAME, error: reason };
+  }
 }
 
 /** 同一场会议的 chunk 串行处理：转写顺序不能乱，也不并发打 ASR。 */

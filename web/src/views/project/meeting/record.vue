@@ -7,6 +7,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../../../api.js';
 import Panel from '../../../components/Panel.vue';
+import AsrStatusIcon from '../../../components/AsrStatusIcon.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -22,6 +23,7 @@ const segments = ref([]);
 const elapsedMs = ref(0);
 const pending = ref(0);
 const lastError = ref('');
+const asrStatus = ref(null);
 
 let stream = null;
 let currentRecorder = null;
@@ -173,6 +175,11 @@ async function startRecording() {
     ElMessage.warning('请先选择一个项目');
     return;
   }
+  // 开录前先探一次：转写服务挂了就直说，免得录完才发现没文字
+  await asrStatus.value?.check?.();
+  if (asrStatus.value?.state === 'down') {
+    ElMessage.warning(`转写服务不可用（${asrStatus.value.model || 'ASR'}），仍可录音，但暂时不会出文字`);
+  }
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
     ElMessage.warning('当前浏览器不支持录音（需要 localhost 或 HTTPS）');
     return;
@@ -299,6 +306,7 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <div class="header-actions">
+        <AsrStatusIcon ref="asrStatus" />
         <el-input
           v-model="title"
           size="small"

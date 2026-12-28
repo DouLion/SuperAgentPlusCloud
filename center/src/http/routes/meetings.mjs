@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   appendChunk,
   askMeeting,
+  asrHealth,
   createMeeting,
   deleteMeeting,
   finishMeeting,
@@ -150,6 +151,12 @@ export const ROUTES = [
         token: bearerToken(req) || undefined,
       });
     },
+  },
+  {
+    // ASR 服务探活：页面上的小图标用它显示「可用 / 连不上」，悬浮看模型名
+    method: 'GET',
+    pattern: '/ai/asr/health',
+    handler: async () => asrHealth(),
   },
   {
     // AI 助手的语音输入：把浏览器录的音频交给同一个 Qwen3-ASR

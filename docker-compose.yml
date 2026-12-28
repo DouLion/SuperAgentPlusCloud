@@ -59,7 +59,10 @@ services:
       SAP_PG_INIT_SQL: /sap/initdb/sap.sql
       # vLLM：模型目录 + 显存占比（0.9 会把 96G 吃到只剩 1G，这里给 0.10）
       SAP_MODELS: /models
-      SAP_VLLM_GPU_UTIL: "0.10"
+      SAP_VLLM_GPU_UTIL: "0.30"
+      # 15 秒音频块用不到 65536 上下文，KV cache 按长度预留，调小能省大量显存。
+      # 镜像内的旧版启动脚本还不读这个变量，重建镜像后才会生效。
+      SAP_VLLM_MAX_MODEL_LEN: "16384"
       SAP_VLLM_AUTOSTART: "1"
       SAP_PG_AUTOSTART: "1"
       # TzxProject 根目录（数据/服务/网页都在这下面），agent 靠它找工作区
