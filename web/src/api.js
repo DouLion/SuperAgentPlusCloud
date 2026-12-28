@@ -25,8 +25,7 @@ export function setToken(token) {
 }
 
 /** 把查询对象编码为 querystring；空值忽略。 */
-function queryString(query) {
-  if (!query) return '';
+function queryString(query) {  if (!query) return '';
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
@@ -35,9 +34,19 @@ function queryString(query) {
   return text ? `?${text}` : '';
 }
 
+/**
+ * 打开一个流式响应（SSE）。EventSource 带不了 Authorization 头，只能用 fetch。
+ * 调用方自己读 body、自己 abort。
+ */
+export function openStream(path, { signal } = {}) {
+  const headers = {};
+  const token = getToken();
+  if (token) headers.authorization = `Bearer ${token}`;
+  return fetch(`${BASE}${API_PREFIX}${path}`, { headers, signal });
+}
+
 /** 发起一次 JSON 请求。 */
-async function request(method, path, body) {
-  const init = { method, headers: {} };
+async function request(method, path, body) {  const init = { method, headers: {} };
   const token = getToken();
   if (token) init.headers.authorization = `Bearer ${token}`;
   if (body !== undefined) {

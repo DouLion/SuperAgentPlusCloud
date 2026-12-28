@@ -176,8 +176,10 @@ export function deleteMeeting(id) {
   return { ok: true };
 }
 
-export function finishMeeting(id) {
+export async function finishMeeting(id) {
   const dir = meetingDir(id);
+  // 先等后台转写跑完：否则最后几块刚存盘、还没转写就被标成 ended
+  await drainMeeting(id);
   const meta = readMeta(dir);
   meta.status = 'ended';
   meta.ended_at = nowIso();
@@ -233,6 +235,93 @@ export async function transcribeAudio(buffer, { mime = 'audio/webm', filename = 
 }
 
 /**
+ * 流式转写：边转边回调累积文本。
+ *
+ * vLLM 在 stream=true 时按 SSE 返回：
+ *   data: {"choices":[{"delta":{"content":"新字"}}]}
+ *   data: [DONE]
+ * delta 是本次新增的字；onDelta 收到的是**累积全文**，调用方直接覆盖展示即可。
+ */
+export async function transcribeAudioStream(buffer, {
+  mime = 'audio/webm',
+  filename = 'chunk.webm',
+  onDelta = null,
+  timeoutMs = ASR_TIMEOUT_MS,
+} = {}) {
+  if (!buffer || buffer.length === 0) throw codedError('AUDIO_EMPTY', '音频没有内容', 400);
+  const form = new FormData();
+  form.append('model', ASR_MODEL_NAME);
+  form.append('stream', 'true');
+  form.append('file', new Blob([buffer], { type: mime || 'audio/webm' }), filename);
+
+  let response;
+  try {
+    response = await fetch(`${ASR_BASE_URL}/v1/audio/transcriptions`, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    const reason = error?.name === 'TimeoutError'
+      ? `ASR 转写超时（${timeoutMs}ms）`
+      : `ASR 服务连不上：${error?.message || error}`;
+    throw codedError('ASR_REQUEST_FAILED', reason, 502);
+  }
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw codedError(
+      'ASR_REQUEST_FAILED',
+      `ASR 服务返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 300)}` : ''}`,
+      502,
+    );
+  }
+
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    // 拿不到流就退回整段响应，别让这段录音白录
+    const payload = await response.json().catch(() => null);
+    const text = String(payload?.text ?? '').trim();
+    if (text) onDelta?.(text);
+    return text;
+  }
+
+  const decoder = new TextDecoder();
+  let pending = '';
+  let full = '';
+  let finished = false;
+
+  while (!finished) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    pending += decoder.decode(value, { stream: true });
+    let newline = pending.indexOf('\n');
+    while (newline >= 0) {
+      const line = pending.slice(0, newline).trim();
+      pending = pending.slice(newline + 1);
+      newline = pending.indexOf('\n');
+      if (!line.startsWith('data:')) continue;
+      const body = line.slice(5).trim();
+      if (body === '[DONE]') {
+        finished = true;
+        break;
+      }
+      let parsed = null;
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        continue; // 半截 JSON 等下一块
+      }
+      const delta = parsed?.choices?.[0]?.delta?.content ?? '';
+      if (typeof delta === 'string' && delta) {
+        full += delta;
+        onDelta?.(full);
+      }
+    }
+  }
+  return full.trim();
+}
+
+/**
  * 探测 ASR 服务是否可用。页面右上角的小图标用它判断状态。
  * 只探活、不转写：超时 3 秒，避免探测本身拖慢页面。
  * @returns {Promise<{ ok: boolean, model: string, status?: number, error?: string }>}
@@ -256,91 +345,176 @@ export async function asrHealth({ timeoutMs = 3000 } = {}) {
   }
 }
 
-/** 同一场会议的 chunk 串行处理：转写顺序不能乱，也不并发打 ASR。 */
-const queues = new Map();
+// ── 会议级事件广播（录制页用 SSE 收实时转写）────────────────────────
 
-function enqueue(meetingId, task) {
-  const prev = queues.get(meetingId) || Promise.resolve();
-  const next = prev.catch(() => {}).then(task);
-  const tail = next.finally(() => {
-    if (queues.get(meetingId) === tail) queues.delete(meetingId);
+/** meetingId → Set<fn(event)> */
+const listeners = new Map();
+
+/**
+ * 订阅某场会议的事件。返回取消订阅函数。
+ * 事件形状：{ meeting_id, at, type: 'pending'|'partial'|'done'|'error', seq, ... }
+ */
+export function subscribeMeeting(id, fn) {
+  const key = String(id);
+  let set = listeners.get(key);
+  if (!set) {
+    set = new Set();
+    listeners.set(key, set);
+  }
+  set.add(fn);
+  return () => {
+    const current = listeners.get(key);
+    if (!current) return;
+    current.delete(fn);
+    if (current.size === 0) listeners.delete(key);
+  };
+}
+
+function emitMeeting(id, event) {
+  const set = listeners.get(String(id));
+  if (!set || set.size === 0) return;
+  const payload = { meeting_id: String(id), at: nowIso(), ...event };
+  for (const fn of set) {
+    try {
+      fn(payload);
+    } catch {
+      // 单个订阅者写失败（连接已断）不影响其它人
+    }
+  }
+}
+
+// ── 两级队列：存盘要快，转写要排队 ─────────────────────────────────
+
+/** meetingId → Promise；同场会议的存盘串行（几毫秒，避免并发写同一目录）。 */
+const saveQueues = new Map();
+/** meetingId → Promise；同场会议的转写串行：1.7B 模型一次只吃一段，并发只会更慢。 */
+const transcribeQueues = new Map();
+
+function enqueueTranscribe(meetingId, task) {
+  const key = String(meetingId);
+  const previous = transcribeQueues.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(task);
+  const tail = next.catch(() => {}).finally(() => {
+    if (transcribeQueues.get(key) === tail) transcribeQueues.delete(key);
   });
-  queues.set(meetingId, tail);
+  transcribeQueues.set(key, tail);
   return next;
 }
 
+/** 等这场会议排队的转写全部跑完（停止录音、结束会议时用）。 */
+export async function drainMeeting(id) {
+  const tail = transcribeQueues.get(String(id));
+  if (tail) await tail.catch(() => {});
+}
+
+/** 后台转写一块音频：流式出字 → 追加 segments.jsonl / transcript.md → 广播结果。 */
+async function transcribeSegment(id, dir, { segment, buffer, mime }) {
+  let text = '';
+  let error = null;
+  try {
+    text = await transcribeAudioStream(buffer, {
+      mime,
+      filename: segment.audio,
+      onDelta: (partial) => emitMeeting(id, { type: 'partial', seq: segment.seq, text: partial }),
+    });
+  } catch (err) {
+    // 转写失败也要留痕：音频已存下来，页面上能看到错误、可以重试
+    error = String(err?.message || err).slice(0, 500);
+  }
+
+  const final = {
+    ...segment,
+    text,
+    chars: text.length,
+    status: error ? 'error' : 'done',
+    ...(error ? { error } : {}),
+  };
+  appendSegment(dir, final);
+
+  const meta = readMeta(dir);
+  meta.transcript_chars = (meta.transcript_chars || 0) + text.length;
+  meta.updated_at = nowIso();
+  if (error) meta.last_error = error;
+  else delete meta.last_error;
+  writeMeta(dir, meta);
+
+  if (text) {
+    fs.appendFileSync(
+      path.join(dir, 'transcript.md'),
+      `- [${formatClock(segment.started_ms)}] ${text}\n\n`,
+      'utf8',
+    );
+  }
+
+  emitMeeting(id, { type: error ? 'error' : 'done', seq: segment.seq, segment: final });
+  return final;
+}
+
 /**
- * 收一块音频：存文件 → 调 ASR → 把文字追加进 segments.jsonl / transcript.md。
+ * 收一块音频：**只存盘，立即返回**。转写交给后台队列，结果通过 SSE 推给页面。
+ *
+ * 为什么不等转写：一段音频转写要 0.3-3 秒，前端等着会卡住录音；ASR 挂掉时
+ * 每块都要等到超时才报错。存盘只要几毫秒，录音永远不卡。
+ *
  * 幂等：同一个 seq 重复上传（网络重试）返回已有结果。
  */
 export function appendChunk(id, input = {}) {
-  return enqueue(String(id), async () => {
-    const dir = meetingDir(id);
-    const meta = readMeta(dir);
-    const seq = Number(input.seq);
-    if (!Number.isInteger(seq) || seq < 1) throw codedError('MEETING_CHUNK_SEQ', 'seq 必须是正整数', 400);
-
-    const existing = readSegments(dir).find((one) => one.seq === seq);
-    if (existing) return existing;
-
-    let buffer;
-    try {
-      buffer = Buffer.from(String(input.audio_base64 || ''), 'base64');
-    } catch {
-      buffer = Buffer.alloc(0);
-    }
-    if (!buffer.length) throw codedError('AUDIO_EMPTY', '音频没有内容', 400);
-    if (buffer.length > 30 * 1024 * 1024) throw codedError('AUDIO_TOO_LARGE', '单块音频超过 30MB', 413);
-
-    const mime = String(input.mime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
-    const ext = AUDIO_EXT[mime] || 'webm';
-    const audioName = `${String(seq).padStart(4, '0')}.${ext}`;
-    fs.writeFileSync(path.join(dir, 'audio', audioName), buffer);
-
-    const startedMs = Math.max(0, Number(input.started_ms) || 0);
-    const durationMs = Math.max(0, Number(input.duration_ms) || 0);
-    const startedAt = nowIso();
-
-    let text = '';
-    let asrError = null;
-    try {
-      const result = await transcribeAudio(buffer, { mime, filename: audioName });
-      text = result.text;
-    } catch (error) {
-      // 转写失败也要留痕：这一块已存下来，页面上能看到错误、可以重试
-      asrError = String(error?.message || error).slice(0, 500);
-    }
-
-    const segment = {
-      seq,
-      started_ms: startedMs,
-      duration_ms: durationMs,
-      audio: audioName,
-      text,
-      chars: text.length,
-      ...(asrError ? { error: asrError } : {}),
-      created_at: startedAt,
-    };
-    appendSegment(dir, segment);
-
-    meta.chunk_count = Math.max(meta.chunk_count || 0, seq);
-    meta.duration_ms = Math.max(meta.duration_ms || 0, startedMs + durationMs);
-    meta.transcript_chars = (meta.transcript_chars || 0) + text.length;
-    meta.updated_at = nowIso();
-    if (asrError) meta.last_error = asrError;
-    else delete meta.last_error;
-    writeMeta(dir, meta);
-
-    if (text) {
-      fs.appendFileSync(
-        path.join(dir, 'transcript.md'),
-        `- [${formatClock(startedMs)}] ${text}\n\n`,
-        'utf8',
-      );
-    }
-
-    return segment;
+  const key = String(id);
+  const previous = saveQueues.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(() => saveChunk(key, input));
+  const tail = next.finally(() => {
+    if (saveQueues.get(key) === tail) saveQueues.delete(key);
   });
+  saveQueues.set(key, tail);
+  return next;
+}
+
+async function saveChunk(id, input) {
+  const dir = meetingDir(id);
+  const meta = readMeta(dir);
+  const seq = Number(input.seq);
+  if (!Number.isInteger(seq) || seq < 1) throw codedError('MEETING_CHUNK_SEQ', 'seq 必须是正整数', 400);
+
+  const existing = readSegments(dir).find((one) => one.seq === seq);
+  if (existing) return existing;
+
+  let buffer;
+  try {
+    buffer = Buffer.from(String(input.audio_base64 || ''), 'base64');
+  } catch {
+    buffer = Buffer.alloc(0);
+  }
+  if (!buffer.length) throw codedError('AUDIO_EMPTY', '音频没有内容', 400);
+  if (buffer.length > 30 * 1024 * 1024) throw codedError('AUDIO_TOO_LARGE', '单块音频超过 30MB', 413);
+
+  const mime = String(input.mime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+  const ext = AUDIO_EXT[mime] || 'webm';
+  const audioName = `${String(seq).padStart(4, '0')}.${ext}`;
+  fs.writeFileSync(path.join(dir, 'audio', audioName), buffer);
+
+  const startedMs = Math.max(0, Number(input.started_ms) || 0);
+  const durationMs = Math.max(0, Number(input.duration_ms) || 0);
+
+  meta.chunk_count = Math.max(meta.chunk_count || 0, seq);
+  meta.duration_ms = Math.max(meta.duration_ms || 0, startedMs + durationMs);
+  meta.updated_at = nowIso();
+  writeMeta(dir, meta);
+
+  const placeholder = {
+    seq,
+    started_ms: startedMs,
+    duration_ms: durationMs,
+    audio: audioName,
+    text: '',
+    chars: 0,
+    status: 'pending',
+    created_at: nowIso(),
+  };
+  emitMeeting(id, { type: 'pending', seq: placeholder.seq, segment: placeholder });
+
+  enqueueTranscribe(id, () => transcribeSegment(id, dir, { segment: placeholder, buffer, mime }));
+
+  return placeholder;
 }
 
 /**

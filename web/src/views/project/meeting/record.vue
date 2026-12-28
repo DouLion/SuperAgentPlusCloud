@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { api, errorMessage } from '../../../api.js';
+import { api, errorMessage, openStream } from '../../../api.js';
 import Panel from '../../../components/Panel.vue';
 import AsrStatusIcon from '../../../components/AsrStatusIcon.vue';
 
@@ -13,7 +13,7 @@ const route = useRoute();
 const router = useRouter();
 const projectId = computed(() => String(route.query?.project_id || ''));
 
-const CHUNK_MS = 15000;
+const CHUNK_MS = 2000;
 
 const title = ref('');
 const recording = ref(false);
@@ -33,9 +33,15 @@ let seq = 0;
 let startedAt = 0;
 let uploadChain = Promise.resolve();
 let runToken = 0;
+/** SSE 连接的 AbortController：停止录音时关掉 */
+let streamAbort = null;
 
 const clockText = computed(() => formatClock(elapsedMs.value));
 const totalChars = computed(() => segments.value.reduce((sum, one) => sum + (one.chars || 0), 0));
+/** 还在后台转写的段数：pending（已上传未开始）+ partial（正在出字）。 */
+const transcribingCount = computed(
+  () => segments.value.filter((one) => one.status === 'pending' || one.status === 'partial').length,
+);
 
 function formatClock(ms) {
   const total = Math.max(0, Math.floor(Number(ms || 0) / 1000));
@@ -56,6 +62,85 @@ function blobToBase64(blob) {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** 按 seq 找到或占位一段，返回可写的对象（Vue 响应式数组里的元素）。 */
+function upsertSegment(patch) {
+  const index = segments.value.findIndex((one) => one.seq === patch.seq);
+  if (index >= 0) {
+    segments.value[index] = { ...segments.value[index], ...patch };
+  } else {
+    segments.value.push(patch);
+  }
+  segments.value.sort((a, b) => a.seq - b.seq);
+}
+
+/**
+ * 订阅实时转写。用 fetch + ReadableStream 而不是 EventSource：
+ * EventSource 带不了 Authorization 头，而 Center 的接口要 Bearer。
+ */
+async function subscribeStream(targetMeetingId) {
+  const controller = new AbortController();
+  streamAbort = controller;
+  try {
+    const response = await openStream(`/meetings/${encodeURIComponent(targetMeetingId)}/stream`, {
+      signal: controller.signal,
+    });
+    if (!response.ok || !response.body) return;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pendingText = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      pendingText += decoder.decode(value, { stream: true });
+      let boundary = pendingText.indexOf('\n\n');
+      while (boundary >= 0) {
+        const chunk = pendingText.slice(0, boundary);
+        pendingText = pendingText.slice(boundary + 2);
+        boundary = pendingText.indexOf('\n\n');
+        for (const line of chunk.split('\n')) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const body = trimmed.slice(5).trim();
+          if (!body) continue;
+          let event = null;
+          try {
+            event = JSON.parse(body);
+          } catch {
+            continue;
+          }
+          applyStreamEvent(event);
+        }
+      }
+    }
+  } catch (err) {
+    if (err?.name !== 'AbortError') {
+      lastError.value = `实时转写连接断开：${errorMessage(err, '网络异常')}`;
+    }
+  }
+}
+
+function applyStreamEvent(event) {
+  if (!event) return;
+  // seq 在顶层；pending 事件早期的 seq 只在 segment 里，兜底取一下
+  const seq = event.seq ?? event.segment?.seq;
+  if (!seq) return;
+  const base = { seq };
+  if (event.type === 'pending') {
+    upsertSegment({ ...base, ...event.segment, status: 'pending', chars: 0, text: '' });
+    return;
+  }
+  if (event.type === 'partial') {
+    upsertSegment({ ...base, text: event.text || '', chars: (event.text || '').length, status: 'partial' });
+    return;
+  }
+  if (event.type === 'done' || event.type === 'error') {
+    upsertSegment({ ...base, ...event.segment, status: event.type });
+    if (event.type === 'error' && event.segment?.error) {
+      lastError.value = `第 ${seq} 段转写失败：${event.segment.error}`;
+    }
+  }
 }
 
 function micErrorMessage(err) {
@@ -126,6 +211,10 @@ function recordPiece() {
 
 let mimeType = '';
 
+/**
+ * 上传一块音频。服务端只存盘就返回（转写在后台跑），所以这里很快；
+ * 真正的文字由 SSE 推回来。服务端返回的是占位段，先按它占位。
+ */
 async function uploadPiece(mySeq, piece) {
   pending.value += 1;
   try {
@@ -141,9 +230,17 @@ async function uploadPiece(mySeq, piece) {
           started_ms: piece.startedMs,
           duration_ms: piece.durationMs,
         });
-        segments.value = [...segments.value.filter((one) => one.seq !== seg.seq), seg]
-          .sort((a, b) => a.seq - b.seq);
-        if (seg.error) lastError.value = `第 ${seg.seq} 段转写失败：${seg.error}`;
+        // 只存盘、不含文字；文字等 SSE 的 partial / done
+        if (seg && seg.status !== 'done') {
+          upsertSegment({
+            seq: seg.seq,
+            started_ms: seg.started_ms,
+            duration_ms: seg.duration_ms,
+            text: seg.text || '',
+            chars: seg.chars || 0,
+            status: seg.status || 'pending',
+          });
+        }
         return;
       } catch (err) {
         lastErr = err;
@@ -201,6 +298,8 @@ async function startRecording() {
     elapsedMs.value = 0;
     startedAt = Date.now();
     recording.value = true;
+    // 先挂实时流，再开录：否则第一批增量会丢掉
+    subscribeStream(meeting.meeting_id);
     const token = ++runToken;
     elapsedTimer = setInterval(() => {
       elapsedMs.value = Date.now() - startedAt;
@@ -232,10 +331,13 @@ function stopRecording() {
 
 async function finishRecording() {
   try {
+    // 服务端会等最后几块转写完才返回，所以拿到结果时文字已经齐了
     if (meetingId.value) await api.finishMeeting(meetingId.value);
   } catch (err) {
     lastError.value = errorMessage(err, '收尾失败');
   }
+  streamAbort?.abort();
+  streamAbort = null;
   stopStream();
   recording.value = false;
   if (elapsedTimer) {
@@ -324,9 +426,9 @@ onBeforeUnmount(() => {
     <div class="rec-status">
       <span class="rec-dot" :class="{ 'is-on': recording }" />
       <span class="rec-clock mono">{{ clockText }}</span>
-      <span class="muted">{{ recording ? '正在录音 · 每 15 秒转写一块' : meetingId ? '已停止' : '还没开始' }}</span>
+      <span class="muted">{{ recording ? '正在录音 · 每 2 秒转写一块' : meetingId ? '已停止' : '还没开始' }}</span>
       <span class="muted">{{ segments.length }} 段 · {{ totalChars }} 字</span>
-      <span v-if="pending > 0" class="muted">转写中 {{ pending }} 块…</span>
+      <span v-if="transcribingCount > 0" class="muted">转写中 {{ transcribingCount }} 段…</span>
       <el-button v-if="meetingId && !recording" size="small" text type="primary" @click="goFiles">
         去会议文件看 →
       </el-button>
@@ -339,9 +441,16 @@ onBeforeUnmount(() => {
         {{ recording ? '正在录第一块… 说话即可' : '点「开始录音」后，这里会实时出现转写的文字。' }}
       </div>
       <div v-else class="rec-lines">
-        <div v-for="seg in segments" :key="seg.seq" class="rec-line" :class="{ 'is-error': seg.error }">
+        <div
+          v-for="seg in segments"
+          :key="seg.seq"
+          class="rec-line"
+          :class="{ 'is-error': seg.error, 'is-pending': seg.status === 'pending', 'is-partial': seg.status === 'partial' }"
+        >
           <span class="rec-line__time mono">{{ formatClock(seg.started_ms) }}</span>
-          <span class="rec-line__text">{{ seg.error ? `（转写失败：${seg.error}）` : seg.text || '（这一段没听出文字）' }}</span>
+          <span v-if="seg.error" class="rec-line__text">（转写失败：{{ seg.error }}）</span>
+          <span v-else-if="seg.status === 'pending' && !seg.text" class="rec-line__text muted">转写中…</span>
+          <span v-else class="rec-line__text">{{ seg.text || '（这一段没听出文字）' }}</span>
         </div>
       </div>
     </Panel>
@@ -412,5 +521,14 @@ onBeforeUnmount(() => {
 
 .rec-line.is-error .rec-line__text {
   color: var(--sap-danger);
+}
+
+.rec-line.is-pending .rec-line__text {
+  color: var(--sap-muted);
+}
+
+/* 正在出字的段：淡一点，让人看出「还没定稿」 */
+.rec-line.is-partial .rec-line__text {
+  color: var(--sap-text-2);
 }
 </style>

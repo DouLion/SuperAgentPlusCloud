@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import {
   appendChunk,
   askMeeting,
@@ -14,6 +15,7 @@ import {
   listMeetings,
   meetingsRoot,
   renameMeeting,
+  subscribeMeeting,
   transcribeAudio,
   transcriptText,
 } from '../../meetings.mjs';
@@ -73,7 +75,7 @@ export const ROUTES = [
     },
   },
   {
-    // 收一块音频 → 存文件 → Qwen3-ASR 转写 → 追加 segments.jsonl / transcript.md
+    // 收一块音频：只存盘就返回（201），转写在后台跑，结果走下面的 SSE
     method: 'POST',
     pattern: '/meetings/:id/chunks',
     handler: async ({ params, body }) => {
@@ -84,11 +86,43 @@ export const ROUTES = [
     },
   },
   {
-    method: 'POST',
-    pattern: '/meetings/:id/finish',
+    // 实时转写事件流：pending → partial（累积全文）→ done / error
+    // 浏览器用 fetch + ReadableStream 读（EventSource 带不了 Authorization）
+    method: 'GET',
+    pattern: '/meetings/:id/stream',
     handler: ({ params }) => {
       const got = meetingIdFrom(params);
       if (got.error) return got.error;
+      const out = new PassThrough();
+      out.write(': connected\n\n');
+      const off = subscribeMeeting(got.id, (event) => {
+        out.write(`data: ${JSON.stringify(event)}\n\n`);
+      });
+      const close = () => {
+        off();
+        out.end();
+      };
+      // 连接断开要退订，否则监听器会一直堆到进程重启
+      out.on('close', close);
+      out.on('error', close);
+      return {
+        headers: {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-transform',
+          connection: 'keep-alive',
+          'x-accel-buffering': 'no',
+        },
+        stream: out,
+      };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: '/meetings/:id/finish',
+    handler: async ({ params }) => {
+      const got = meetingIdFrom(params);
+      if (got.error) return got.error;
+      // finishMeeting 会先等后台转写跑完，所以必须 await
       return finishMeeting(got.id);
     },
   },
