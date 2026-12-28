@@ -5,7 +5,7 @@
 
 import { appendEvent } from './events.mjs';
 import { assertProjectExists } from './projects.mjs';
-import { PLATFORM_PROJECT_ID, ensurePlatformProject } from './platform-project.mjs';
+import { ensurePlatformProject } from './platform-project.mjs';
 import { paginate } from './pagination.mjs';
 import { codedError, newId, nowIso, pick } from './json.mjs';
 import { nextRun, parseSchedule } from '../schedule/rrule.mjs';
