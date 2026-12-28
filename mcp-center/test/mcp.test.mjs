@@ -179,6 +179,31 @@ const FIXTURES = {
     conventions: [{ pack_id: 'pack_1', name: '后端约定', status: 'active' }],
     truncated: { tasks: true, conventions: false },
   },
+  'conventions/active': {
+    items: [
+      {
+        pack_id: 'pack_1',
+        name: '后端约定',
+        scope: 'project',
+        version: 2,
+        rules: [
+          { key: 'no-deps', category: 'dependencies', title: '零第三方依赖', severity: 'must', value: null, rationale: '便于离线部署', examples: [] },
+          { key: 'iso-time', category: 'storage', title: '时间用 ISO 8601', severity: 'should', value: null, rationale: '', examples: [] },
+        ],
+      },
+    ],
+    truncated: false,
+    limit: 20,
+  },
+  'domain-knowledge': {
+    items: [
+      { item_id: 'item_1', kind: 'business_rule', statement: '雨水情库按 SL323-2011 建表', rationale: '行业标准', status: 'active', scope: 'industry' },
+      { item_id: 'item_2', kind: 'data_contract', statement: '成果流量只读 outlet.csv 的 qcms 列', rationale: '平台最初口径', status: 'active', scope: 'project' },
+      { item_id: 'item_3', kind: 'architecture_decision', statement: '业务侧只写 SQLite 风格 SQL', rationale: '差异在适配层收口', status: 'active', scope: 'team' },
+    ],
+    truncated: false,
+    limit: 20,
+  },
   inbox: {
     generated_at: '2026-01-01T00:00:00.000Z',
     actor: { actor_id: ACTOR_ID, display_name: '测试主体', type: 'human' },
@@ -513,7 +538,7 @@ test('notifications/initialized 不产生响应', async () => {
   assert.equal(client.pendingCount(), 0, '通知不应产生任何响应');
 });
 
-test('tools/list 暴露 41 个工具（含身份、开工包、任务流、收件箱、能力目录）', async () => {
+test('tools/list 暴露 43 个工具（含身份、开工包、约定与领域知识、任务流、收件箱、能力目录）', async () => {
   const response = await request('tools/list');
   const tools = response.result.tools;
   assert.deepEqual(tools.map((tool) => tool.name), [
@@ -534,6 +559,8 @@ test('tools/list 暴露 41 个工具（含身份、开工包、任务流、收�
     'sap_inbox',
     'sap_command_result',
     'sap_capabilities',
+    'sap_conventions',
+    'sap_domain_knowledge',
     'sap_task_progress',
     'sap_progress_report',
     'sap_documents',
@@ -559,7 +586,7 @@ test('tools/list 暴露 41 个工具（含身份、开工包、任务流、收�
     'fs_grep',
     'server_run_script',
   ]);
-  assert.equal(tools.length, 41);
+  assert.equal(tools.length, 43);
   for (const tool of tools) {
     assert.equal(tool.inputSchema?.type, 'object', `${tool.name} 必须有 object 入参 schema`);
     assert.equal(tool.outputSchema?.type, 'object', `${tool.name} 必须有 outputSchema`);
@@ -628,6 +655,56 @@ test('sap_bootstrap 走 /bootstrap 并保留分区截断', async () => {
   assert.equal(call.query.limit, '2');
 });
 
+test('sap_conventions 走 /conventions/active 并透传过滤参数', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_conventions', {
+    project_id: PROJECT_ID,
+    scope: 'project',
+    category: 'storage',
+    limit: 5,
+  }));
+  assert.equal(payload.items[0].pack_id, 'pack_1');
+  assert.equal(payload.items[0].rules.length, 2);
+  assert.deepEqual(payload.truncated, {});
+  const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/conventions/active');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/conventions/active 请求');
+  assert.equal(call.query.project_id, PROJECT_ID);
+  assert.equal(call.query.scope, 'project');
+  assert.equal(call.query.category, 'storage');
+  assert.equal(call.query.limit, '5');
+  // 只读工具不写 command_ledger：不得带幂等键。
+  assert.equal(call.headers['x-sap-command-id'], undefined);
+});
+
+test('sap_conventions 缺 project_id 报参数错误', async () => {
+  const payload = assertFailure(await callTool('sap_conventions', {}), {
+    code: 'INVALID_ARGUMENT',
+    httpStatus: 400,
+  });
+  assert.match(payload.error, /project_id/);
+});
+
+test('sap_domain_knowledge 走 /domain-knowledge 并透传 kind 与 q', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_domain_knowledge', {
+    project_id: PROJECT_ID,
+    kind: 'business_rule,data_contract',
+    q: 'qcms',
+    limit: 2,
+  }));
+  assert.equal(payload.items.length, 2);
+  assert.equal(payload.items[0].kind, 'business_rule');
+  // capFields 把截断量记在分段名下（mock 固定回 3 条，工具按 limit=2 截断）。
+  assert.deepEqual(payload.truncated, { items: 3 });
+  const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/domain-knowledge');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/domain-knowledge 请求');
+  assert.equal(call.query.project_id, PROJECT_ID);
+  assert.equal(call.query.kind, 'business_rule,data_contract');
+  assert.equal(call.query.q, 'qcms');
+  assert.equal(call.query.limit, '2');
+  assert.equal(call.headers['x-sap-command-id'], undefined);
+});
+
 test('sap_my_tasks 传 assignee_id 与 page/page_size', async () => {
   const before = mock.requests.length;
   const payload = toolJson(await callTool('sap_my_tasks', { project_id: PROJECT_ID, limit: 5 }));
@@ -680,7 +757,7 @@ test('sap_capabilities 不访问 Center 且列出工具', async () => {
   const before = mock.requests.length;
   const payload = toolJson(await callTool('sap_capabilities', {}));
   assert.equal(payload.tool, 'sap_capabilities');
-  assert.ok(payload.tools.length >= 41);
+  assert.ok(payload.tools.length >= 43);
   assert.ok(payload.tools.some((tool) => tool.name === 'sap_me'));
   assert.equal(mock.requests.length, before, 'sap_capabilities 不应访问 Center');
 });

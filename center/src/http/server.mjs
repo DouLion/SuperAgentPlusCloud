@@ -40,6 +40,8 @@ import { ROUTES as TODAY_ROUTES } from './routes/today.mjs';
 import { ROUTES as SEARCH_ROUTES } from './routes/search.mjs';
 import { ROUTES as INBOX_ROUTES } from './routes/inbox.mjs';
 import { ROUTES as BOOTSTRAP_ROUTES } from './routes/bootstrap.mjs';
+import { ROUTES as CONVENTIONS_ACTIVE_ROUTES } from './routes/conventions-active.mjs';
+import { ROUTES as DOMAIN_KNOWLEDGE_ROUTES } from './routes/domain-knowledge.mjs';
 import { QUICK_CHANGE_ROUTES } from './routes/quick-changes.mjs';
 import { ROUTES as REVIEW_ROUTES } from './routes/review.mjs';
 import { ROUTES as MEMORY_ROUTES } from './routes/memory.mjs';
@@ -167,6 +169,8 @@ export const ROUTES = [
   ...SEARCH_ROUTES,
   ...INBOX_ROUTES,
   ...BOOTSTRAP_ROUTES,
+  ...CONVENTIONS_ACTIVE_ROUTES,
+  ...DOMAIN_KNOWLEDGE_ROUTES,
   ...QUICK_CHANGE_ROUTES,
   ...REVIEW_ROUTES,
   ...MEMORY_ROUTES,

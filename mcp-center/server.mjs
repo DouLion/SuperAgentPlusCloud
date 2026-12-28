@@ -965,6 +965,81 @@ const TOOLS = [
     }),
   },
   {
+    name: 'sap_conventions',
+    description:
+      '项目当前生效的约定规则（convention_packs 里 status=active）。'
+      + '可按约定包 scope 与规则 category 过滤；过滤后无规则的包不返回。'
+      + `只读。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        scope: { type: 'string', enum: ['platform', 'team', 'industry', 'project'], description: '约定包作用域' },
+        category: { type: 'string', description: '规则分类；缺省分类是 other' },
+        limit: { type: 'integer', description: '返回约定包数上限（≤20）' },
+      },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const projectId = requireString(args, 'project_id');
+      const limit = Math.min(optionalInt(args, 'limit') ?? MAX_ITEMS, MAX_ITEMS);
+      const payload = await centerData({
+        method: 'GET',
+        path: '/conventions/active',
+        query: {
+          project_id: projectId,
+          scope: optionalString(args, 'scope'),
+          category: optionalString(args, 'category'),
+          limit,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), ['items'], limit);
+    },
+  },
+  {
+    name: 'sap_domain_knowledge',
+    description:
+      '项目领域知识（trunk_items 里 status=active）：目标、范围、业务规则、接口、数据契约、架构决定。'
+      + 'kind 支持逗号分隔多值，q 匹配 statement / rationale。'
+      + `只读。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        kind: {
+          type: 'string',
+          description: '条目类型，逗号分隔多值：goal / scope / capability / business_rule / interface / data_contract / architecture_decision / other',
+        },
+        q: { type: 'string', description: '关键词，匹配 statement / rationale' },
+        limit: { type: 'integer', description: '返回条数上限（≤20）' },
+      },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const projectId = requireString(args, 'project_id');
+      const limit = Math.min(optionalInt(args, 'limit') ?? MAX_ITEMS, MAX_ITEMS);
+      const payload = await centerData({
+        method: 'GET',
+        path: '/domain-knowledge',
+        query: {
+          project_id: projectId,
+          kind: optionalString(args, 'kind'),
+          q: optionalString(args, 'q'),
+          limit,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), ['items'], limit);
+    },
+  },
+  {
     name: 'sap_task_progress',
     description:
       '任务进度：按状态分组 + 平均完成度 + 「已认领/打回但进度仍为 0」的卡住清单。'

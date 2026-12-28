@@ -202,6 +202,64 @@ export function listTrunkItems(db, query = {}) {
   return rows.map(parseTrunkItem);
 }
 
+/**
+ * 领域知识检索（供 `GET /domain-knowledge` 与 MCP `sap_domain_knowledge` 用）。
+ *
+ * 与 listTrunkItems 的区别：固定只取 active，额外支持 statement / rationale 的
+ * 关键词匹配，并且只挑领域知识需要的字段。listTrunkItems 没有 q 参数，
+ * 若复用就得全量拉回项目条目再在内存里过滤，项目大了会白读。
+ *
+ * @param {object} [query]
+ * @param {string} query.project_id 必填，项目 ID
+ * @param {string} [query.kind] 逗号分隔的 kind 多值
+ * @param {string} [query.q] 关键词，匹配 statement / rationale
+ * @param {number} [query.limit] 返回条数上限
+ */
+export function listDomainKnowledge(db, query = {}) {
+  const projectId = required(query, 'project_id', 'projectId');
+  const clauses = ['project_id = ?', "status = 'active'"];
+  const params = [projectId];
+
+  const kind = pick(query, 'kind');
+  if (kind) {
+    const kinds = String(kind)
+      .split(',')
+      .map((one) => one.trim())
+      .filter(Boolean);
+    const invalid = kinds.filter((one) => !TRUNK_ITEM_KINDS.includes(one));
+    if (invalid.length > 0) {
+      throw codedError('TRUNK_ITEM_KIND_INVALID', `非法的主干条目类型：${invalid.join(',')}`, 400);
+    }
+    if (kinds.length > 0) {
+      clauses.push(`kind IN (${kinds.map(() => '?').join(', ')})`);
+      params.push(...kinds);
+    }
+  }
+
+  const keyword = pick(query, 'q');
+  if (keyword) {
+    // 用户输入里的 LIKE 通配符按字面匹配，避免 `%` 把整库都搜出来。
+    const like = `%${String(keyword).trim().replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    clauses.push("(statement LIKE ? ESCAPE '\\' OR rationale LIKE ? ESCAPE '\\')");
+    params.push(like, like);
+  }
+
+  const where = `WHERE ${clauses.join(' AND ')}`;
+  const limit = pick(query, 'limit');
+  // 多取一条用于判断是否截断，避免额外发一次 COUNT。
+  const fetch = Number.isInteger(limit) && limit > 0 ? limit + 1 : undefined;
+  const rows = db
+    .prepare(
+      `SELECT item_id, kind, statement, rationale, status, scope FROM trunk_items ${where}
+       ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'platform' THEN 1
+                            WHEN 'team' THEN 2 ELSE 3 END,
+                created_at ASC, item_id ASC
+       ${fetch ? 'LIMIT ?' : ''}`,
+    )
+    .all(...(fetch ? [...params, fetch] : params));
+  return rows.map(parseTrunkItem);
+}
+
 const TRUNK_SCALAR_PATCH = {
   statement: 'statement',
   rationale: 'rationale',
