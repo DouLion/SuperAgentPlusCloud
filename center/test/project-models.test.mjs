@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 
-import { createProject, openStoreAsync } from '../src/store.mjs';
+import { createActor, createProject, issueCredential, openStoreAsync } from '../src/store.mjs';
 import { createProjectModel } from '../src/db/project-models.mjs';
 import { createServer } from '../src/server.mjs';
 import './setup-env.mjs';
@@ -24,6 +24,17 @@ let rainfall;
 
 async function get(urlPath) {
   const res = await fetch(`${base}/sap-cloud/api${urlPath}`);
+  return { status: res.status, body: await res.json() };
+}
+
+async function post(urlPath, input, token) {
+  const res = await fetch(`${base}/sap-cloud/api${urlPath}`, {
+    method: 'POST',
+    headers: token
+      ? { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+      : { 'content-type': 'application/json' },
+    body: JSON.stringify(input ?? {}),
+  });
   return { status: res.status, body: await res.json() };
 }
 
@@ -132,4 +143,27 @@ test('project-models：清单模式按 limit 截断，且不含 inputs', async (
   assert.equal('inputs' in body.items[0], false);
   assert.equal('outputs' in body.items[0], false);
   assert.equal('conventions' in body.items[0], false);
+});
+
+test('project-models：agent 主体写入返回 403 HUMAN_ACTION_REQUIRED 且不写库', async () => {
+  const owner = createActor(db, { type: 'human', display_name: `责任人-${process.pid}` });
+  const agent = createActor(db, {
+    type: 'agent',
+    display_name: `代理-${process.pid}`,
+    on_behalf_of: owner.actor_id,
+  });
+  const token = issueCredential(db, agent.actor_id, { label: 'test' }).token;
+
+  const { status, body } = await post('/project-models', {
+    project_id: project.project_id,
+    name: 'agent 想塞进来的模型',
+    purpose: '这条不该落库。',
+  }, token);
+  assert.equal(status, 403);
+  assert.equal(body.code, 'HUMAN_ACTION_REQUIRED');
+
+  const { body: listed } = await get(
+    `/project-models?project_id=${project.project_id}&q=agent 想塞进来的模型`,
+  );
+  assert.equal(listed.items.length, 0);
 });

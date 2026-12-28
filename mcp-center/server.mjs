@@ -351,7 +351,13 @@ function capListPayload(payload, { limit = MAX_ITEMS, offset = 0 } = {}) {
   };
 }
 
-/** 只读工具的轻量兜底：items 超上限时截断并标 truncated；正常情况原样透传。 */
+/**
+ * 只读工具的出口兜底：items 超过 max 时截到 max 并标 truncated。
+ *
+ * 调用方给的 limit 就是 max。Center 正常会先按 limit 截好，这里只在 Center 回得比
+ * limit 多时（含未来分页口径变化）兜底，避免把大量数据塞进 agent 上下文。
+ * 不覆盖 Center 给的布尔 truncated：没截就保持原值，截了强制 true。
+ */
 function clampItems(payload, max = MAX_ITEMS) {
   const clean = sanitize(payload);
   if (!isPlainObject(clean) || !Array.isArray(clean.items)) return clean;
