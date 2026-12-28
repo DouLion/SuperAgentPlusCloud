@@ -8,6 +8,7 @@
 // 用法：
 //   node scripts/install-mcp-client.mjs --host claude-code
 //   node scripts/install-mcp-client.mjs --host hermes --dry-run
+//   node scripts/install-mcp-client.mjs --install-skill --host dsh
 //   node scripts/install-mcp-client.mjs --list
 //
 // 零第三方依赖；写文件前先备份；已有同名 server 时更新而不是重复添加。
@@ -18,6 +19,7 @@ import path from 'node:path';
 
 const SERVER_NAME = 'sap_center';
 const DEFAULT_CENTER = 'http://127.0.0.1:8787';
+const SKILL_NAME = 'sap-collab';
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -141,6 +143,42 @@ function dsh(flags, cfg) {
   };
 }
 
+/* ── skill 分发：把 skills/sap-collab/SKILL.md 复制到宿主的 skill 目录 ── */
+
+/** 各宿主的 skill 目录；未知宿主给提示，不猜路径。 */
+const SKILL_DIRS = {
+  dsh: () => path.join(os.homedir(), '.dsh', 'skills', SKILL_NAME),
+  'claude-code': (flags) => path.join(
+    flags.global ? os.homedir() : (flags.cwd || process.cwd()),
+    '.claude', 'skills', SKILL_NAME,
+  ),
+  hermes: () => path.join(os.homedir(), '.hermes', 'skills', SKILL_NAME),
+};
+
+function installSkill(flags) {
+  const host = flags.host;
+  const dirFn = SKILL_DIRS[host];
+  const source = path.join(flags.root || repoRoot(), 'skills', SKILL_NAME, 'SKILL.md');
+  if (!fs.existsSync(source)) {
+    return { ok: false, error: `找不到 skill 源文件：${source}` };
+  }
+  if (!dirFn) {
+    return {
+      ok: false,
+      error: `未知宿主的 skill 目录：${host}。请手动把 ${source} 复制到你宿主的 skill 目录，文件名保持 SKILL.md`,
+    };
+  }
+  const targetDir = dirFn(flags);
+  const target = path.join(targetDir, 'SKILL.md');
+  const body = fs.readFileSync(source, 'utf8');
+  const existed = fs.existsSync(target);
+  const apply = () => {
+    fs.mkdirSync(targetDir, { recursive: true });
+    writeText(target, body);
+  };
+  return { ok: true, target, existed, apply, preview: `（SKILL.md，${body.length} 字节）` };
+}
+
 /* ── 未知宿主：打印通用 MCP JSON ─────────────────────────────────── */
 
 function generic(flags, cfg) {
@@ -180,13 +218,34 @@ function writeJson(target, doc) {
 
 function main() {
   const flags = parseArgs(process.argv.slice(2));
-  if (flags.list || !flags.host) {
+  if (flags.list || (!flags.host && !flags['install-skill'])) {
     console.log('支持的宿主：');
     for (const [key, host] of Object.entries(HOSTS)) console.log(`  ${key.padEnd(14)} ${host.label}`);
     console.log('  (其他)          打印通用 MCP JSON，由你手动粘到宿主配置');
-    console.log('\n用法：node scripts/install-mcp-client.mjs --host <host> [--dry-run] [--center URL] [--actor ID] [--token TOKEN] [--server PATH] [--node PATH]');
+    console.log('\n用法：node scripts/install-mcp-client.mjs --host <host> [--dry-run] [--center URL]');
+    console.log('      node scripts/install-mcp-client.mjs --install-skill --host <host> [--dry-run]');
     return;
   }
+
+  // 只装 skill，不动 MCP 配置
+  if (flags['install-skill']) {
+    const plan = installSkill(flags);
+    if (!plan.ok) {
+      console.error(plan.error);
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`skill｜${plan.existed ? '更新' : '新增'}`);
+    console.log(`目标：${plan.target}`);
+    if (flags['dry-run']) {
+      console.log('\n（--dry-run：未写入）');
+      return;
+    }
+    plan.apply();
+    console.log('\n已写入。重开客户端后可用 skill 工具加载 sap-collab。');
+    return;
+  }
+
   const cfg = serverConfig(flags);
   const host = HOSTS[flags.host];
   const plan = host ? host.build(flags, cfg) : generic(flags, cfg);
