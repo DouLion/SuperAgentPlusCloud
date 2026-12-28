@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 // Center MCP server（P1-brief §5 + P1-spec §5/§6.6）：零依赖 stdio JSON-RPC 2.0。
 //
 // 职责只有一件事：协议转换。
@@ -416,11 +416,40 @@ function agentRoot() {
   return process.env.SAP_AGENT_ROOT || process.cwd();
 }
 
+/**
+ * 本次会话的产物目录：<sap-root>/.sap-sessions/<user>_<session-id>。
+ *
+ * 约定见 AGENTS.md「助手产物目录」：MCP 写文件、跑脚本产生的日志与中间产物
+ * 一律落这里，不散落到仓库各处；目录按人 + 会话隔离，整个目录可删。
+ * session-id 默认取进程启动时间 + 随机 4 位（一个 MCP 进程对应一次会话）。
+ */
+let cachedSessionDir = null;
+function sessionDir() {
+  if (cachedSessionDir) return cachedSessionDir;
+  const user = process.env.SAP_USER || os.userInfo().username || 'unknown';
+  const started = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '');
+  const suffix = randomUUID().slice(0, 4);
+  cachedSessionDir = path.join(
+    agentRoot(),
+    '.sap-sessions',
+    process.env.SAP_SESSION_ID || `${user}_${started}_${suffix}`,
+  );
+  fs.mkdirSync(cachedSessionDir, { recursive: true });
+  return cachedSessionDir;
+}
+
 /** 相对路径按 agent 根目录解析，绝对路径原样使用。 */
 function resolveAgentPath(input, label = 'path') {
   const raw = String(input ?? '').trim();
   if (!raw) throw new ToolArgumentError(`缺少必填参数：${label}`);
   return path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(agentRoot(), raw);
+}
+
+/** 写操作的相对路径按会话目录解析；绝对路径仍原样使用（便于写指定位置）。 */
+function resolveWritePath(input, label = 'path') {
+  const raw = String(input ?? '').trim();
+  if (!raw) throw new ToolArgumentError(`缺少必填参数：${label}`);
+  return path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(sessionDir(), raw);
 }
 
 /** 输出截断：超过上限就砍尾并标注。 */
@@ -1981,11 +2010,13 @@ const TOOLS = [
   },
   {
     name: 'fs_write',
-    description: '写一个文本文件（目录不存在会自动建）。写脚本、写配置、落结果都用它。',
+    description:
+      '写一个文本文件（目录不存在会自动建）。相对路径落在本次会话的产物目录 '
+      + '`.sap-sessions/<user>_<session-id>/`，要写到别处请给绝对路径。',
     inputSchema: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: '文件路径' },
+        path: { type: 'string', description: '文件路径；相对路径落会话目录' },
         content: { type: 'string', description: '要写入的完整内容' },
         append: { type: 'boolean', description: 'true 时追加而不是覆盖，默认 false' },
       },
@@ -1994,7 +2025,7 @@ const TOOLS = [
     },
     outputSchema: TOOL_OUTPUT_SCHEMA,
     handler: async (args) => {
-      const file = resolveAgentPath(args.path);
+      const file = resolveWritePath(args.path);
       const content = String(args?.content ?? '');
       fs.mkdirSync(path.dirname(file), { recursive: true });
       if (args?.append === true) fs.appendFileSync(file, content, 'utf8');
@@ -2118,7 +2149,7 @@ const TOOLS = [
       const code = String(args?.code ?? '');
       if (!code.trim()) throw new ToolArgumentError('缺少必填参数：code');
 
-      const dir = path.join(agentRoot(), '.agent-scripts');
+      const dir = path.join(sessionDir(), 'scripts');
       fs.mkdirSync(dir, { recursive: true });
       const base = String(optionalString(args, 'name') || `script_${Date.now()}`)
         .replace(/[^A-Za-z0-9_-]/g, '_')

@@ -15,6 +15,9 @@ center/config.json
 # Temporary artifacts
 .tmp/
 
+# 助手产物：MCP 写文件 / 跑脚本的日志与中间产物，按人 + 会话隔离
+.sap-sessions/
+
 # Docker 部署：代码与数据留在宿主机，这两个目录是挂载点
 data/
 agent/

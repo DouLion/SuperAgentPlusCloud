@@ -1,4 +1,4 @@
-﻿# mcp-center｜Center MCP server
+# mcp-center｜Center MCP server
 
 P1-brief §5 + P1-spec §5/§6.6 + P5-brief §6：一个**零依赖** stdio MCP server，把 Center 的 Today / Search / 项目上下文 / 记忆 / 评审依据 / 需求 / 任务 / 提交 / 评审 / 评论 / 快速通道 / 使用反馈暴露给 Agent。
 
@@ -23,8 +23,25 @@ node mcp-center/server.mjs
 | `SAP_AUTH_TOKEN` | 写工具必填 | 空 | 有值时所有请求带 `Authorization: Bearer <token>`；为空则不发该头 |
 | `SAP_ACTOR_ID` | 写工具必填 | 空 | 工具未显式给 `actor_id` / `author` / `created_by` / `submitted_by` 时的默认主体 |
 | `CENTER_TIMEOUT_MS` | 否 | `30000` | 单次 Center 请求超时；超时映射为 `CENTER_TIMEOUT` / `http_status: 504` |
+| `SAP_USER` | 否 | 操作系统用户名 | 产物目录里的 `<user>` 段 |
+| `SAP_SESSION_ID` | 否 | 进程启动时间 + 随机 4 位 | 产物目录里的 `<session-id>` 段；一个 MCP 进程对应一次会话 |
 
 所有请求统一加 `/sap-cloud/api` 前缀，并带 `x-sap-protocol-version: 1`（与 `client/src/api.mjs` 对齐）。写请求额外带 `x-sap-command-id`（幂等键，复用 Center 的 `command_ledger`）。
+
+## 产物目录
+
+`fs_write` 与 `server_run_script` 落盘时，**相对路径**统一解析到：
+
+```
+<sap-root>/.sap-sessions/<user>_<session-id>/
+```
+
+- `<user>`：`SAP_USER`，缺省取操作系统用户名
+- `<session-id>`：`SAP_SESSION_ID`，缺省用「进程启动时间 + 随机 4 位」
+- 绝对路径仍按原样写，便于写到指定位置
+- 该目录不提交（仓库 `.gitignore` 已排除）；会话结束可整个删除，不跨会话复用
+
+读操作（`fs_read` / `fs_list` / `fs_grep`）仍以 `agentRoot()`（`SAP_AGENT_ROOT` 或进程 cwd）为基准，便于读仓库里的既有文件。
 
 ## 协议
 
