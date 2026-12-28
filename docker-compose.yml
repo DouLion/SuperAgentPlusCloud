@@ -4,9 +4,17 @@
 # 镜像只提供运行环境，代码与数据都留在宿主机（bind mount），改代码不用重新构建镜像。
 #
 # 三个独立数据挂载（互不干扰，便于分别备份/迁移）：
-#   D:\TzxProject\Dats\SAP\pgdata   → /sap/pgdata    PostgreSQL 数据
-#   D:\TzxProject\Dats\SAP          → /sap           SAP 其他数据（backup/logs/initdb/scripts）
-#   D:\TzxProject\Dats\Models       → /models        ASR / embedding 模型
+#   sap-pgdata（Docker 命名卷，WSL2 ext4）→ /sap/pgdata    PostgreSQL 数据
+#   D:\TzxProject\Dats\SAP                → /sap           SAP 其他数据（backup/logs/initdb/scripts）
+#   D:\TzxProject\Dats\Models             → /models        ASR / embedding 模型
+#
+# 为什么 pgdata 用命名卷而不是 bind mount：
+#   Windows 目录经 Docker Desktop 挂进容器后 fsync 只有 114 MB/s，
+#   容器内 overlayfs 是 1.8 GB/s（差 16 倍），PG 的 WAL 刷盘和启动 fsync
+#   全走这条慢路径。命名卷落在 WSL2 的 ext4 上，速度接近原生。
+#   代价是宿主机不能再直接浏览数据目录，要用 `docker exec` / `docker cp`，
+#   或者用数据库连接工具（5433 端口已映射）。
+#   旧数据仍留在 D:\TzxProject\Dats\SAP\pgdata，可当备份，确认无误后手动删。
 #
 # 用法：
 #   npm --prefix web run build     # 先在宿主机构建前端
@@ -84,8 +92,8 @@ services:
       # 注意：记忆分层注册表已移入代码（center/src/db/memory-layers.json），
       # 随 ./center 一起挂载，不需要再单独挂 docs。
       # ── SAP 数据：三个独立挂载 ──
-      # PostgreSQL 数据（单独映射，便于独立备份/迁移）
-      - ${SAP_PGDATA_HOST:-D:/TzxProject/Dats/SAP/pgdata}:/sap/pgdata
+      # PostgreSQL 数据：命名卷（WSL2 ext4），不要改回 Windows bind mount，见文件头说明
+      - sap-pgdata:/sap/pgdata
       # SAP 其他数据：backup / logs / initdb / scripts
       - ${SAP_DATA_HOST:-D:/TzxProject/Dats/SAP}:/sap
       # 模型：ASR / 将来的 BGE-M3 + Reranker
@@ -113,3 +121,8 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+# PostgreSQL 数据卷。显式指定 name，避免 compose 自动加项目前缀导致换目录后找不到卷。
+volumes:
+  sap-pgdata:
+    name: sap-pgdata
