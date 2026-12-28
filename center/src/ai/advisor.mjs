@@ -14,6 +14,7 @@ import { getRequirement } from '../db/requirements.mjs';
 import { getTrunkChange } from '../db/changes.mjs';
 import { getTrunkItem, listTrunkItems } from '../db/trunk.mjs';
 import { listTasks } from '../db/tasks.mjs';
+import { normalizeDoneWhen } from '../db/checklist.mjs';
 import { listSubmissions } from '../db/submissions.mjs';
 import { createAiSuggestion } from '../db/ai.mjs';
 import { llmConfig } from '../config.mjs';
@@ -179,13 +180,14 @@ function normalizeTaskPlan(data, activeItemIds) {
       throw badResponse(`${position}缺少非空的 purpose`);
     }
 
-    const doneWhen = item.done_when ?? item.doneWhen;
-    if (
-      !Array.isArray(doneWhen)
-      || doneWhen.length === 0
-      || doneWhen.some((entry) => typeof entry !== 'string' || entry.trim() === '')
-    ) {
-      throw badResponse(`${position}的 done_when 必须是非空的可检验条件数组`);
+    const doneWhenRaw = item.done_when ?? item.doneWhen;
+    // 两种格式都收：模型可能输出 ["条件"] 也可能输出 [{text, check}]。
+    // 落库统一走 normalizeDoneWhen（checklist.mjs），和手工建任务保持同一套规则。
+    let doneWhen;
+    try {
+      doneWhen = normalizeDoneWhen(doneWhenRaw);
+    } catch (error) {
+      throw badResponse(`${position}的 done_when 不合法：${error?.message || error}`);
     }
 
     const servesRaw = item.serves_item_ids ?? item.servesItemIds ?? [];
@@ -194,10 +196,17 @@ function normalizeTaskPlan(data, activeItemIds) {
     }
     const servesItemIds = servesRaw.filter((id) => activeItemIds.includes(id));
 
+    // 关联主干改成软约束：项目早期主干还没建起来时，硬性要求「必须关联」会让
+    // 任务草稿整个被拒（实测这个项目只有 6 条架构决策，跟这批需求对不上）。
+    // 现在允许无关联，但要求模型在 purpose 里说清为什么，避免它随手编一个 ID。
     const relatedQuestion = item.related_question ?? item.relatedQuestion;
     const isExploration = typeof relatedQuestion === 'string' && relatedQuestion.trim() !== '';
-    if (servesItemIds.length === 0 && !isExploration) {
-      throw badResponse(`${position}必须关联给出的主干条目，或标注为探索任务（related_question）`);
+    if (servesItemIds.length === 0 && !isExploration && activeItemIds.length > 0) {
+      // 只在「项目确实有主干」时才提示补充；一条主干都没有时无从关联，直接放行
+      const note = String(item.unlinked_reason ?? item.unlinkedReason ?? '').trim();
+      if (!note) {
+        throw badResponse(`${position}没有关联主干条目，请填写 unlinked_reason 说明原因`);
+      }
     }
 
     const scope = item.scope;
@@ -222,7 +231,7 @@ function normalizeTaskPlan(data, activeItemIds) {
 
     return {
       purpose: purpose.trim(),
-      done_when: doneWhen.map((entry) => entry.trim()),
+      done_when: doneWhen,
       scope: typeof scope === 'string' ? scope.trim() : '',
       non_scope: typeof nonScope === 'string' ? nonScope.trim() : '',
       serves_item_ids: servesItemIds,

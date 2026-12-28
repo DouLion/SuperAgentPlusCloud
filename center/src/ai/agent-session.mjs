@@ -227,11 +227,19 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
   if (!content) throw codedError('AGENT_SESSION_MESSAGE_REQUIRED', '缺少消息内容', 400);
 
   const attached = Array.isArray(input.files) ? input.files : [];
+  // 页面上下文：用户当前在看哪条需求/任务。没有它，模型只能从项目记忆里猜，
+  // 实测会把「最新一条」当成「当前这条」，答错对象且语气笃定。
+  const pageContext = input.page_context && typeof input.page_context === 'object'
+    ? input.page_context
+    : null;
   appendJsonl(dir, 'messages.jsonl', {
     message_id: newId('amsg'),
     role: 'user',
     content,
-    payload: attached.length ? { attachments: attached.map((one) => one?.name || '附件') } : null,
+    payload: {
+      ...(attached.length ? { attachments: attached.map((one) => one?.name || '附件') } : {}),
+      ...(pageContext ? { page_context: pageContext } : {}),
+    },
     created_at: nowIso(),
   });
 
@@ -261,6 +269,7 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
         project_id: projectId,
         messages: history,
         files: attached,
+        page_context: pageContext,
       }, {
         ...chatOptions,
         isCancelled: () => state.cancelled,

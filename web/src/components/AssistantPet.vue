@@ -602,6 +602,26 @@ async function readFileBase64(file) {
   return btoa(binary);
 }
 
+/**
+ * 当前页面上下文。带上它，助手才知道用户在看什么，
+ * 不会从项目记忆里挑「最新一条」当成当前对象（实测会答错还答得很笃定）。
+ */
+function currentPageContext() {
+  const query = route.query || {};
+  const params = route.params || {};
+  const path = String(route.path || '');
+  // 路由没配 params 时从路径兜底解析：/project/requirements/detail/<req_xx>
+  const fromPath = path.match(/^\/(?:project|platform)\/(?:requirements\/detail|tasks)\/([a-z]+_[0-9a-f]+)/i);
+
+  return {
+    page: String(route.name || ''),
+    path,
+    project_id: activeProjectId.value || '',
+    requirement_id: String(params.id || query.requirement_id || query.req_id || (fromPath ? fromPath[1] : '')),
+    task_id: String(params.taskId || query.task_id || ''),
+  };
+}
+
 async function send() {
   const text = input.value.trim();
   if (!text && files.value.length === 0) {
@@ -627,7 +647,13 @@ async function send() {
     // 发到服务端会话：立刻返回 run_id，模型循环在后台跑；页面轮询进度
     busy.value = true;
     if (!currentSessionId.value) await newSession();
-    await api.sendAgentMessage(currentSessionId.value, { content: question, files: payloadFiles });
+    // 带上当前页面上下文：否则助手只能从项目记忆里猜「用户在看什么」，
+    // 实测会把最新一条需求当成当前需求，答错对象还答得很笃定。
+    await api.sendAgentMessage(currentSessionId.value, {
+      content: question,
+      files: payloadFiles,
+      page_context: currentPageContext(),
+    });
     await refreshSession();
     await loadSessions();
     scrollToBottom();

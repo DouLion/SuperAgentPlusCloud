@@ -280,7 +280,7 @@ test('AI：proposeTasks 缺少 done_when 时抛 AI_BAD_RESPONSE', async () => {
     },
   );
 
-  // 缺少关联且未标注探索的任务同样不合法。
+  // 缺少关联时要求说明原因（软约束：项目主干没建起来时不该直接拒掉整批草稿）。
   mockFetch(() => contentResponse(JSON.stringify([
     { purpose: '无关联任务', done_when: ['可检验'] },
   ])));
@@ -288,10 +288,22 @@ test('AI：proposeTasks 缺少 done_when 时抛 AI_BAD_RESPONSE', async () => {
     () => proposeTasks(db, requirement.requirement_id),
     (error) => {
       assert.equal(error.code, 'AI_BAD_RESPONSE');
-      assert.match(error.message, /探索任务/);
+      assert.match(error.message, /unlinked_reason/);
       return true;
     },
   );
+
+  // 填了 unlinked_reason 就放行，任务照常生成。
+  mockFetch(() => contentResponse(JSON.stringify([
+    {
+      purpose: '无关联任务',
+      done_when: ['可检验'],
+      unlinked_reason: '项目主干只有架构决策，本条不涉及',
+    },
+  ])));
+  const unlinked = await proposeTasks(db, requirement.requirement_id);
+  assert.equal(unlinked.draft.length, 1);
+  assert.equal(unlinked.draft[0].purpose, '无关联任务');
 });
 
 test('AI：proposeTasks 正常草稿落库，需求状态保持 submitted', async () => {

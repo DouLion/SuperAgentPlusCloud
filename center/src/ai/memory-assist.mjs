@@ -1334,6 +1334,32 @@ function normalizeChat(db, data, items, projectId) {
  *
  * options：{ token, actorId, centerUrl, toolRuntime }；toolRuntime 供测试注入假执行器。
  */
+/**
+ * 把「用户当前在看哪条记录」写成一段显式提示。
+ *
+ * 没有这段时，模型只能从项目记忆里检索，实测会挑「最新一条需求」当成
+ * 用户正在看的那条，答错对象还特别笃定（有证据、有编号、有建议）。
+ */
+function pageContextNote(pageContext) {
+  if (!pageContext || typeof pageContext !== 'object') return '';
+  const parts = [];
+  if (pageContext.project_id) parts.push(`项目 ${pageContext.project_id}`);
+  if (pageContext.requirement_id) parts.push(`需求 ${pageContext.requirement_id}`);
+  if (pageContext.task_id) parts.push(`任务 ${pageContext.task_id}`);
+  if (pageContext.page) parts.push(`所在页面 ${pageContext.page}`);
+  if (parts.length === 0) return '';
+
+  const focus = pageContext.requirement_id || pageContext.task_id;
+  const lines = [`【用户当前在看】${parts.join(' · ')}`];
+  if (focus) {
+    lines.push('用户说的「这条」「这个」指的就是上面这条记录。回答前先确认自己查到的对象与它一致；');
+    lines.push('如果对不上，明确说「我查到的是 xxx，和你正在看的不是一条」，不要拿另一条顶上去。');
+  } else {
+    lines.push('用户没有打开某条具体记录。要引用具体对象时先说明是哪一条，不要默认取最新的一条。');
+  }
+  return lines.join('\n');
+}
+
 export async function chatWithMemory(db, input = {}, options = {}) {
   const projectId = String(input.project_id ?? input.projectId ?? '').trim();
   // 平台侧：没有项目也要能答（但只能答平台层面的事，不能编项目事实）
@@ -1408,9 +1434,12 @@ const repositories = projectId
       ...history.map((message) => ({ role: message.role, content: message.content })),
       {
         role: 'user',
-        content: scope === 'platform'
-          ? `【本次问题】\n${question}\n\n（当前是平台侧，没有选中具体项目。要装软件、跑命令、查环境、读写文件就直接用执行类工具做；问某个项目的数据/需求/任务/代码时，先说明需要选中项目。）`
-          : memoryAgentUserContent(question, items),
+        content: [
+          scope === 'platform'
+            ? `【本次问题】\n${question}\n\n（当前是平台侧，没有选中具体项目。要装软件、跑命令、查环境、读写文件就直接用执行类工具做；问某个项目的数据/需求/任务/代码时，先说明需要选中项目。）`
+            : memoryAgentUserContent(question, items),
+          pageContextNote(input.page_context),
+        ].filter(Boolean).join('\n\n'),
       },
       ...(fileText ? [{ role: 'user', content: `${fileText}\n\n（以上是用户给的附件内容。请结合附件与工具结果回答；要提需求或写手册时用对应草稿工具。）` }] : []),
       ...(imageFiles.length ? [{

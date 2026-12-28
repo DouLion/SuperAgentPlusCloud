@@ -230,8 +230,10 @@ export function buildWorkload(db, query = {}) {
 
   const reassignmentCount = Number(db.prepare(`SELECT COUNT(*) AS n FROM events
     WHERE project_id = ? AND event_type = 'task.reassigned'`).get(projectId).n);
+  // PostgreSQL 要求 SELECT 里的非聚合列全部出现在 GROUP BY 中（SQLite 容忍这种写法）。
+  // 这里按 task_id 分组，purpose / assignee_name 用 MAX() 取——同一 task_id 下它们是唯一的。
   const topReassigned = db.prepare(`SELECT e.object_id AS task_id, COUNT(*) AS count,
-      t.purpose, a.display_name AS assignee_name
+      MAX(t.purpose) AS purpose, MAX(a.display_name) AS assignee_name
     FROM events e
     LEFT JOIN tasks t ON t.task_id = e.object_id
     LEFT JOIN actors a ON a.actor_id = t.assignee_id

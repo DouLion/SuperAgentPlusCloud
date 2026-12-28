@@ -464,6 +464,43 @@ async function adoptPlan() {
   }
 }
 
+/**
+ * 手工建任务：AI 草稿失败时的兜底路径。
+ * 没有这个入口时，AI 一旦超时或返回不合规，需求就永久卡在「已接受待安排」。
+ */
+async function openManualTask() {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '任务要做什么？一行一条，可以一次建多个',
+      '手工建任务',
+      {
+        confirmButtonText: '创建',
+        cancelButtonText: '取消',
+        inputType: 'textarea',
+        inputPlaceholder: '例：修掉 GROUP BY 里的非聚合列\n补一条回归用例',
+        inputValidator: (text) => (String(text || '').trim() ? true : '至少填一条任务'),
+      },
+    );
+    const purposes = String(value || '')
+      .split('\n')
+      .map((one) => one.trim())
+      .filter(Boolean);
+    if (purposes.length === 0) return;
+    const created = await api.createRequirementTasks(requirementId, {
+      tasks: purposes.map((purpose) => ({
+        purpose,
+        // 手工建的没有 AI 的完成条件，给一条占位，后续在任务详情里补
+        done_when: [{ text: '完成后在此补充可检验的验收条件', check: { kind: 'manual' } }],
+      })),
+      created_by: adoptForm.assessor_id || undefined,
+    });
+    ElMessage.success(`已创建并开放 ${created.length} 个任务`);
+    await load();
+  } catch (err) {
+    if (err !== 'cancel') ElMessage.error(errorMessage(err, '手工建任务失败'));
+  }
+}
+
 function openTask(row) {
   go(router, 'task-detail', { id: projectId, taskId: row.task_id });
 }
@@ -979,7 +1016,10 @@ onBeforeUnmount(clearFocus);
           <div class="panel">
             <div class="panel__head">
               <span class="panel__title">任务草稿（未生效，采纳后才创建并开放）</span>
-              <el-button size="small" :loading="planLoading" @click="generatePlan">生成任务草稿</el-button>
+              <div class="panel__actions">
+                <el-button size="small" @click="openManualTask">手工建任务</el-button>
+                <el-button size="small" :loading="planLoading" @click="generatePlan">生成任务草稿</el-button>
+              </div>
             </div>
             <el-alert
               v-if="planError"
