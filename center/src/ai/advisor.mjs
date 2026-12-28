@@ -135,16 +135,22 @@ function normalizeAssessment(data, activeItemIds) {
     throw badResponse('评估建议的 related_item_ids 必须是数组');
   }
   const relatedItemIds = relatedRaw.filter((id) => activeItemIds.includes(id));
-  if (assessedLevel !== 'undecided' && relatedItemIds.length === 0) {
-    throw badResponse('评估建议必须引用给出的主干条目 id，或改用 assessed_level=undecided');
+  // 给了等级却没引用到任何主干条目：等级缺依据。与其整个建议被拒（用户看不到任何产出），
+  // 不如降级为 undecided 并在摘要里说明，让人确认时自己补依据。
+  let effectiveLevel = assessedLevel;
+  let levelNote = '';
+  if (effectiveLevel !== 'undecided' && relatedItemIds.length === 0) {
+    effectiveLevel = 'undecided';
+    levelNote = '（建议未引用到项目主干条目，等级已降为未定级，确认时请补充依据）';
   }
 
   const impactSummary = data.impact_summary ?? data.impactSummary;
+  const impactText = typeof impactSummary === 'string' ? impactSummary.trim() : '';
   return {
     kind_confirmed: kindConfirmed,
-    assessed_level: assessedLevel,
+    assessed_level: effectiveLevel,
     related_item_ids: relatedItemIds,
-    impact_summary: typeof impactSummary === 'string' ? impactSummary.trim() : '',
+    impact_summary: `${impactText}${levelNote}`,
     impact_modules: impactModules,
     options,
     risks,

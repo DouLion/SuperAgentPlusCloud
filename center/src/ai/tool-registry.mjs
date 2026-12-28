@@ -1,7 +1,8 @@
-﻿// AI 工具注册表：MCP（mcp-center 只读工具）+ 本地 git 只读工具。
+// AI 工具注册表：MCP（mcp-center 只读工具）+ 本地 git 只读工具。
 // 对外只暴露 tools 定义与 execute(name,args)；模型只能看到白名单内的工具。
 
 import { codedError } from '../db/json.mjs';
+import { getActor } from '../db/actors.mjs';
 import { PORT, mcpSecret } from '../config.mjs';
 import { McpStdioClient } from './mcp-client.mjs';
 import { gitToolDefinitions, runGitTool, GIT_TOOL_NAMES } from './git-tools.mjs';
@@ -76,6 +77,20 @@ export const MCP_READ_ONLY_TOOL_NAMES = new Set([
   'fs_write',
   'fs_grep',
   'server_run_script',
+]);
+
+/**
+ * 执行类工具：能在部署机跑任意命令、写任意文件。
+ *
+ * 它们发的请求不继承当前用户的 Authorization，Center 在 auth_mode=optional
+ * 时按 legacy 放行，等于绕过全部项目权限。所以**只给系统管理员**：
+ * 装软件、查环境、写脚本这类平台运维动作本来就由管理员做；
+ * 普通成员要写业务数据，走 mcp-center 的 sap_* 工具，让 Bearer 跟着请求走。
+ */
+export const MCP_EXECUTION_TOOL_NAMES = new Set([
+  'server_exec',
+  'server_run_script',
+  'fs_write',
 ]);
 
 /** 需要强制带上项目作用域的工具（防止模型传别的项目）。 */
@@ -170,6 +185,9 @@ function scopeMcpArguments(db, projectId, actorId, name, args) {
  */
 export async function createToolRuntime(options = {}) {
   const { db, projectId, token, actorId, model = '' } = options;
+  // 执行类工具（server_exec 等）能在部署机跑任意命令，其请求不带用户令牌，
+  // 等于绕过项目权限；只对系统管理员开放。
+  const isAdmin = Boolean(actorId && actorId !== 'legacy' && getActor(db, actorId)?.is_admin);
   const centerUrl = options.centerUrl
     || process.env.SAP_MCP_CENTER_URL
     || `http://127.0.0.1:${PORT}`;
@@ -191,6 +209,8 @@ export async function createToolRuntime(options = {}) {
     const listed = await mcp.listTools();
     for (const tool of listed) {
       if (!MCP_READ_ONLY_TOOL_NAMES.has(tool.name)) continue;
+      // 执行类工具只给系统管理员，避免普通成员借 shell 绕过项目权限
+      if (!isAdmin && MCP_EXECUTION_TOOL_NAMES.has(tool.name)) continue;
       if (!tool.inputSchema) continue;
       definitions.push(toOpenAiTool(tool));
     }
