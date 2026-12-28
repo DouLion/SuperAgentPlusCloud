@@ -6,6 +6,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
+import { Close, Delete, FullScreen, Plus } from '@element-plus/icons-vue';
 import { api, errorMessage, getToken } from '../api.js';
 import { hrefToPath, normalizeProjectId } from '../nav.js';
 import AssistantPetSprite from './AssistantPetSprite.vue';
@@ -795,7 +796,6 @@ onBeforeUnmount(() => {
             :value="one.session_id"
           />
         </el-select>
-        <el-icon class="assistant__grip" title="按住拖动面板"><Rank /></el-icon>
       </div>
 
       <div ref="listRef" class="assistant__list">
@@ -939,12 +939,26 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="assistant__actions">
-      <el-button size="small" text :disabled="busy" @click="newSession">新会话</el-button>
-      <el-button size="small" text @click="clearChat">清空</el-button>
-      <el-button size="small" type="primary" plain @click="toggleMaximize">
-        {{ maximized ? '缩小' : '最大化' }}
-      </el-button>
-      <el-button size="small" text @click="open = false">收起</el-button>
+      <el-tooltip content="新会话" placement="top" :show-after="200">
+        <el-button size="small" text :disabled="busy" @click="newSession">
+          <el-icon><Plus /></el-icon>
+        </el-button>
+      </el-tooltip>
+      <el-tooltip content="清空当前会话" placement="top" :show-after="200">
+        <el-button size="small" text :disabled="busy" @click="clearChat">
+          <el-icon><Delete /></el-icon>
+        </el-button>
+      </el-tooltip>
+      <el-tooltip :content="maximized ? '缩小' : '最大化'" placement="top" :show-after="200">
+        <el-button size="small" type="primary" plain @click="toggleMaximize">
+          <el-icon><FullScreen /></el-icon>
+        </el-button>
+      </el-tooltip>
+      <el-tooltip content="收起" placement="top" :show-after="200">
+        <el-button size="small" text @click="open = false">
+          <el-icon><Close /></el-icon>
+        </el-button>
+      </el-tooltip>
     </div>
 
     <aside class="assistant__pet" title="按住拖动面板">
@@ -1210,12 +1224,6 @@ onBeforeUnmount(() => {
   font-size: var(--sap-font-xs);
   color: var(--sap-text-3);
   white-space: nowrap;
-}
-
-.assistant__grip {
-  flex: 0 0 auto;
-  cursor: move;
-  color: var(--sap-text-4);
 }
 
 .assistant__list {
