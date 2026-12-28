@@ -1,14 +1,13 @@
-"""Build transparent looping GIFs from static sprites (rembg-cut sources).
+"""Build transparent looping GIFs from static sprites.
 
-Two things keep the edges clean:
-  * the source PNGs are cut with rembg (u2net + alpha matting), not a flood fill;
-  * every downscale goes through premultiplied alpha, so the background colour
-    can never bleed into the rim while the sprite is resized.
+Motion: a smooth displacement field (breathing + sway) via bilinear resampling,
+so the character art is never redrawn. Effects are composited on top.
 
-Motion: a smooth displacement field (breathing + sway) applied with bilinear
-resampling. Effects are composited on top: a pulsing snot bubble + Zzz for
-sleepy, alternating thinking / head-scratch poses with a bobbing question mark
-for busy, and orbiting sparkles for done.
+kinds:
+  sleepy - pulsing snot bubble + rising Zzz
+  busy   - two poses alternating + bobbing question mark
+  done   - smug smile + orbiting sparkles
+  fail   - drooping shoulders + a small cross mark and grey stars falling
 """
 import argparse
 import math
@@ -117,6 +116,26 @@ def star_sprite(size, color=(255, 200, 72, 255)):
     return im.resize((size, size), Image.LANCZOS)
 
 
+def cross_sprite(size, color=(150, 160, 178, 235)):
+    """A small x mark - the "failed" glyph, no text needed."""
+    s = size * 4
+    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    wdt = max(3, int(s * 0.16))
+    d.line([(s * 0.26, s * 0.26), (s * 0.74, s * 0.74)], fill=color, width=wdt)
+    d.line([(s * 0.74, s * 0.26), (s * 0.26, s * 0.74)], fill=color, width=wdt)
+    return im.resize((size, size), Image.LANCZOS)
+
+
+def tear_sprite(size, color=(178, 214, 246, 225)):
+    s = size * 4
+    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([s * 0.26, s * 0.30, s * 0.74, s * 0.80], fill=color)
+    d.polygon([(s * 0.50, s * 0.10), (s * 0.28, s * 0.44), (s * 0.72, s * 0.44)], fill=color)
+    return im.resize((size, size), Image.LANCZOS)
+
+
 def paste(base, sprite, xy, alpha=1.0):
     if alpha <= 0:
         return
@@ -180,7 +199,7 @@ def build_gif(srcs, dst, kind, frames=60, size=440, fps=10):
                 ImageDraw.Draw(d).ellipse([1, 1, 11, 11], fill=(150, 178, 220, 220))
                 paste(fr, d, (cx + int(W * 0.10) - int(W * 0.04 * ph), top_y + int(H * 0.09) - int(H * 0.05 * ph)), a * 0.8)
 
-        else:  # done - smug, sparkles orbiting
+        elif kind == "done":
             for k in range(4):
                 ph = (t + k / 4) % 1.0
                 a = math.sin(math.pi * ph) ** 0.6
@@ -189,6 +208,23 @@ def build_gif(srcs, dst, kind, frames=60, size=440, fps=10):
                 x = cx + int(W * 0.30 * math.cos(ang))
                 y = top_y + int(H * 0.14) + int(H * 0.11 * math.sin(ang))
                 paste(fr, s, (x, y), a * 0.9)
+
+        else:  # fail - a small x above the head, grey stars drifting down
+            wob = math.sin(2 * math.pi * t * 2)
+            c = cross_sprite(int(W * 0.13))
+            paste(fr, c, (cx + int(W * 0.14), top_y + int(H * 0.03) + int(H * 0.015 * wob)), 0.9)
+            for k in range(3):
+                ph = (t + k / 3) % 1.0
+                a = math.sin(math.pi * ph) ** 0.7
+                s = star_sprite(int(W * 0.055), color=(176, 182, 194, 220))
+                x = cx + int(W * 0.18) + int(W * 0.02 * math.sin(ph * 5))
+                y = top_y + int(H * 0.08) + int(H * 0.16 * ph)
+                paste(fr, s, (x, y), a * 0.85)
+            # one sweat drop sliding down the side of the head
+            ph = (t * 2) % 1.0
+            a = math.sin(math.pi * ph) ** 0.6
+            paste(fr, tear_sprite(int(W * 0.06)),
+                  (cx - int(W * 0.19), top_y + int(H * 0.12) + int(H * 0.10 * ph)), a * 0.9)
 
         out.append(fr.convert("RGBA"))
 
@@ -200,7 +236,7 @@ def build_gif(srcs, dst, kind, frames=60, size=440, fps=10):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("dst")
-    ap.add_argument("--kind", required=True, choices=["sleepy", "busy", "done"])
+    ap.add_argument("--kind", required=True, choices=["sleepy", "busy", "done", "fail"])
     ap.add_argument("--src", action="append", required=True)
     ap.add_argument("--frames", type=int, default=60)
     ap.add_argument("--size", type=int, default=440)

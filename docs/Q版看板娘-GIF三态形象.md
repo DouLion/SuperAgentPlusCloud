@@ -1,6 +1,6 @@
-# Q 版看板娘 GIF 形象（8 个 AI 角色 × 3 态）
+# Q 版看板娘 GIF 形象（8 个 AI 角色 × 4 态）
 
-给 SuperAgentPlusCloud 右下角 AI 助手做的 Q 版看板娘，**8 个角色 × 3 态 = 24 个透明循环 GIF**。
+给 SuperAgentPlusCloud 右下角 AI 助手做的 Q 版看板娘，**8 个角色 × 4 态 = 32 个透明循环 GIF**。
 形象语言参考 dsh-pet 的桌面宠物动画（[youxian-hengga.gif](https://github.com/PC2005-cloud/dsh-pet)），
 角色设定为本项目重写，未直接使用他人素材。
 
@@ -17,13 +17,17 @@
 | **结绳娘** | OpenAI | 墨绿 `#0D3B2E` → 青绿 `#10A37F` 长发、六瓣结发饰、黑白极简 | OpenAI 的六瓣结 logo，配色极简克制 |
 | **对话娘** | ChatGPT | 深青绿 `#0B4A3A` → 亮青绿 `#34D399` → 薄荷 `#A7F3D0` 长发、对话气泡发饰 | ChatGPT 的青绿配色 + 对话气泡意象 |
 
-三态完全对应，切角色只换形象、不换状态：
+四态完全对应，切角色只换形象、不换状态：
 
 | 状态 | 动作 | 特效 |
 |---|---|---|
 | `idle` | 坐着打瞌睡，闭眼低头、双手搭膝 | 鼻下鼻涕泡忽大忽小 + 头顶飘 Zzz |
 | `busy` | 站着思考，「抵下巴」↔「挠头」来回切换 | 头顶问号上下浮动 + 小圆点飘向头顶 |
 | `done` | 站得拽拽的，邪魅坏笑、右手比「八」贴下巴、左手叉腰 | 同色系星芒环绕 + 呼吸明暗 |
+| `fail` | 搞砸了，肩垮头低、八字眉、嘴角下撇、双手无力垂着 | 头顶小叉号 + 灰色星星往下掉 + 脸侧汗珠 |
+
+`fail` 态在两种情况下触发：会话跑完但状态是 `error`，或者发消息时请求直接失败（`fetch failed` 这类）。
+触发后蔫 20 秒自动回到打瞌睡。
 
 ## 成品
 
@@ -31,14 +35,14 @@
 
 | 角色 id | 没事 | 干活 | 干完 |
 |---|---|---|---|
-| `whale` | `mascot-whale-idle.gif` | `mascot-whale-busy.gif` | `mascot-whale-done.gif` |
-| `claude` | `mascot-claude-idle.gif` | `mascot-claude-busy.gif` | `mascot-claude-done.gif` |
-| `gemini` | `mascot-gemini-idle.gif` | `mascot-gemini-busy.gif` | `mascot-gemini-done.gif` |
-| `kimi` | `mascot-kimi-idle.gif` | `mascot-kimi-busy.gif` | `mascot-kimi-done.gif` |
-| `glm` | `mascot-glm-idle.gif` | `mascot-glm-busy.gif` | `mascot-glm-done.gif` |
-| `grok` | `mascot-grok-idle.gif` | `mascot-grok-busy.gif` | `mascot-grok-done.gif` |
-| `openai` | `mascot-openai-idle.gif` | `mascot-openai-busy.gif` | `mascot-openai-done.gif` |
-| `chatgpt` | `mascot-chatgpt-idle.gif` | `mascot-chatgpt-busy.gif` | `mascot-chatgpt-done.gif` |
+| `whale` | `mascot-whale-idle.gif` | `mascot-whale-busy.gif` | `mascot-whale-done.gif` | `mascot-whale-fail.gif` |
+| `claude` | `mascot-claude-idle.gif` | `mascot-claude-busy.gif` | `mascot-claude-done.gif` | `mascot-claude-fail.gif` |
+| `gemini` | `mascot-gemini-idle.gif` | `mascot-gemini-busy.gif` | `mascot-gemini-done.gif` | `mascot-gemini-fail.gif` |
+| `kimi` | `mascot-kimi-idle.gif` | `mascot-kimi-busy.gif` | `mascot-kimi-done.gif` | `mascot-kimi-fail.gif` |
+| `glm` | `mascot-glm-idle.gif` | `mascot-glm-busy.gif` | `mascot-glm-done.gif` | `mascot-glm-fail.gif` |
+| `grok` | `mascot-grok-idle.gif` | `mascot-grok-busy.gif` | `mascot-grok-done.gif` | `mascot-grok-fail.gif` |
+| `openai` | `mascot-openai-idle.gif` | `mascot-openai-busy.gif` | `mascot-openai-done.gif` | `mascot-openai-fail.gif` |
+| `chatgpt` | `mascot-chatgpt-idle.gif` | `mascot-chatgpt-busy.gif` | `mascot-chatgpt-done.gif` | `mascot-chatgpt-fail.gif` |
 
 同名的 `.png` 是静态版，不想要动画时直接换。
 
@@ -144,8 +148,9 @@ python docs/Q版看板娘-做GIF.py 输出.gif --kind done  --src 拽.png
 | 文件 | 作用 |
 |---|---|
 | `docs/Q版看板娘-去背-rembg.py` | 白底立绘 → 透明背景（rembg + alpha matting） |
-| `docs/Q版看板娘-做GIF.py` | 静态立绘 → 透明循环 GIF（含三种特效、预乘缩放） |
+| `docs/Q版看板娘-做GIF.py` | 静态立绘 → 透明循环 GIF（含四种特效、预乘缩放） |
 | `docs/Q版看板娘-提示词/` | 八个角色的 24 段提示词 |
+| `docs/Q版看板娘-失败态提示词/` | 八个角色的失败态提示词 |
 | `docs/Q版看板娘-去白底.py` | 早期泛洪抠图脚本，已被 rembg 取代，留作对照 |
 | `docs/Q版看板娘-视频生成参考.cjs` | MiniMax H3 图生视频（已验证不可用，留作参考） |
-| `web/public/pets/*.gif` | 24 个成品 GIF |
+| `web/public/pets/*.gif` | 32 个成品 GIF |

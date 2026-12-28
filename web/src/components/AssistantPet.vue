@@ -33,6 +33,7 @@ const fileInput = ref(null);
 const files = ref([]);
 const listRef = ref(null);
 const happyUntil = ref(0);
+const failUntil = ref(0);
 const menuOpen = ref(false);
 const menuPos = ref({ x: 0, y: 0 });
 const petRef = ref(null);
@@ -171,9 +172,10 @@ const activeProjectId = computed(
 
 const storageKey = computed(() => `sap.assistant.${activeProjectId.value || 'global'}`);
 
-// 三态：干活中 → 思考；刚干完 → 邪魅笑；其余时间 → 打瞌睡
+// 四态：干活中 → 思考；刚干完 → 邪魅笑；刚失败 → 垂头丧气；其余时间 → 打瞌睡
 const mood = computed(() => {
   if (busy.value) return 'busy';
+  if (Date.now() < failUntil.value) return 'fail';
   if (Date.now() < happyUntil.value) return 'happy';
   return 'idle';
 });
@@ -285,14 +287,26 @@ const sessions = ref([]);
 const currentSessionId = ref('');
 let pollTimer = null;
 let celebrateTimer = null;
+let sulkTimer = null;
 
 // 干完活让看板娘得意几秒（邪魅笑那套动画），到点再回到打瞌睡
 function celebrate(ms = 20000) {
   happyUntil.value = Date.now() + ms;
   if (celebrateTimer) clearTimeout(celebrateTimer);
+  if (sulkTimer) clearTimeout(sulkTimer);
   celebrateTimer = setTimeout(() => {
     celebrateTimer = null;
     happyUntil.value = 0;
+  }, ms);
+}
+
+// 搞砸了让看板娘蔫几秒（垂头丧气那套动画），到点再回到打瞌睡
+function sulk(ms = 20000) {
+  failUntil.value = Date.now() + ms;
+  if (sulkTimer) clearTimeout(sulkTimer);
+  sulkTimer = setTimeout(() => {
+    sulkTimer = null;
+    failUntil.value = 0;
   }, ms);
 }
 
@@ -333,8 +347,11 @@ function applySession(session) {
   busy.value = session?.status === 'running';
   if (session?.status === 'error') error.value = session.error || 'AI 回答失败';
   else if (session?.status !== 'running') error.value = '';
-  // 刚跑完（不是打开页面时读到的历史）才庆祝
-  if (wasRunning && session?.status !== 'running') celebrate();
+  // 刚跑完（不是打开页面时读到的历史）才庆祝；失败就换成蔫一会儿
+  if (wasRunning && session?.status !== 'running') {
+    if (session?.status === 'error') sulk();
+    else celebrate();
+  }
 }
 
 async function refreshSession() {
@@ -618,6 +635,7 @@ async function send() {
     busy.value = false;
     files.value = attached;
     input.value = text;
+    sulk();
   }
 }
 
