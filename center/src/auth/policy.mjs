@@ -72,6 +72,24 @@ export function rolesAllow(roles, action) {
 }
 
 /**
+ * 该主体当前可执行的动作清单，供身份接口下发（只做展示，不做二次判定）。
+ * 判定仍然走 assertCan / assertProjectRole，这里只让客户端知道"我大概能干什么"。
+ */
+export function capabilitiesFor(db, actor, target = {}) {
+  if (!actor) return [];
+  if (actor.is_admin) {
+    return ['read', 'write', 'assign', 'confirm', 'review', 'publish', 'manage'];
+  }
+  if (actor.type === 'agent') {
+    const delegation = activeDelegationFor(db, actor.actor_id, target.project_id ?? null);
+    if (!delegation) return ['read'];
+    const allowed = delegation.allowed_actions || [];
+    return ['read', ...(allowed.length > 0 ? allowed : ['write'])];
+  }
+  return ['read', 'write', ...HUMAN_ONLY];
+}
+
+/**
  * 计算动作对应的责任人：人员本人；Agent 取其委派的人员责任人。
  */
 function accountableActorId(db, auth, target) {

@@ -152,6 +152,57 @@ const FIXTURES = {
       },
     ],
   },
+  'auth/me': {
+    actor: { actor_id: ACTOR_ID, display_name: '测试主体', type: 'human', is_admin: 0 },
+    credential: { credential_id: 'crd_1', label: 'test', created_at: '2026-01-01T00:00:00.000Z' },
+    is_admin: false,
+    projects: [{ project_id: PROJECT_ID, project_name: '演示项目', roles: ['contributor'] }],
+    capabilities: ['read', 'write', 'review.record'],
+  },
+  bootstrap: {
+    project: { project_id: PROJECT_ID, name: '演示项目', purpose: '演示' },
+    me: { actor: { actor_id: ACTOR_ID }, capabilities: ['read', 'write'] },
+    tasks: {
+      total: 3,
+      items: [
+        { task_id: TASK_ID, project_id: PROJECT_ID, status: 'open', purpose: '修登录跳转' },
+        { task_id: 'task_2', project_id: PROJECT_ID, status: 'open', purpose: '补测试' },
+        { task_id: 'task_3', project_id: PROJECT_ID, status: 'open', purpose: '写文档' },
+      ],
+    },
+    inbox: {
+      unread_count: 1,
+      notifications: { total: 1, items: [{ notification_id: 'ntf_1', kind: 'task_available' }] },
+      review_requests: { total: 0, items: [] },
+      impacts_to_check: { total: 0, items: [] },
+    },
+    conventions: [{ pack_id: 'pack_1', name: '后端约定', status: 'active' }],
+    truncated: { tasks: true, conventions: false },
+  },
+  inbox: {
+    generated_at: '2026-01-01T00:00:00.000Z',
+    actor: { actor_id: ACTOR_ID, display_name: '测试主体', type: 'human' },
+    unread_count: 1,
+    review_count: 1,
+    impact_count: 0,
+    notifications: {
+      total: 1,
+      items: [{ notification_id: 'ntf_1', kind: 'task_available', title: '可认领任务' }],
+    },
+    review_requests: {
+      total: 1,
+      items: [{ task_id: TASK_ID, submission_id: 'sub_1' }],
+    },
+    impacts_to_check: { total: 0, items: [] },
+  },
+  'command-results/cmd_1': {
+    command_id: 'cmd_1',
+    method: 'POST',
+    path: '/tasks/task_1/claim',
+    status_code: 201,
+    created_at: '2026-01-01T00:00:00.000Z',
+    response: { claim_id: 'clm_1', expires_at: '2026-01-01T01:00:00.000Z' },
+  },
   healthz: { ok: true, db: 'ok', version: 1 },
 };
 
@@ -248,6 +299,18 @@ function createMockCenter() {
         send(201, { task_id: 'task_new', project_id: PROJECT_ID, status: 'open', ...body });
         return;
       }
+      // 认领：返回租约与 fencing token。
+      if (req.method === 'POST' && apiPath === '/tasks/task_1/claim') {
+        send(201, {
+          claim_id: 'clm_1',
+          task_id: TASK_ID,
+          status: 'active',
+          expires_at: '2026-01-01T01:00:00.000Z',
+          fencing_token: 'ft_1',
+          ...body,
+        });
+        return;
+      }
       if (req.method === 'POST' && apiPath === '/tasks/task_1/submissions') {
         send(201, { submission_id: SUBMISSION_ID, task_id: TASK_ID, status: 'submitted', ...body });
         return;
@@ -280,6 +343,17 @@ function createMockCenter() {
           has_more: true,
           counts: { new: 25, triaged: 0, accepted: 0, rejected: 0, duplicate: 0, implemented: 0, closed: 0, total: 25 },
           items,
+        });
+        return;
+      }
+
+      // 任务分页：给了 page 才返回分页信封（与 Center 的 pagination 契约一致）。
+      if (req.method === 'GET' && apiPath === '/tasks' && url.searchParams.get('page')) {
+        send(200, {
+          items: FIXTURES.tasks,
+          total: FIXTURES.tasks.length,
+          page: Number(url.searchParams.get('page')),
+          page_size: Number(url.searchParams.get('page_size')),
         });
         return;
       }
@@ -439,7 +513,7 @@ test('notifications/initialized 不产生响应', async () => {
   assert.equal(client.pendingCount(), 0, '通知不应产生任何响应');
 });
 
-test('tools/list 暴露 34 个工具（含任务进度、文档、数据资产、部署环境、功能清单）', async () => {
+test('tools/list 暴露 41 个工具（含身份、开工包、任务流、收件箱、能力目录）', async () => {
   const response = await request('tools/list');
   const tools = response.result.tools;
   assert.deepEqual(tools.map((tool) => tool.name), [
@@ -453,6 +527,13 @@ test('tools/list 暴露 34 个工具（含任务进度、文档、数据资产�
     'sap_list_comments',
     'sap_task_context',
     'sap_health',
+    'sap_me',
+    'sap_bootstrap',
+    'sap_my_tasks',
+    'sap_claim',
+    'sap_inbox',
+    'sap_command_result',
+    'sap_capabilities',
     'sap_task_progress',
     'sap_progress_report',
     'sap_documents',
@@ -478,7 +559,7 @@ test('tools/list 暴露 34 个工具（含任务进度、文档、数据资产�
     'fs_grep',
     'server_run_script',
   ]);
-  assert.equal(tools.length, 34);
+  assert.equal(tools.length, 41);
   for (const tool of tools) {
     assert.equal(tool.inputSchema?.type, 'object', `${tool.name} 必须有 object 入参 schema`);
     assert.equal(tool.outputSchema?.type, 'object', `${tool.name} 必须有 outputSchema`);
@@ -522,6 +603,86 @@ test('sap_search 超过 20 条时截断并给 next_offset', async () => {
   assert.equal(payload.next_offset, 20);
   const call = mock.requests.find((item) => item.path === '/sap-cloud/api/search');
   assert.equal(call.query.q, '登录');
+});
+
+test('sap_me 走 /auth/me 并返回能力清单', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_me', {}));
+  assert.equal(payload.actor.actor_id, ACTOR_ID);
+  assert.deepEqual(payload.capabilities, ['read', 'write', 'review.record']);
+  const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/auth/me');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/auth/me 请求');
+  assert.equal(call.headers.authorization, `Bearer ${TOKEN}`);
+});
+
+test('sap_bootstrap 走 /bootstrap 并保留分区截断', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_bootstrap', { project_id: PROJECT_ID, limit: 2 }));
+  assert.equal(payload.project.project_id, PROJECT_ID);
+  assert.equal(payload.tasks.total, 3);
+  assert.equal(payload.tasks.items.length, 2);
+  assert.equal(payload.truncated.tasks, 3);
+  const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/bootstrap');
+  assert.ok(call);
+  assert.equal(call.query.project_id, PROJECT_ID);
+  assert.equal(call.query.limit, '2');
+});
+
+test('sap_my_tasks 传 assignee_id 与 page/page_size', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_my_tasks', { project_id: PROJECT_ID, limit: 5 }));
+  assert.equal(payload.items.length, 1);
+  assert.equal(payload.total, 1);
+  const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/tasks');
+  assert.ok(call);
+  assert.equal(call.query.assignee_id, ACTOR_ID);
+  assert.equal(call.query.page, '1');
+  assert.equal(call.query.page_size, '5');
+});
+
+test('sap_claim 带 Bearer 与 command_id 打到 /tasks/:id/claim', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_claim', { task_id: TASK_ID, command_id: 'cmd_claim_1' }));
+  assert.equal(payload.tool, 'sap_claim');
+  assert.equal(payload.http_status, 201);
+  assert.equal(payload.result.claim_id, 'clm_1');
+  const call = mock.requests.slice(before)
+    .find((item) => item.path === `/sap-cloud/api/tasks/${TASK_ID}/claim`);
+  assert.ok(call);
+  assert.equal(call.headers.authorization, `Bearer ${TOKEN}`);
+  assert.equal(call.headers['x-sap-command-id'], 'cmd_claim_1');
+  assert.equal(call.body.actor_id, ACTOR_ID);
+});
+
+test('sap_inbox 走 /inbox 并保留分段', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_inbox', { project_id: PROJECT_ID }));
+  assert.equal(payload.unread_count, 1);
+  assert.equal(payload.notifications.items.length, 1);
+  assert.equal(payload.review_requests.items.length, 1);
+  const call = mock.requests.slice(before).find((item) => item.path === '/sap-cloud/api/inbox');
+  assert.ok(call);
+  assert.equal(call.query.actor_id, ACTOR_ID);
+  assert.equal(call.query.project_id, PROJECT_ID);
+});
+
+test('sap_command_result 走 /command-results/:id', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_command_result', { command_id: 'cmd_1' }));
+  assert.equal(payload.command_id, 'cmd_1');
+  assert.equal(payload.status_code, 201);
+  const call = mock.requests.slice(before)
+    .find((item) => item.path === '/sap-cloud/api/command-results/cmd_1');
+  assert.ok(call);
+});
+
+test('sap_capabilities 不访问 Center 且列出工具', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_capabilities', {}));
+  assert.equal(payload.tool, 'sap_capabilities');
+  assert.ok(payload.tools.length >= 41);
+  assert.ok(payload.tools.some((tool) => tool.name === 'sap_me'));
+  assert.equal(mock.requests.length, before, 'sap_capabilities 不应访问 Center');
 });
 
 test('sap_memory_layers 返回 registry', async () => {

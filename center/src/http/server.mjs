@@ -39,6 +39,7 @@ import { ROUTES as JUDGMENT_ROUTES } from './routes/judgments.mjs';
 import { ROUTES as TODAY_ROUTES } from './routes/today.mjs';
 import { ROUTES as SEARCH_ROUTES } from './routes/search.mjs';
 import { ROUTES as INBOX_ROUTES } from './routes/inbox.mjs';
+import { ROUTES as BOOTSTRAP_ROUTES } from './routes/bootstrap.mjs';
 import { QUICK_CHANGE_ROUTES } from './routes/quick-changes.mjs';
 import { ROUTES as REVIEW_ROUTES } from './routes/review.mjs';
 import { ROUTES as MEMORY_ROUTES } from './routes/memory.mjs';
@@ -165,6 +166,7 @@ export const ROUTES = [
   ...TODAY_ROUTES,
   ...SEARCH_ROUTES,
   ...INBOX_ROUTES,
+  ...BOOTSTRAP_ROUTES,
   ...QUICK_CHANGE_ROUTES,
   ...REVIEW_ROUTES,
   ...MEMORY_ROUTES,

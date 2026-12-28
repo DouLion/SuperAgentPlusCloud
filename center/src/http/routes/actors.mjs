@@ -24,7 +24,7 @@ import {
   setActorStatus,
 } from '../../db/actors.mjs';
 import { PROJECT_ROLE_ACTIONS, projectRoles, resolveRequestActor, rolesAllow } from '../../auth/policy.mjs';
-import { assertCan } from '../../auth/policy.mjs';
+import { assertCan, capabilitiesFor } from '../../auth/policy.mjs';
 import { roleEnforcement } from '../../config.mjs';
 
 function requireActor(db, id) {
@@ -277,7 +277,12 @@ export const ROUTES = [
       if (!resolved) {
         return { status: 401, body: { ok: false, code: 'AUTH_REQUIRED', error: '未认证：请带 Authorization: Bearer <授权码>' } };
       }
-      return describeIdentity(db, resolved.actor.actor_id, resolved.credential);
+      const identity = describeIdentity(db, resolved.actor.actor_id, resolved.credential);
+      if (!identity) {
+        return { status: 401, body: { ok: false, code: 'AUTH_INVALID', error: '凭据对应的主体不存在' } };
+      }
+      // 能力清单随身份一起下发：客户端不用自己推断"我能不能写"。
+      return { ...identity, capabilities: capabilitiesFor(db, resolved.actor) };
     },
   },
   {

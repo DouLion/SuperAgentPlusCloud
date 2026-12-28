@@ -40,7 +40,8 @@ export const ROUTES = [
     pattern: '/tasks',
     handler: ({ url, db }) => {
       const query = {};
-      for (const key of ['project_id', 'status', 'requirement_id']) {
+      // assignee_id 供"我名下的任务"过滤；page/page_size 交 paginate 处理。
+      for (const key of ['project_id', 'status', 'requirement_id', 'assignee_id', 'page', 'page_size']) {
         const value = url.searchParams.get(key);
         if (value) query[key] = value;
       }

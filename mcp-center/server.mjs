@@ -793,6 +793,178 @@ const TOOLS = [
       sanitize(await centerData({ method: 'GET', path: '/healthz', config: ctx.config, fetchImpl: ctx.fetchImpl })),
   },
   {
+    name: 'sap_me',
+    description: `当前身份：令牌解析出的主体、项目角色与能力清单。令牌缺失或无效时返回 401，不要自行猜测身份。${READ_ONLY_NOTE}`,
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (_args, ctx) =>
+      sanitize(await centerData({ method: 'GET', path: '/auth/me', config: ctx.config, fetchImpl: ctx.fetchImpl })),
+  },
+  {
+    name: 'sap_bootstrap',
+    description:
+      '开工包：一次返回项目、我的身份与角色、派给我的任务、待我处理、生效约定。'
+      + `每个分区 ≤ limit 条，超出给 truncated。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        actor_id: { type: 'string', description: '主体 ID（act_…）；缺省用 SAP_ACTOR_ID 或令牌' },
+        limit: { type: 'integer', description: '每段返回条数上限（≤20）' },
+      },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const projectId = requireString(args, 'project_id');
+      const limit = Math.min(optionalInt(args, 'limit') ?? MAX_ITEMS, MAX_ITEMS);
+      const payload = await centerData({
+        method: 'GET',
+        path: '/bootstrap',
+        query: {
+          project_id: projectId,
+          actor_id: resolveActor(args, ctx.config),
+          limit,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), ['tasks', 'conventions'], limit);
+    },
+  },
+  {
+    name: 'sap_my_tasks',
+    description: `我名下的任务，可按状态过滤。没有 assignee 时返回项目全部任务。${READ_ONLY_NOTE}`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…）' },
+        status: { type: 'string', description: '状态过滤：open / claimed / submitted / rework / accepted / closed / cancelled' },
+        actor_id: { type: 'string', description: '只看某个主体名下的任务；缺省用 SAP_ACTOR_ID' },
+        limit: { type: 'integer', description: '返回条数上限（≤20）' },
+        offset: { type: 'integer', description: '分页偏移' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const limit = Math.min(optionalInt(args, 'limit') ?? MAX_ITEMS, MAX_ITEMS);
+      const offset = optionalInt(args, 'offset') ?? 0;
+      // Center 的任务列表用 page/page_size 分页（见 center/src/db/pagination.mjs）。
+      const page = offset > 0 ? Math.floor(offset / limit) + 1 : 1;
+      const payload = await centerData({
+        method: 'GET',
+        path: '/tasks',
+        query: {
+          project_id: optionalString(args, 'project_id'),
+          status: optionalString(args, 'status'),
+          assignee_id: resolveActor(args, ctx.config),
+          page,
+          page_size: limit,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capListPayload(sanitize(payload), { limit, offset });
+    },
+  },
+  {
+    name: 'sap_claim',
+    description:
+      '认领任务：拿到租约与 fencing token。已被别人持有时返回 TASK_TAKEN，不要硬抢。需要 SAP_TOKEN 与主体。',
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string', description: '任务 ID（task_…），必填' },
+        actor_id: { type: 'string', description: '认领主体；缺省用 SAP_ACTOR_ID' },
+        ttl_seconds: { type: 'integer', description: '租约时长（秒）' },
+        ...COMMAND_ID_PROPERTY,
+      },
+      required: ['task_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      return postWrite(
+        ctx,
+        `/tasks/${encodeURIComponent(requireString(args, 'task_id'))}/claim`,
+        { actor_id: actor, ttl_seconds: optionalInt(args, 'ttl_seconds') },
+        args,
+      );
+    },
+  },
+  {
+    name: 'sap_inbox',
+    description:
+      '收件箱：通知 + 待评审 + 待检查影响，一个入口。没有 actor 时返回 INBOX_ACTOR_REQUIRED。'
+      + READ_ONLY_NOTE,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        actor_id: { type: 'string', description: '主体 ID（act_…）；缺省用 SAP_ACTOR_ID' },
+        project_id: { type: 'string', description: '项目 ID；all 表示全部项目' },
+        unread: { type: 'boolean', description: '只看未读' },
+        limit: { type: 'integer', description: '每段返回条数上限（≤20）' },
+        offset: { type: 'integer', description: '分页偏移' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const limit = optionalInt(args, 'limit') ?? MAX_ITEMS;
+      const payload = await centerData({
+        method: 'GET',
+        path: '/inbox',
+        query: {
+          actor_id: resolveActor(args, ctx.config),
+          project_id: optionalString(args, 'project_id'),
+          unread: typeof args.unread === 'boolean' ? String(args.unread) : undefined,
+          limit,
+          offset: optionalInt(args, 'offset'),
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capFields(sanitize(payload), ['notifications', 'review_requests', 'impacts_to_check'], limit);
+    },
+  },
+  {
+    name: 'sap_command_result',
+    description:
+      '查询写请求的最终结果。超时或网络抖动后先查这里，确认没成功再重试，避免重复写入。',
+    inputSchema: {
+      type: 'object',
+      properties: { command_id: { type: 'string', description: '命令 ID（UUID），必填' } },
+      required: ['command_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) =>
+      sanitize(await centerData({
+        method: 'GET',
+        path: `/command-results/${encodeURIComponent(requireString(args, 'command_id'))}`,
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      })),
+  },
+  {
+    name: 'sap_capabilities',
+    description:
+      '本 server 暴露的工具目录（名称 + 用途）。用于自描述、选择工具和确认契约版本，不访问 Center。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async () => ({
+      tool: 'sap_capabilities',
+      server_name: SERVER_NAME,
+      server_version: SERVER_VERSION,
+      protocol_version: MCP_PROTOCOL_VERSION,
+      tools: TOOLS.map(({ name, description, write }) => ({ name, description, write: Boolean(write) })),
+    }),
+  },
+  {
     name: 'sap_task_progress',
     description:
       '任务进度：按状态分组 + 平均完成度 + 「已认领/打回但进度仍为 0」的卡住清单。'
