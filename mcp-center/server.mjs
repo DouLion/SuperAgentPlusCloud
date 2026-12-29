@@ -427,24 +427,20 @@ function countBy(items, key) {
 
 /* ── 工具定义 ─────────────────────────────────────────────────────── */
 
+/**
+ * 工具输出的 schema。
+ *
+ * MCP 规范里 outputSchema 描述的是 structuredContent 本身，不是整个 tool result。
+ * 这里故意写成宽松的对象——各工具返回的业务字段差异很大（sap_me 给 actor、
+ * sap_create_requirement 给 requirement_id），逐工具写死 schema 不现实，
+ * 而声明过严会让客户端校验失败：实测 DSH 会拿它校验 structuredContent，
+ * 要求里面有 content 字段，于是所有调用都报
+ * "structured content does not match the output schema"。
+ * 只声明 type: object 表示「是个对象」，不做字段级约束。
+ */
 const TOOL_OUTPUT_SCHEMA = {
   type: 'object',
-  properties: {
-    content: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          type: { type: 'string', enum: ['text'] },
-          text: { type: 'string' },
-        },
-        required: ['type', 'text'],
-      },
-    },
-    structuredContent: { type: 'object' },
-    isError: { type: 'boolean' },
-  },
-  required: ['content'],
+  additionalProperties: true,
 };
 
 const COMMAND_ID_PROPERTY = {
