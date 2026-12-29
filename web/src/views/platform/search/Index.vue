@@ -105,6 +105,12 @@ async function loadProjects() {
   projects.value = await loadProjectOptions();
 }
 
+/** 项目 ID → 项目名；查不到时退回短 ID（至少能看出是哪条）。 */
+function projectNameOf(projectId) {
+  const hit = projects.value.find((one) => one.project_id === projectId || one.value === projectId);
+  return hit?.name || hit?.label || shortId8(projectId);
+}
+
 /** reset=true 表示新查询（清空旧结果）；false 表示加载更多。 */
 async function run(reset = true) {
   const q = keyword.value.trim();
@@ -299,7 +305,7 @@ onBeforeUnmount(() => {
               <span class="mono">{{ shortId8(item.id) }}</span>
               <el-button link size="small" @click.stop="copyId(item.id)">复制</el-button>
             </span>
-            <span v-if="item.project_id" class="muted">项目 {{ item.project_id }}</span>
+            <span v-if="item.project_id" class="muted">项目 {{ projectNameOf(item.project_id) }}</span>
             <span v-if="item.score !== undefined && item.score !== null" class="muted">
               相关度 {{ item.score }}
             </span>

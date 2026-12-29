@@ -476,7 +476,6 @@ onMounted(async () => {
         <h2 class="page-title">运营洞察</h2>
         <div class="page-subtitle">
           <span>{{ scopeName }}</span>
-          <span v-if="!isAll && projectId" class="mono" :title="projectId"> · {{ shortId8(projectId) }}</span>
           <span v-if="data?.generated_at"> · 生成于 {{ formatTime(data.generated_at) }}</span>
           <span> · 只读视图</span>
         </div>

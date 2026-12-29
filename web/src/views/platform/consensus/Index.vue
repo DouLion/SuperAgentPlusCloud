@@ -173,7 +173,7 @@ onMounted(load);
           <el-table-column label="约定包" min-width="220">
             <template #default="{ row }">
               <div>{{ row.name }}</div>
-              <div class="muted mono">{{ row.pack_id }}</div>
+              <div class="muted">{{ row.description || '（无说明）' }}</div>
             </template>
           </el-table-column>
           <el-table-column label="版本" width="80" align="right">
