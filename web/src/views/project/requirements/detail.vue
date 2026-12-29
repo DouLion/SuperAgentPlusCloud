@@ -17,6 +17,7 @@ import {
   LEVEL_TEXT,
   levelText,
   levelOption,
+  statusText,
 } from '../../../status.js';
 import StatusTag from '../../../components/StatusTag.vue';
 import SuggestionCard from '../../../components/SuggestionCard.vue';
@@ -778,7 +779,7 @@ onBeforeUnmount(clearFocus);
               <div class="row">
                 <span>类型：<strong>{{ REQUIREMENT_KIND_TEXT[advice.draft.kind_confirmed] || advice.draft.kind_confirmed || '—' }}</strong></span>
                 <span>建议等级：<strong>{{ levelText(advice.draft.assessed_level) }}</strong></span>
-                <span>建议动作：{{ advice.draft.proposed_action }}</span>
+                <span>建议动作：{{ statusText('action', advice.draft.proposed_action) }}</span>
                 <span>置信：{{ CONFIDENCE_TEXT[advice.draft.confidence] || advice.draft.confidence || '—' }}</span>
                 <span class="muted mono">依据：</span><IdText :id="advice.suggestion.suggestion_id" muted />
               </div>
@@ -1225,7 +1226,7 @@ onBeforeUnmount(clearFocus);
                   <el-tag size="small" effect="plain" type="warning">{{ item.assessor_type }}</el-tag>
                   <strong>{{ levelText(item.assessed_level) }}</strong>
                   <span v-if="item.kind_confirmed" class="muted">{{ REQUIREMENT_KIND_TEXT[item.kind_confirmed] || item.kind_confirmed }}</span>
-                  <span class="muted">建议 {{ item.proposed_action || '—' }}</span>
+                  <span class="muted">建议 {{ statusText('action', item.proposed_action) }}</span>
                   <span v-if="item.confidence" class="muted">置信 {{ CONFIDENCE_TEXT[item.confidence] || item.confidence }}</span>
                 </div>
                 <div v-if="item.impact_summary" class="muted">{{ item.impact_summary }}</div>

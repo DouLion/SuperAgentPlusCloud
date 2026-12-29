@@ -8,6 +8,7 @@ import { api, errorMessage } from '../api.js';
 import { formatTime } from '../status.js';
 import { hrefToPath } from '../nav.js';
 import EmptyState from './EmptyState.vue';
+import StatusTag from './StatusTag.vue';
 
 const props = defineProps({
   /** 层 id：instruction / working / coordination / decision / domain / authority / experience / shared / evidence */
@@ -49,6 +50,21 @@ const items = computed(() => layerData.value?.items ?? []);
 const total = computed(() => layerData.value?.total ?? 0);
 const manageable = computed(() => Boolean(stats.value?.manageable));
 const isExternal = computed(() => layer.value && !manageable.value);
+
+/** 条目类型 → STATUS_MAPS 组；同一条目在各层显示的状态文案必须一致。 */
+const STATUS_GROUP_BY_TYPE = {
+  trunk_item: 'trunk',
+  requirement: 'requirement',
+  task: 'task',
+  convention_pack: 'convention',
+  artifact: 'artifact',
+  feedback: 'feedback',
+  repository: 'repository',
+};
+
+function statusGroupFor(type) {
+  return STATUS_GROUP_BY_TYPE[type] || '';
+}
 
 function scopeText(scope) {
   if (!Array.isArray(scope) || scope.length === 0) return '不限';
@@ -256,7 +272,7 @@ onMounted(load);
         </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag v-if="row.status" size="small" effect="plain">{{ row.status }}</el-tag>
+            <StatusTag v-if="row.status" :group="statusGroupFor(row.type)" :value="row.status" size="small" />
             <span v-else class="muted">—</span>
           </template>
         </el-table-column>

@@ -3,7 +3,7 @@ import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, reactive, 
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../../../api.js';
-import { formatTime, OPTIONS, TRUNK_KIND_TEXT } from '../../../status.js';
+import { formatTime, OPTIONS, TRUNK_KIND_TEXT, statusText } from '../../../status.js';
 import StatusTag from '../../../components/StatusTag.vue';
 import EmptyState from '../../../components/EmptyState.vue';
 import TrunkQuality from '../../../components/TrunkQuality.vue';
@@ -453,7 +453,7 @@ onBeforeUnmount(clearFlash);
 
     <div class="toolbar">
       <el-select v-model="statusFilter" clearable placeholder="状态（默认建议看 active）" style="width: 220px" @change="load">
-        <el-option v-for="value in OPTIONS.trunkStatuses" :key="value" :label="value" :value="value" />
+        <el-option v-for="value in OPTIONS.trunkStatuses" :key="value" :label="statusText('trunk', value)" :value="value" />
       </el-select>
       <el-select
         v-if="!scopeKinds.length"

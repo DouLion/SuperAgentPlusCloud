@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage } from '../../../api.js';
 import { formatTime } from '../../../status.js';
+import StatusTag from '../../../components/StatusTag.vue';
 import EmptyState from '../../../components/EmptyState.vue';
 
 const route = useRoute();
@@ -237,7 +238,7 @@ onMounted(load);
     <div class="panel">
       <div class="panel__head">
         <span class="panel__title">立项</span>
-        <el-tag size="small" effect="plain">{{ form.status }}</el-tag>
+        <StatusTag group="initiation" :value="form.status" size="small" />
       </div>
       <el-form label-width="90px" size="small">
         <el-form-item label="背景">
@@ -291,9 +292,7 @@ onMounted(load);
         <el-table-column label="标题" min-width="180" prop="title" />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.status === 'released' ? 'success' : row.status === 'rolled_back' ? 'danger' : 'info'" effect="plain">
-              {{ row.status }}
-            </el-tag>
+            <StatusTag group="release" :value="row.status" size="small" />
           </template>
         </el-table-column>
         <el-table-column label="发布时间" width="160">
