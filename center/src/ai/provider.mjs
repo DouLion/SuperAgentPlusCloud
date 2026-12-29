@@ -11,6 +11,20 @@ function stripFence(text) {
   return text;
 }
 
+/**
+ * Node 的 fetch 失败只给一句 "fetch failed"，真实原因在 err.cause 里
+ * （ECONNRESET / EAI_AGAIN / ETIMEDOUT / socket hang up …）。
+ * 不打出来的话，页面上只看到「fetch failed」，排查不了偶发失败。
+ */
+function describeFetchCause(err) {
+  const cause = err?.cause;
+  if (!cause) return '';
+  const code = cause.code || cause.name || '';
+  const message = cause.message || '';
+  const text = `${code} ${message}`.trim();
+  return text ? `（${text}）` : '';
+}
+
 /** 从 start 位置开始找配平的括号终点（忽略字符串内的括号）。 */
 function matchBalanced(text, start) {
   let depth = 0;
@@ -140,7 +154,7 @@ export async function chatWithRaw({ system, user, responseFormatJson = true } = 
     if (err && err.name === 'AbortError') {
       throw aiError('AI_REQUEST_FAILED', `模型请求超时（${timeoutMs}ms）`);
     }
-    throw aiError('AI_REQUEST_FAILED', `模型请求失败：${err.message}`);
+    throw aiError('AI_REQUEST_FAILED', `模型请求失败：${err.message}${describeFetchCause(err)}`);
   } finally {
     clearTimeout(timer);
   }
@@ -224,7 +238,7 @@ export async function chatToolTurn({ messages, tools = [], toolChoice = 'auto' }
     if (err && err.name === 'AbortError') {
       throw aiError('AI_REQUEST_FAILED', `模型请求超时（${timeoutMs}ms）`);
     }
-    throw aiError('AI_REQUEST_FAILED', `模型请求失败：${err.message}`);
+    throw aiError('AI_REQUEST_FAILED', `模型请求失败：${err.message}${describeFetchCause(err)}`);
   } finally {
     clearTimeout(timer);
   }

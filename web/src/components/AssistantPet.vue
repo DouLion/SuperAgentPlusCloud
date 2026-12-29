@@ -603,6 +603,20 @@ async function readFileBase64(file) {
 }
 
 /**
+ * 当前页面属于哪个阶段，用来挑对应的 AI 行为习惯。
+ * 用户不用手动选，看到哪个页面就用哪套思考方式。
+ */
+function currentPhase() {
+  const path = String(route.path || '');
+  if (/requirements|judgment/.test(path)) return 'requirement';
+  if (/design|contracts|materials|diagrams/.test(path)) return 'design';
+  if (/execution|tasks|submissions/.test(path)) return 'development';
+  if (/reviews|review/.test(path)) return 'review';
+  if (/memory|consensus|trunk|goals/.test(path)) return 'exploration';
+  return 'all';
+}
+
+/**
  * 当前页面上下文。带上它，助手才知道用户在看什么，
  * 不会从项目记忆里挑「最新一条」当成当前对象（实测会答错还答得很笃定）。
  */
@@ -616,6 +630,7 @@ function currentPageContext() {
   return {
     page: String(route.name || ''),
     path,
+    phase: currentPhase(),
     project_id: activeProjectId.value || '',
     requirement_id: String(params.id || query.requirement_id || query.req_id || (fromPath ? fromPath[1] : '')),
     task_id: String(params.taskId || query.task_id || ''),

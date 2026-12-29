@@ -270,6 +270,10 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
         messages: history,
         files: attached,
         page_context: pageContext,
+        // 行为习惯按阶段注入：前端从路由推断 phase 传上来，
+        // 没传就按 'all' 找默认那条。
+        phase: String(input.phase ?? pageContext?.phase ?? 'all'),
+        behavior_id: String(input.behavior_id ?? ''),
       }, {
         ...chatOptions,
         isCancelled: () => state.cancelled,
