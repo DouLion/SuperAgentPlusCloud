@@ -56,6 +56,7 @@ import ModelGrants from './views/platform/relay/grants.vue';
 import PlatformToken from './views/platform/relay/token.vue';
 import IpGuard from './views/platform/relay/ip-guard.vue';
 import Settings from './views/platform/setting/Index.vue';
+import AiBehaviors from './views/platform/ai-behaviors/Index.vue';
 import PlatformAutomation from './views/platform/automation/Index.vue';
 
 import Today from './views/project/overview/today.vue';
@@ -83,10 +84,14 @@ const routes = [
   { path: '/platform/consensus', name: 'consensus', component: Consensus, meta: { title: '团队共识' } },
   { path: '/platform/members', name: 'members', component: Members, meta: { title: '成员' } },
   { path: '/platform/llm', name: 'llm-models', component: LlmModels, meta: { title: '模型' } },
+  // 中转站：父路径没有 index，直接访问 /platform/relay 会 404。
+  // 侧边栏实际指向 /relay/grants，这里补一条 redirect 让深链也能进。
+  { path: '/platform/relay', redirect: () => ({ path: '/platform/relay/grants' }) },
   { path: '/platform/relay/grants', name: 'relay-grants', component: ModelGrants, meta: { title: '模型授权' } },
   { path: '/platform/relay/token', name: 'relay-token', component: PlatformToken, meta: { title: '令牌' } },
   { path: '/platform/relay/ip-guard', name: 'ip-guard', component: IpGuard, meta: { title: '来源管控' } },
   { path: '/platform/setting', name: 'settings', component: Settings, meta: { title: '设置' } },
+  { path: '/platform/ai-behaviors', name: 'ai-behaviors', component: AiBehaviors, meta: { title: 'AI 行为习惯' } },
   { path: '/platform/automation', name: 'automation-platform', component: PlatformAutomation, meta: { title: '自动化任务' } },
   // 记忆（平台侧）：跨项目总览 + 九层各一个子域
   { path: '/platform/memory/overview', name: 'platform-memory-overview', component: PlatformMemoryOverview, meta: { title: '记忆总览' } },

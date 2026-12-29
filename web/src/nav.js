@@ -239,6 +239,12 @@ export function globalNavGroups() {
       items: [],
     },
     {
+      title: 'AI 习惯',
+      icon: 'MagicStick',
+      route: 'ai-behaviors',
+      items: [],
+    },
+    {
       title: '自动化',
       icon: 'Timer',
       route: 'automation-platform',

@@ -1281,3 +1281,26 @@ CREATE INDEX IF NOT EXISTS idx_automation_runs_task
   ON automation_runs (task_id, started_at);
 CREATE INDEX IF NOT EXISTS idx_automation_runs_status
   ON automation_runs (status);
+
+
+-- AI 行为习惯：用对话迭代出来的「思考约束」，按阶段注入到 AI 上下文。
+-- 不是提示词（不描述「你是谁」），是可执行的行为约束（思考时注意什么）。
+CREATE TABLE IF NOT EXISTS ai_behaviors (
+  behavior_id  TEXT PRIMARY KEY,
+  scope        TEXT NOT NULL DEFAULT 'platform' CHECK (scope IN ('platform', 'project')),
+  project_id   TEXT,
+  name         TEXT NOT NULL,
+  description  TEXT,
+  constraints  TEXT NOT NULL DEFAULT '[]',
+  applies_to   TEXT NOT NULL DEFAULT 'all',
+  is_default   INTEGER NOT NULL DEFAULT 0,
+  status       TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('draft', 'active', 'retired')),
+  created_by   TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_behaviors_scope
+  ON ai_behaviors (scope, project_id, status);
+CREATE INDEX IF NOT EXISTS idx_ai_behaviors_default
+  ON ai_behaviors (scope, project_id, is_default);

@@ -667,6 +667,13 @@ export const api = {
   listAutomationRuns: (id, query) =>
     request('GET', `/automation/tasks/${encodeURIComponent(id)}/runs${queryString(query)}`),
   previewAutomation: (input) => request('POST', '/automation/preview', input),
+
+  // AI 行为习惯：对话迭代出来的思考约束，按阶段注入到 AI 上下文。
+  listBehaviors: () => request('GET', '/ai/behaviors'),
+  createBehavior: (input) => request('POST', '/ai/behaviors', input),
+  updateBehavior: (id, input) => request('PATCH', `/ai/behaviors/${encodeURIComponent(id)}`, input),
+  deleteBehavior: (id) => request('DELETE', `/ai/behaviors/${encodeURIComponent(id)}`),
+  draftBehavior: (input) => request('POST', '/ai/behaviors/draft', input),
 };
 
 /** 统一错误文案：网络错误与 AI 未配置给出可操作提示，其余透出服务端中文错误。 */

@@ -25,6 +25,7 @@ import { runToolLoop } from './tool-loop.mjs';
 import { createToolRuntime, createPlatformToolRuntime } from './tool-registry.mjs';
 import { extractFiles } from './file-extract.mjs';
 import { describeDataEndpoints } from './data-query.mjs';
+import { behaviorContextBlock, resolveBehaviorFor } from '../db/behaviors.mjs';
 
 const MAX_FILE_CHARS_TEXT = 60000;
 
@@ -1426,11 +1427,31 @@ const repositories = projectId
   const toolNotes = runtime.notes || [];
 
   try {
+    // 行为习惯：按当前阶段挑一条，把思考约束拼在 system 之后。
+    // 这是上下文注入，不是改 system prompt —— 用户能看见它被注入了什么。
+    let behaviorBlock = '';
+    let behaviorName = null;
+    try {
+      const resolved = resolveBehaviorFor(db, {
+        scope,
+        projectId,
+        phase: input.phase || 'all',
+        explicitId: String(input.behavior_id ?? ''),
+      });
+      if (resolved.behavior) {
+        behaviorBlock = behaviorContextBlock(resolved.constraints);
+        behaviorName = resolved.behavior.name;
+      }
+    } catch {
+      // 行为习惯读不到不影响主流程
+    }
+
     const chatMessages = [
       {
         role: 'system',
         content: memoryAgentSystemPrompt({ scope, project, dataEndpoints, repositories }),
       },
+      ...(behaviorBlock ? [{ role: 'system', content: behaviorBlock }] : []),
       ...history.map((message) => ({ role: message.role, content: message.content })),
       {
         role: 'user',
@@ -1532,6 +1553,7 @@ const repositories = projectId
       tool_notes: toolNotes,
       suggestion_id: suggestion.suggestion_id,
       model,
+      behavior: behaviorName,
     };
   } finally {
     try {

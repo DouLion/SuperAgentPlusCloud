@@ -63,6 +63,7 @@ import { ROUTES as ENVIRONMENT_ROUTES } from './routes/environments.mjs';
 import { ROUTES as FEATURE_ROUTES } from './routes/features.mjs';
 import { ROUTES as AUTOMATION_ROUTES } from './routes/automation.mjs';
 import { RELAY_ROUTES } from './routes/relay.mjs';
+import { behaviorRoutes } from './routes/behaviors.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
@@ -138,6 +139,7 @@ export function matchRoute(routeList, method, pathname) {
  */
 export const ROUTES = [
   { method: 'GET', pattern: '/healthz', handler: () => ({ ok: true }) },
+  ...behaviorRoutes,
   ...PROJECT_ROUTES,
   ...TRUNK_ROUTES,
   ...CHANGE_ROUTES,
@@ -290,7 +292,10 @@ function serveIndexPage(res, method) {
     res.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
       'content-length': data.length,
-      'cache-control': 'no-cache',
+      // no-store 而不是 no-cache：index.html 里写着带 hash 的 JS 文件名，
+      // 一旦浏览器缓存了旧 index.html，它引用的旧 JS 已经被新构建删掉，
+      // 页面就白屏（实测：重新构建后必须硬刷新才能恢复）。
+      'cache-control': 'no-store',
     });
     res.end(method === 'HEAD' ? undefined : data);
     return true;
