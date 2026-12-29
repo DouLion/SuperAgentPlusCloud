@@ -13,6 +13,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { codedError } from '../db/json.mjs';
 import { chatWithMemory } from './memory-assist.mjs';
+import { ROUTES as ALL_ROUTES } from '../http/server.mjs';
 import { resolveConfig } from '../config.mjs';
 
 /** 正在跑的会话：sessionId -> { cancelled: boolean }。同一会话串行，不打架。 */
@@ -276,6 +277,8 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
         behavior_id: String(input.behavior_id ?? ''),
       }, {
         ...chatOptions,
+        // 页面清单：让 AI 知道当前页面能干什么、系统里还有哪些页面
+        routes: ALL_ROUTES,
         isCancelled: () => state.cancelled,
         onStep: (step) => {
           try {

@@ -26,6 +26,7 @@ import { createToolRuntime, createPlatformToolRuntime } from './tool-registry.mj
 import { extractFiles } from './file-extract.mjs';
 import { describeDataEndpoints } from './data-query.mjs';
 import { behaviorContextBlock, resolveBehaviorFor } from '../db/behaviors.mjs';
+import { describeCurrentPage, listAllPages, pageContextBlock } from './page-features.mjs';
 
 const MAX_FILE_CHARS_TEXT = 60000;
 
@@ -1446,12 +1447,29 @@ const repositories = projectId
       // 行为习惯读不到不影响主流程
     }
 
+    // 页面功能：让用户在哪个页面问，AI 就知道那个页面能干什么，
+    // 以及系统里还有哪些页面可以去。
+    let pageBlock = '';
+    try {
+      const ctx = input.page_context || {};
+      const current = describeCurrentPage(db, {
+        path: String(ctx.path ?? ''),
+        routeName: String(ctx.page ?? ''),
+        routes: options.routes ?? [],
+      });
+      const pages = listAllPages(db, options.routes ?? []);
+      pageBlock = pageContextBlock({ current, pages });
+    } catch {
+      // 页面清单读不到不影响主流程
+    }
+
     const chatMessages = [
       {
         role: 'system',
         content: memoryAgentSystemPrompt({ scope, project, dataEndpoints, repositories }),
       },
       ...(behaviorBlock ? [{ role: 'system', content: behaviorBlock }] : []),
+      ...(pageBlock ? [{ role: 'system', content: pageBlock }] : []),
       ...history.map((message) => ({ role: message.role, content: message.content })),
       {
         role: 'user',
