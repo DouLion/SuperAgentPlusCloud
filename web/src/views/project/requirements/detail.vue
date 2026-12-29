@@ -29,6 +29,10 @@ import { useMemoryReturn } from '../../../memory-link.js';
 
 const route = useRoute();
 const router = useRouter();
+
+/** 风险等级：后端保证是 low/medium/high，缺省 medium。 */
+const RISK_TEXT = { high: '高', medium: '中', low: '低' };
+const RISK_TAG = { high: 'danger', medium: 'warning', low: 'info' };
 const projectId = route.query.project_id;
 // 路由是 /project/requirements/detail/:requirementId，参数在路径上；query 只作旧链接兜底
 const requirementId = route.params.requirementId || route.query.requirementId;
@@ -812,7 +816,9 @@ onBeforeUnmount(clearFocus);
               <div v-if="(advice.draft.risks || []).length">
                 风险：
                 <div v-for="(one, index) in advice.draft.risks" :key="index" class="row">
-                  <el-tag size="small" type="warning" effect="plain">{{ one.level }}</el-tag>
+                  <el-tag size="small" :type="RISK_TAG[one.level] || 'warning'" effect="plain">
+                    {{ RISK_TEXT[one.level] || one.level }}
+                  </el-tag>
                   <span>{{ one.text }}</span>
                 </div>
               </div>
