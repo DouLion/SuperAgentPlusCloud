@@ -1,4 +1,4 @@
-﻿<script setup>
+<script setup>
 // 系统设置（T10）：查看并修改端口、监听、数据库与模型配置。
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -26,6 +26,13 @@ const needsRestart = ref([]);
 const status = ref(null);
 const route = useRoute();
 const router = useRouter();
+/** 实际生效的模型（来自 llm_models 的 is_default），与 settings.llm.model 是两套配置。 */
+const activeLlmName = ref('读取中…');
+
+/** 跳到模型管理页，那边才能切换实际生效的模型。 */
+function goLlmModels() {
+  router.push({ name: 'llm-models' });
+}
 
 // 当前主体与通知偏好（E 枝）：主体统一由 actor.js 读写，面板不强制登录。
 const { actorId, actor, loadActors } = useActor();
@@ -531,6 +538,16 @@ async function load() {
     form.role_enforcement = current.security?.role_enforcement || 'off';
     // db_path 回显为当前生效路径，便于查看。
     form.db_path = current.db_path;
+    // 实际生效的模型在 llm_models 表里（is_default），不在 settings.llm.model。
+    // 两处不一致时用户会以为设置没生效，所以这里显式标出来。
+    try {
+      const active = await api.getActiveLlm();
+      activeLlmName.value = active?.name
+        ? `${active.name}（${active.model}）`
+        : '未指定，AI 会用下面的旧配置';
+    } catch {
+      activeLlmName.value = '读取失败';
+    }
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载设置失败'));
   } finally {
@@ -928,6 +945,11 @@ const restartHint = () => {
         </el-form-item>
         <el-form-item label="模型名称" prop="llm_model">
           <el-input v-model="form.llm_model" placeholder="deepseek-chat" />
+          <div class="form-hint">
+            这里是旧版单模型配置。实际生效的是「模型管理」里标为默认的那个：
+            <strong>{{ activeLlmName }}</strong>
+            <el-button link size="small" type="primary" @click="goLlmModels">去模型管理</el-button>
+          </div>
         </el-form-item>
         <el-form-item label="超时（毫秒）" prop="llm_timeout_ms">
           <el-input-number v-model="form.llm_timeout_ms" :min="1" :step="1000" />
@@ -1063,6 +1085,18 @@ const restartHint = () => {
   max-width: 760px;
   margin: 0 auto;
   padding: 24px 16px;
+}
+
+.form-hint {
+  margin-top: 4px;
+  font-size: var(--sap-font-xs);
+  color: var(--sap-muted);
+  line-height: 1.5;
+}
+
+.form-hint strong {
+  color: var(--sap-text-2);
+  font-weight: 600;
 }
 
 .settings-card {

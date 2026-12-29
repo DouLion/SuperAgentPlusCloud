@@ -447,7 +447,7 @@ function onFeedbackSuccess(payload) {
 
 <el-container class="app-shell">
     <el-aside :width="collapsed ? '64px' : '232px'" class="app-aside">
-      <div class="brand">
+      <div class="brand" role="link" tabindex="0" title="回到平台总览" @click="goPlatform" @keydown.enter="goPlatform">
         <img class="brand-logo" :src="logoUrl" alt="SuperAgentPlus" />
         <span v-if="!collapsed" class="brand-text">
           <span class="brand-name">SuperAgentPlus</span>
@@ -772,6 +772,17 @@ function onFeedbackSuccess(payload) {
   border-bottom: 1px solid var(--sap-border-soft);
   flex-shrink: 0;
   overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+}
+
+.brand:hover {
+  background: var(--sap-bg-hover);
+}
+
+.brand:focus-visible {
+  outline: 2px solid var(--sap-primary);
+  outline-offset: -2px;
 }
 
 .brand-logo {
