@@ -170,15 +170,29 @@ test('HTTP：GET /workload/overview 返回 200 与汇总结构', async () => {
 test('P9 趋势按本地时区分组（UTC 与 Asia/Shanghai）', async () => {
   const task = seedTask();
   assignTask(db, task.task_id, { assignee_id: alice.actor_id, assigned_by: bob.actor_id });
-  db.prepare('UPDATE tasks SET assigned_at = ? WHERE task_id = ?')
-    .run('2026-12-15T16:30:00.000Z', task.task_id);
+  // 用相对日期：trend 窗口是「今天往前 days-1 天」，写死日期会随时间滑出窗口。
+  // 取窗口内第 2 天，避开今天和窗口起点两个边界。
+  const days = buildWorkload(db, { project_id: project.project_id, tz: 'UTC' }).trend.length;
+  const offset = days - 2;
+  const base = new Date(Date.now() - offset * 24 * 60 * 60 * 1000);
+  // 固定到 UTC 16:30，换到 Asia/Shanghai 就是次日 00:30，用来验证时区分组
+  const stamp = new Date(Date.UTC(
+    base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate(), 16, 30, 0,
+  )).toISOString();
+  db.prepare('UPDATE tasks SET assigned_at = ? WHERE task_id = ?').run(stamp, task.task_id);
 
   const utc = buildWorkload(db, { project_id: project.project_id, tz: 'UTC' });
   const shanghai = buildWorkload(db, { project_id: project.project_id });
   assert.equal(utc.timezone, 'UTC');
   assert.equal(shanghai.timezone, 'Asia/Shanghai');
-  assert.ok(utc.trend.some((day) => day.date === '2026-12-15' && day.assigned >= 1));
-  assert.ok(shanghai.trend.some((day) => day.date === '2026-12-16' && day.assigned >= 1));
+
+  const utcKey = stamp.slice(0, 10);
+  const shanghaiKey = new Date(new Date(stamp).getTime() + 8 * 60 * 60 * 1000)
+    .toISOString().slice(0, 10);
+  assert.ok(utc.trend.some((day) => day.date === utcKey && day.assigned >= 1),
+    `UTC 趋势应包含 ${utcKey}`);
+  assert.ok(shanghai.trend.some((day) => day.date === shanghaiKey && day.assigned >= 1),
+    `Asia/Shanghai 趋势应包含 ${shanghaiKey}`);
 });
 
 test('P10 角色容量覆盖项目容量，多角色取最大', async () => {

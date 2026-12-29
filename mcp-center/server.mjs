@@ -82,6 +82,49 @@ export class CenterRequestError extends Error {
   }
 }
 
+/**
+ * 从 token 文件读凭据（环境变量没带时的兜底）。
+ *
+ * 为什么需要它：token 存在 Windows 用户级环境变量里，但 Electron 客户端
+ * （Hermes / Trae / Alma）spawn MCP 子进程时不会继承它，实测三个全部返回
+ * 401 AUTH_REQUIRED。文件通道让凭据有一条不依赖 spawn 环境的路径。
+ *
+ * 查找顺序：
+ *   1. SAP_AUTH_TOKEN_FILE 指定的路径
+ *   2. ~/.sap/token
+ *   3. ~/sap-token
+ *
+ * 文件内容：一行 token；也接受 `SAP_AUTH_TOKEN=xxx` 形式（方便从 .env 复制）。
+ * 读不到、读失败、内容为空都返回空串，让调用方继续走无凭据逻辑（只读工具仍可用）。
+ */
+export function readTokenFile(env = process.env) {
+  const explicit = String(env?.SAP_AUTH_TOKEN_FILE || '').trim();
+  const home = (() => {
+    try {
+      return os.homedir();
+    } catch {
+      return '';
+    }
+  })();
+  const candidates = explicit
+    ? [explicit]
+    : (home ? [path.join(home, '.sap', 'token'), path.join(home, 'sap-token')] : []);
+  for (const file of candidates) {
+    try {
+      const text = fs.readFileSync(file, 'utf8').trim();
+      if (!text) continue;
+      const firstLine = text.split(/\r?\n/)[0].trim();
+      const value = firstLine.startsWith('SAP_AUTH_TOKEN=')
+        ? firstLine.slice('SAP_AUTH_TOKEN='.length).trim()
+        : firstLine.split(/\s+/)[0];
+      if (value) return value;
+    } catch {
+      // 文件不存在 / 无权限 / 编码异常：继续找下一个候选
+    }
+  }
+  return '';
+}
+
 /** 读取运行配置；只做去空白与去尾斜杠，不校验、不落盘。 */
 export function resolveConfig(env = process.env) {
   const raw = String(env?.CENTER_URL || DEFAULT_CENTER_URL).trim() || DEFAULT_CENTER_URL;
@@ -98,7 +141,8 @@ export function resolveConfig(env = process.env) {
   }
   return {
     centerUrl: raw.replace(/\/+$/, ''),
-    token: String(env?.SAP_AUTH_TOKEN || env?.SAP_TOKEN || '').trim(),
+    // 环境变量优先；都没有时回退到 token 文件（Electron 客户端 spawn 不继承环境变量）
+    token: String(env?.SAP_AUTH_TOKEN || env?.SAP_TOKEN || '').trim() || readTokenFile(env),
     actorId: String(env?.SAP_ACTOR_ID || '').trim(),
     mcpSecret: String(env?.SAP_MCP_SECRET || '').trim(),
     dbSources,

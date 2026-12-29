@@ -1,4 +1,4 @@
-﻿// mcp-center 测试（P1-brief §5 + P1-spec §5/§6.6）：spawn 真实 server 进程，走 stdio JSON-RPC 2.0，
+// mcp-center 测试（P1-brief §5 + P1-spec §5/§6.6）：spawn 真实 server 进程，走 stdio JSON-RPC 2.0，
 // 用本地 mock Center HTTP server 验证请求前缀、Bearer、command_id、错误形状与只读铁律。
 //
 // 运行：node --test mcp-center/test/mcp.test.mjs
@@ -7,6 +7,8 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -541,8 +543,16 @@ let client;
 let nextId = 1;
 
 function spawnServer(envOverrides = {}) {
+  // 默认指向一个不存在的文件：测试不该受开发机上 ~/.sap/token 的影响
   const proc = spawn(process.execPath, [serverPath], {
-    env: { ...process.env, CENTER_URL: centerUrl, SAP_AUTH_TOKEN: TOKEN, SAP_ACTOR_ID: ACTOR_ID, ...envOverrides },
+    env: {
+      ...process.env,
+      CENTER_URL: centerUrl,
+      SAP_AUTH_TOKEN: TOKEN,
+      SAP_ACTOR_ID: ACTOR_ID,
+      SAP_AUTH_TOKEN_FILE: path.join(os.tmpdir(), 'sap-test-no-token-file'),
+      ...envOverrides,
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   return { proc, client: connect(proc) };
@@ -1054,6 +1064,70 @@ test('写工具缺 SAP_AUTH_TOKEN 时返回 401 AUTH_REQUIRED', async () => {
       false,
       '缺凭据时不得发出写请求',
     );
+  } finally {
+    session.proc.kill();
+    await new Promise((resolve) => session.proc.once('exit', resolve));
+  }
+});
+
+test('环境变量没带 token 时从 SAP_AUTH_TOKEN_FILE 读', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sap-token-'));
+  const file = path.join(dir, 'token');
+  fs.writeFileSync(file, `${TOKEN}\n`, 'utf8');
+  const session = spawnServer({ SAP_AUTH_TOKEN: '', SAP_TOKEN: '', SAP_AUTH_TOKEN_FILE: file });
+  try {
+    const response = await callTool('sap_create_requirement', {
+      project_id: PROJECT_ID,
+      raw_text: '文件通道写入',
+      command_id: 'cmd_token_file',
+    }, session.client);
+    const payload = toolJson(response);
+    // 拿到了身份，Center 才会真的发出 POST
+    assert.notEqual(payload.code, 'AUTH_REQUIRED');
+    assert.equal(payload.command_id, 'cmd_token_file');
+  } finally {
+    session.proc.kill();
+    await new Promise((resolve) => session.proc.once('exit', resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('环境变量优先于 token 文件', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sap-token-'));
+  const file = path.join(dir, 'token');
+  // 文件里放一个明显不是当前 token 的值
+  fs.writeFileSync(file, 'sap_wrong_token_from_file', 'utf8');
+  const session = spawnServer({ SAP_AUTH_TOKEN_FILE: file });
+  try {
+    const response = await callTool('sap_create_requirement', {
+      project_id: PROJECT_ID,
+      raw_text: '环境变量优先',
+    }, session.client);
+    const payload = toolJson(response);
+    assert.notEqual(payload.code, 'AUTH_REQUIRED');
+    // 用的是环境变量里的 TOKEN，不是文件里的错值
+    const sent = mock.requests.at(-1);
+    assert.match(String(sent?.headers?.authorization || ''), new RegExp(TOKEN.slice(-8)));
+  } finally {
+    session.proc.kill();
+    await new Promise((resolve) => session.proc.once('exit', resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('token 文件不存在时退回无凭据（只读仍可用，写入 401）', async () => {
+  const session = spawnServer({
+    SAP_AUTH_TOKEN: '',
+    SAP_TOKEN: '',
+    SAP_AUTH_TOKEN_FILE: path.join(os.tmpdir(), 'sap-definitely-not-here-token'),
+  });
+  try {
+    const response = await callTool('sap_create_requirement', {
+      project_id: PROJECT_ID,
+      raw_text: '无文件也无环境变量',
+    }, session.client);
+    const payload = assertFailure(response, { code: 'AUTH_REQUIRED', httpStatus: 401 });
+    assert.match(payload.error, /SAP_AUTH_TOKEN/);
   } finally {
     session.proc.kill();
     await new Promise((resolve) => session.proc.once('exit', resolve));
