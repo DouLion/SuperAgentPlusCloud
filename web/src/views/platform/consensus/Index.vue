@@ -38,6 +38,54 @@ function parseRules(value) {
 
 const selectedRules = computed(() => parseRules(selected.value?.rules));
 
+/** 规则强度的人话标签。后端枚举是 must/should/preference，may 兼容旧写法。 */
+const RULE_SEVERITY_TEXT = { must: '必须', should: '建议', preference: '可选', may: '可选' };
+const RULE_SEVERITY_TAG = { must: 'danger', should: 'warning', preference: 'info', may: 'info' };
+
+/** 规则分类；没有中文映射的分类直接不显示，不把英文枚举摆到人眼前。 */
+const RULE_CATEGORY_TEXT = {
+  api: '接口',
+  naming: '命名',
+  style: '风格',
+  data: '数据',
+  security: '安全',
+  doc: '文档',
+  other: '其他',
+};
+
+function isRuleObject(rule) {
+  return !!rule && typeof rule === 'object';
+}
+
+function ruleTitle(rule) {
+  return rule.title || rule.text || rule.rule || rule.key || '';
+}
+
+function severityText(value) {
+  if (!value) return '';
+  return RULE_SEVERITY_TEXT[value] || value;
+}
+
+function categoryText(value) {
+  return RULE_CATEGORY_TEXT[value] || '';
+}
+
+/** 取值与示例可能是字符串、数组或对象；对象展开成「字段：值」，不打原始 JSON。 */
+function displayValue(value) {
+  if (value === null || value === undefined || value === '') return '';
+  if (Array.isArray(value)) return value.map(displayValue).filter(Boolean).join('，');
+  if (typeof value === 'object') {
+    return Object.entries(value)
+      .map(([key, item]) => {
+        const text = displayValue(item);
+        return text ? `${key}：${text}` : '';
+      })
+      .filter(Boolean)
+      .join('，');
+  }
+  return String(value);
+}
+
 async function load() {
   loading.value = true;
   try {
@@ -171,7 +219,32 @@ onMounted(load);
         <EmptyState v-if="!selectedRules.length" description="这个约定包还没有规则" :height="'120px'" />
         <ol v-else class="rule-list">
           <li v-for="(rule, index) in selectedRules" :key="index" class="rule-list__item">
-            {{ typeof rule === 'string' ? rule : (rule.text || rule.rule || JSON.stringify(rule)) }}
+            <template v-if="isRuleObject(rule)">
+              <div class="rule-list__head">
+                <span class="rule-list__title">{{ ruleTitle(rule) }}</span>
+                <el-tag
+                  v-if="rule.severity"
+                  size="small"
+                  effect="plain"
+                  :type="RULE_SEVERITY_TAG[rule.severity] || 'info'"
+                >
+                  {{ severityText(rule.severity) }}
+                </el-tag>
+                <span v-if="categoryText(rule.category)" class="rule-list__category">
+                  {{ categoryText(rule.category) }}
+                </span>
+              </div>
+              <div v-if="displayValue(rule.value)" class="rule-list__line">
+                取值：{{ displayValue(rule.value) }}
+              </div>
+              <div v-if="rule.rationale" class="rule-list__line">{{ rule.rationale }}</div>
+              <ul v-if="rule.examples && rule.examples.length" class="rule-list__examples">
+                <li v-for="(example, i) in rule.examples" :key="i">
+                  {{ displayValue(example) || String(example) }}
+                </li>
+              </ul>
+            </template>
+            <template v-else>{{ String(rule ?? '') }}</template>
           </li>
         </ol>
       </Panel>
@@ -209,7 +282,35 @@ onMounted(load);
 }
 
 .rule-list__item {
-  font-size: 13px;
+  font-size: var(--sap-font-sm);
   line-height: 1.7;
+}
+
+.rule-list__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sap-gap);
+  align-items: center;
+}
+
+.rule-list__title {
+  color: var(--sap-text);
+}
+
+.rule-list__category {
+  color: var(--sap-text-3);
+  font-size: var(--sap-font-xs);
+}
+
+.rule-list__line {
+  color: var(--sap-text-2);
+  font-size: var(--sap-font-xs);
+}
+
+.rule-list__examples {
+  margin: 0;
+  padding-left: var(--sap-pad);
+  color: var(--sap-text-3);
+  font-size: var(--sap-font-xs);
 }
 </style>

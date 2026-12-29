@@ -8,6 +8,7 @@
 // Center 能管的只有 center-api 落点的层。越界的层在这里显示「外部存储」，不给写入口。
 
 import { appendEvent } from './events.mjs';
+import { doneWhenTexts } from './checklist.mjs';
 import { codedError, decodeJson, nowIso, pick } from './json.mjs';
 import { buildMemoryHealth, readMemoryRegistry } from './memory.mjs';
 import { getTrunkItem } from './trunk.mjs';
@@ -70,6 +71,16 @@ const LAYER_SOURCES = {
     ],
   },
 };
+
+/**
+ * 任务完成条件的人话摘要：库里存的是 JSON（`[{text, check}]`），直接截断会把原始 JSON 摆到页面上。
+ * 兼容旧数据的字符串数组与纯文本，超长截断。
+ */
+function doneWhenText(raw) {
+  const list = typeof raw === 'string' ? decodeJson(raw, null) : raw;
+  if (!Array.isArray(list)) return String(raw ?? '').slice(0, 200);
+  return doneWhenTexts(list).join('；').slice(0, 200);
+}
 
 function countSource(db, projectId, source) {
   const projectColumn = source.projectColumn || 'project_id';
@@ -495,7 +506,7 @@ export function searchMemory(db, input = {}) {
         type_label: '任务',
         id: row.task_id,
         title: row.purpose,
-        snippet: String(row.done_when || '').slice(0, 200),
+        snippet: doneWhenText(row.done_when),
         status: row.status,
         project_id: row.project_id,
         updated_at: row.updated_at || row.created_at,
@@ -706,7 +717,7 @@ export function listLayerItems(db, input = {}) {
       ).all(...projectParams, limit),
       (row) => ({
         type: 'task', type_label: '任务', id: row.task_id, title: row.purpose,
-        snippet: String(row.done_when || '').slice(0, 200), status: row.status,
+        snippet: doneWhenText(row.done_when), status: row.status,
         project_id: row.project_id, updated_at: row.updated_at || row.created_at,
         href: `/sap-cloud/project/execution/task-detail/${row.task_id}?project_id=${row.project_id}`,
       }),

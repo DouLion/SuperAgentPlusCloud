@@ -87,6 +87,17 @@ async function loadClaims(taskId) {
   }
 }
 
+/** 完成条件可能是对象数组（{text, check}）或旧数据的字符串数组，统一取可读文本。 */
+function doneText(done) {
+  if (typeof done === 'string') return done;
+  return done?.text || '';
+}
+
+/** 只有命令验证才标一下；人工确认是默认，不额外打扰。 */
+function isCommandCheck(done) {
+  return !!done && typeof done === 'object' && done.check?.kind === 'command';
+}
+
 /** 该任务当前 active 的 owner 认领。 */
 function ownerClaim(taskId) {
   return (claimMap.value[taskId] || []).find((claim) => claim.status === 'active' && claim.role === 'owner') || null;
@@ -429,7 +440,12 @@ onMounted(() => {
           <div class="done-block">
             <div class="done-block__title">完成条件</div>
             <ul class="done-list">
-              <li v-for="(done, i) in task.done_when || []" :key="i">{{ done }}</li>
+              <li v-for="(done, i) in task.done_when || []" :key="i">
+                {{ doneText(done) }}
+                <el-tag v-if="isCommandCheck(done)" size="small" effect="plain" type="info">
+                  命令验证
+                </el-tag>
+              </li>
             </ul>
           </div>
 
