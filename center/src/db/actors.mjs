@@ -25,6 +25,11 @@ function hasField(source, ...keys) {
 export const ACTOR_TYPES = ['human', 'agent', 'service'];
 export const ACTOR_STATUSES = ['active', 'disabled'];
 
+/** 登录签发凭据的有效期（小时）。短期 token 配合前端静默续期，不签发永久凭据。 */
+export const LOGIN_CREDENTIAL_TTL_HOURS = 24;
+/** 过期后仍允许续期的宽限期（小时）：睡着/合盖一天回来还能用，超期必须重新拿授权码登录。 */
+export const REFRESH_GRACE_HOURS = 24 * 7;
+
 // ------------------------------------------------------------------ 密码
 
 /** scrypt 哈希；格式 `salt:hash`，salt 随机 16 字节。 */
@@ -131,7 +136,57 @@ export function loginByPassword(db, input = {}) {
   if (!actor.password_hash) return null;
   if (!verifyPassword(password, actor.password_hash)) return null;
   if (actor.status !== 'active') return null;
-  const issued = issueCredential(db, actor.actor_id, { label: `登录 ${username}` });
+  const issued = issueCredential(db, actor.actor_id, {
+    label: `登录 ${username}`,
+    expires_at: addHours(LOGIN_CREDENTIAL_TTL_HOURS),
+  });
+  return { actor, ...issued };
+}
+
+/**
+ * 授权码登录：用管理员发的授权码（sap_ 开头）换一个短期登录凭据。
+ * 授权码本身长期有效且可反复使用，返回的 token 是 24 小时短期凭据，两者不是同一个东西。
+ * 失败返回 null（授权码不存在、已撤销、已过期、主体停用）。
+ */
+export function loginByToken(db, token) {
+  const resolved = findActorByToken(db, token);
+  if (!resolved) return null;
+  const { actor, credential } = resolved;
+  const issued = issueCredential(db, actor.actor_id, {
+    label: `授权码登录（${credential.label || actor.display_name}）`,
+    expires_at: addHours(LOGIN_CREDENTIAL_TTL_HOURS),
+  });
+  return { actor, ...issued };
+}
+
+/**
+ * 静默续期：拿当前（可能已过期但仍在宽限期内）的凭据换一个新的短期凭据。
+ * 授权码（无 expires_at）走这里同样有效——它本来就是主凭据，能换出短期凭据不额外扩大权限。
+ * @throws 各种不合法情况抛 401 codedError，路由层直接透传。
+ */
+export function refreshCredential(db, token) {
+  const credential = db.prepare('SELECT * FROM actor_credentials WHERE token_hash = ?')
+    .get(hashToken(String(token ?? '')));
+  if (!credential) throw codedError('CREDENTIAL_NOT_FOUND', '凭据不存在或已失效，请重新登录', 401);
+  if (credential.revoked_at) throw codedError('CREDENTIAL_REVOKED', '凭据已被撤销，请重新登录', 401);
+
+  const actor = getActor(db, credential.actor_id);
+  if (!actor || actor.status !== 'active') {
+    throw codedError('ACTOR_DISABLED', '主体已停用，请联系管理员', 401);
+  }
+
+  if (credential.expires_at && credential.expires_at <= nowIso()) {
+    const expiredAt = Date.parse(credential.expires_at);
+    const elapsed = Number.isFinite(expiredAt) ? Date.now() - expiredAt : Number.POSITIVE_INFINITY;
+    if (elapsed > REFRESH_GRACE_HOURS * 60 * 60 * 1000) {
+      throw codedError('CREDENTIAL_EXPIRED', '登录已过期超过 7 天，请用授权码重新登录', 401);
+    }
+  }
+
+  const issued = issueCredential(db, actor.actor_id, {
+    label: `续期（原 ${credential.label || credential.credential_id}）`,
+    expires_at: addHours(LOGIN_CREDENTIAL_TTL_HOURS),
+  });
   return { actor, ...issued };
 }
 
@@ -197,6 +252,10 @@ function hashToken(token) {
 function addDays(days) {
   const date = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
   return date.toISOString();
+}
+
+function addHours(hours) {
+  return new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
 }
 
 /** 取主体；不存在返回 null。 */

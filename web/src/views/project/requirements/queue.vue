@@ -536,7 +536,7 @@ onMounted(load);
         <el-form-item label="自报等级">
           <el-select v-model="form.claimed_level" clearable placeholder="等级">
             <el-option
-              v-for="value in OPTIONS.levels"
+              v-for="value in OPTIONS.assessmentLevels"
               :key="value"
               :label="levelOption(value)"
               :value="value"

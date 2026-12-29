@@ -69,12 +69,9 @@ async function submit() {
   loading.value = true;
   error.value = '';
   try {
-    if (codeMode) {
-      setToken(identifier);
-    } else {
-      const result = await api.login(identifier, form.password);
-      setToken(result.token);
-    }
+    // 授权码与账号密码都走 /auth/login，由后端换发 24 小时短期 token；
+    // 授权码本身不再直接当登录态用，api.login 会把新 token 与到期时间一起落库。
+    await api.login(identifier, form.password);
     const me = await api.authMe();
     identity.value = me;
     setCurrentActor(me.actor.actor_id);

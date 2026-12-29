@@ -9,11 +9,13 @@ import {
   getActor,
   issueCredential,
   loginByPassword,
+  loginByToken,
   listActors,
   listCredentials,
   listDelegations,
   listMembersPaged,
   listMembers,
+  refreshCredential,
   updateActor,
   deleteActor,
   removeMember,
@@ -286,13 +288,28 @@ export const ROUTES = [
     },
   },
   {
-    // 账号密码登录：返回长期凭证（明文只这一次），后续带 Authorization: Bearer。
+    // 登录：管理员走账号密码，成员走管理员发的授权码（sap_ 开头）。
+    // 两条路都签发 24 小时短期凭据，返回体一致：{ actor, token, credential }。
     method: 'POST',
     pattern: '/auth/login',
     handler: ({ db, body }) => {
+      const input = body ?? {};
+      // 兼容前端两种传法：显式 token/code，或沿用 username 字段（授权码仍以 sap_ 开头）。
+      const credential = String(input.token ?? input.code ?? input.username ?? '').trim();
+      if (credential.startsWith('sap_')) {
+        const result = loginByToken(db, credential);
+        if (!result) {
+          return {
+            status: 401,
+            body: { ok: false, code: 'AUTH_INVALID', error: '授权码无效或已失效，请联系管理员重新发放' },
+          };
+        }
+        return { status: 200, body: result };
+      }
+
       let result = null;
       try {
-        result = loginByPassword(db, body ?? {});
+        result = loginByPassword(db, input);
       } catch (err) {
         // 普通成员不允许密码登录，明确提示改用授权码
         if (err.code === 'PASSWORD_LOGIN_DISABLED') {
@@ -304,6 +321,22 @@ export const ROUTES = [
         return { status: 401, body: { ok: false, code: 'AUTH_INVALID', error: '用户名或密码错误' } };
       }
       return { status: 200, body: result };
+    },
+  },
+  {
+    // 静默续期：前端发现剩余有效期不足 1 小时时自动换新，用户无感。
+    // 过期后 7 天内允许续；超过 7 天或已撤销一律 401，回登录页重拿授权码。
+    method: 'POST',
+    pattern: '/auth/refresh',
+    handler: ({ db, body }) => {
+      const token = String((body ?? {}).token ?? '').trim();
+      if (!token) {
+        return {
+          status: 401,
+          body: { ok: false, code: 'AUTH_REQUIRED', error: '缺少 token，请重新登录' },
+        };
+      }
+      return { status: 200, body: refreshCredential(db, token) };
     },
   },
   {

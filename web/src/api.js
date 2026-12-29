@@ -4,6 +4,9 @@
 const BASE = (import.meta.env.VITE_CENTER_URL || '').replace(/\/+$/, '');
 const API_PREFIX = '/sap-cloud/api';
 const TOKEN_KEY = 'sap.token';
+const TOKEN_EXPIRES_KEY = 'sap.token.expires_at';
+// 剩余有效期小于 1 小时就提前续期，避免请求发出去之后才过期。
+const REFRESH_AHEAD_MS = 60 * 60 * 1000;
 
 /** 读取面板保存的访问令牌（用于需要人员签署/身份管理的动作）。 */
 export function getToken() {
@@ -14,15 +17,100 @@ export function getToken() {
   }
 }
 
-/** 保存或清除访问令牌；空值表示匿名。 */
-export function setToken(token) {
+/** 读取令牌的到期时间（ISO 8601）；老登录态没存过就是空串，此时不做自动续期。 */
+export function getTokenExpiresAt() {
+  try {
+    return localStorage.getItem(TOKEN_EXPIRES_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 保存或清除访问令牌；空值表示匿名。
+ * 同时存到期时间：登录返回的 credential.expires_at 要落库，静默续期才知道该不该换。
+ */
+export function setToken(token, expiresAt = '') {
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
+    if (token && expiresAt) localStorage.setItem(TOKEN_EXPIRES_KEY, expiresAt);
+    else localStorage.removeItem(TOKEN_EXPIRES_KEY);
   } catch {
     // 隐私模式下不可写，忽略即可。
   }
 }
+
+/** 清掉本地登录态并跳登录页（401 与续期失败共用）。 */
+function logoutToLogin() {
+  setToken('');
+  try {
+    localStorage.removeItem('sap.identity');
+  } catch {
+    // 隐私模式下不可写，忽略
+  }
+  if (typeof window !== 'undefined' && !window.location.pathname.endsWith('/login')) {
+    window.location.assign('/sap-cloud/login');
+  }
+}
+
+/** 到期时间是否在续期窗口内（剩余不足 1 小时，含已过期）。 */
+function needsRefresh(expiresAt) {
+  const expires = Date.parse(expiresAt || '');
+  if (!Number.isFinite(expires)) return false;
+  return expires - Date.now() < REFRESH_AHEAD_MS;
+}
+
+let refreshPromise = null;
+
+/**
+ * 静默续期：用当前 token 调 /auth/refresh 换新。并发请求共用同一次续期。
+ * 续期本身失败分两种：网络问题只是暂时代价，保留旧 token 让本次请求自己报错；
+ * 服务端 401（过期超 7 天、被撤销、主体停用）则只能重新登录。
+ */
+function refreshSession(token) {
+  return fetch(`${BASE}${API_PREFIX}/auth/refresh`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ token }),
+  })
+    .then(async (response) => {
+      if (!response.ok) {
+        logoutToLogin();
+        const error = new Error('登录已过期，请重新登录');
+        error.status = 401;
+        error.code = 'AUTH_REFRESH_FAILED';
+        throw error;
+      }
+      const data = await response.json().catch(() => null);
+      if (!data || !data.token) {
+        const error = new Error('续期没有返回新 token，请重新登录');
+        error.status = 401;
+        error.code = 'AUTH_REFRESH_FAILED';
+        throw error;
+      }
+      setToken(data.token, data.credential?.expires_at ?? '');
+      return data.token;
+    })
+    .catch((err) => {
+      if (err && err.status === 401) throw err;
+      // 网络异常：不踢下线，继续用旧 token 发请求
+      return token;
+    });
+}
+
+/** 取当前可用的 token；在续期窗口内先换新再返回。 */
+function currentToken() {
+  const token = getToken();
+  if (!token || !needsRefresh(getTokenExpiresAt())) return Promise.resolve(token);
+  if (!refreshPromise) {
+    refreshPromise = refreshSession(token).finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+}
+
 
 /** 把查询对象编码为 querystring；空值忽略。 */
 function queryString(query) {  if (!query) return '';
@@ -38,16 +126,16 @@ function queryString(query) {  if (!query) return '';
  * 打开一个流式响应（SSE）。EventSource 带不了 Authorization 头，只能用 fetch。
  * 调用方自己读 body、自己 abort。
  */
-export function openStream(path, { signal } = {}) {
+export async function openStream(path, { signal } = {}) {
   const headers = {};
-  const token = getToken();
+  const token = await currentToken();
   if (token) headers.authorization = `Bearer ${token}`;
   return fetch(`${BASE}${API_PREFIX}${path}`, { headers, signal });
 }
 
 /** 发起一次 JSON 请求。 */
 async function request(method, path, body) {  const init = { method, headers: {} };
-  const token = getToken();
+  const token = await currentToken();
   if (token) init.headers.authorization = `Bearer ${token}`;
   if (body !== undefined) {
     init.headers['content-type'] = 'application/json';
@@ -76,15 +164,7 @@ async function request(method, path, body) {  const init = { method, headers: {}
   if (!response.ok) {
     // token 失效/缺失：清掉本地登录态并回登录页，避免页面反复报「需要登录」
     if (response.status === 401 && getToken()) {
-      setToken('');
-      try {
-        localStorage.removeItem('sap.identity');
-      } catch {
-        // 隐私模式下不可写，忽略
-      }
-      if (typeof window !== 'undefined' && !window.location.pathname.endsWith('/login')) {
-        window.location.assign('/sap-cloud/login');
-      }
+      logoutToLogin();
     }
     const message = data && data.error ? data.error : `HTTP ${response.status}`;
     const error = new Error(message);
@@ -180,8 +260,18 @@ export const api = {
     request('POST', `/actors/${encodeURIComponent(id)}/credentials/rotate`, input),
   // 当前身份：主体 + 项目角色；未认证返回 401。
   authMe: () => request('GET', '/auth/me'),
-  // 账号密码登录：返回长期凭证，明文只这一次。
-  login: (username, password) => request('POST', '/auth/login', { username, password }),
+  /**
+   * 登录。标识以 sap_ 开头按授权码登录（成员），否则按账号密码（管理员）。
+   * 两种方式都拿到 24 小时短期 token：token 与到期时间一起落 localStorage，
+   * 之后由 request() 在剩余不足 1 小时时静默续期。
+   */
+  login: async (identifier, password) => {
+    const name = String(identifier ?? '').trim();
+    const payload = name.startsWith('sap_') ? { token: name } : { username: name, password };
+    const result = await request('POST', '/auth/login', payload);
+    setToken(result.token, result.credential?.expires_at ?? '');
+    return result;
+  },
   // 成员管理分页查询：keyword/status/type/role/project_id/credential + page/page_size。
   listMembers: (query) => request('GET', `/members${queryString(query)}`),
   updateActor: (id, input) => request('PATCH', `/actors/${encodeURIComponent(id)}`, input),
