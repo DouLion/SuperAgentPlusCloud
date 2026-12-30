@@ -4,7 +4,7 @@
 // 「安全上下文」里允许调用——也就是 HTTPS，或者 localhost/127.0.0.1。
 // 用局域网 IP 或域名访问时，非 HTTPS 页面拿不到麦克风，录音直接不可用。
 //
-// 证书来源：mkcert（本地受信任的 CA）。见 scripts/mkcert-setup.ps1 与 docs/HTTPS与录音.md。
+// 证书来源：mkcert（本地受信任的 CA）。见 tools/mkcert-setup.ps1 与 docs/HTTPS与录音.md。
 //
 // 约定：
 //   · 证书放在 `<TLS_DIR>/center.crt` 与 `<TLS_DIR>/center-key.pem`；

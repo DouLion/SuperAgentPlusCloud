@@ -139,7 +139,7 @@ npm run init-db           # = node src/init-db.mjs
 cd center
 npm test                  # = node --test test/
 # 或在仓库根目录：
-node --test center/test/
+node --test test/center/
 ```
 
 测试数据库写在系统临时目录，测试结束自动删除，不会留下文件。
@@ -161,7 +161,7 @@ npm run e2e    # = node client/bin/e2e.mjs
 
 | 命令 | 作用 |
 |---|---|
-| `npm test` | 运行 `node --test center/test/ client/test/` |
+| `npm test` | 运行 `node --test test/center/ test/client/` |
 | `npm run e2e` | 运行端到端脚本 |
 | `npm run center` | 启动 Center（等价于 `node center/bin/center.mjs`） |
 | `npm run client` | 运行 Client（等价于 `node client/bin/sap.mjs`） |

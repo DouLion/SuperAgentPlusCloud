@@ -43,7 +43,8 @@
 - 前端产物：Center 直接托管 `web/dist`（`http/server.mjs` 的 `serveStatic`，目录由 `webDist()` 读配置决定），
   center 里不另存一份构建产物。
 - `src/store.mjs`、`src/server.mjs`：兼容旧引用的**门面**，新代码请直接引用 `db/*` 与 `http/*`。
-- `test/*.test.mjs`：按层新增测试文件，如 `test/requirement.test.mjs`。
+- `../test/center/*.test.mjs`：按层新增测试文件，如 `../test/center/requirement.test.mjs`。
+  测试统一放在仓库根 `test/<模块>/`，不放在 `center/test/`。
 
 ## 命名约定
 
@@ -79,7 +80,7 @@
 
 ```powershell
 npm test
-# 或根目录：node --test center/test/
+# 或根目录：node --test test/center/
 
 # 数据库相关（需要外部库时）
 npm run db:doctor            # 连库、建表、读写与事务回滚（跟 SAP_CENTER_DB 走）
@@ -90,8 +91,8 @@ npm run db:smoke -- all      # 三库业务冒烟（需 PG/MySQL 容器已启动
 - 用 `node:test` + `node:assert/strict`。
 - 测试库必须落在 `os.tmpdir()`，`after()` 里关闭连接并删除文件。
 - 每层新增功能配一个同名测试文件；不要依赖真实 `data/center.db`。
-- `test/db-smoke.mjs` 需要外部数据库，因此**不进默认 `npm test`**；改方言后手动跑一次三库冒烟。
-- 方言层的纯函数（`sql-rewrite.mjs` / `schema-translate.mjs`）由 `test/dialect.test.mjs` 覆盖，改这两层必须同步更新该测试。
+- `../test/center/db-smoke.mjs` 需要外部数据库，因此**不进默认 `npm test`**；改方言后手动跑一次三库冒烟。
+- 方言层的纯函数（`sql-rewrite.mjs` / `schema-translate.mjs`）由 `../test/center/dialect.test.mjs` 覆盖，改这两层必须同步更新该测试。
 
 ## 禁止事项
 

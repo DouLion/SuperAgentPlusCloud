@@ -74,7 +74,7 @@ certs/
 想给域名或其他 IP 用，加参数：
 
 ```powershell
-pwsh -File scripts/mkcert-setup.ps1 -ExtraHosts "sap.example.com","10.0.0.5"
+pwsh -File tools/mkcert-setup.ps1 -ExtraHosts "sap.example.com","10.0.0.5"
 ```
 
 ## 4. 使用
@@ -168,10 +168,10 @@ node -e "const https=require('https'),fs=require('fs');https.get({host:'127.0.0.
 
 | 文件 | 作用 |
 |---|---|
-| `scripts/mkcert-setup.ps1` | 安装 mkcert、装 CA、生成证书 |
+| `tools/mkcert-setup.ps1` | 安装 mkcert、装 CA、生成证书 |
 | `center/src/http/tls.mjs` | TLS 配置解析（路径、启用条件、降级原因） |
 | `center/src/http/connection-server.mjs` | 单端口同时接受 HTTP 与 HTTPS |
 | `center/src/http/server.mjs` | `createServer(db, { tls })` |
 | `center/bin/center.mjs` | 启动与日志 |
-| `center/test/tls.test.mjs` | TLS 配置解析测试（7 个） |
-| `center/test/connection-server.test.mjs` | 单端口双协议测试（3 个，需要 mkcert） |
+| `test/center/tls.test.mjs` | TLS 配置解析测试（7 个） |
+| `test/center/connection-server.test.mjs` | 单端口双协议测试（3 个，需要 mkcert） |

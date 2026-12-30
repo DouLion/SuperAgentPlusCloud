@@ -9,7 +9,7 @@
 - `src/help.mjs`：帮助文本与命令清单（新增命令时同步登记）。
 - `src/api.mjs`：Center HTTP 客户端（T2 起新增，唯一发出请求的地方）。
 - `src/commands/*.mjs`：每个命令一个文件，如 `commands/submit.mjs`。
-- `test/*.test.mjs`：命令与 API 的单元测试。
+- `../test/client/*.test.mjs`：命令与 API 的单元测试（测试统一放仓库根 `test/client/`）。
 
 ## 命名约定
 
@@ -33,7 +33,7 @@
 
 ```powershell
 npm test
-# 或根目录：node --test client/test/
+# 或根目录：node --test test/client/
 ```
 
 - 用 `node:test` + `node:assert/strict`（Node 内置，不引测试框架）。

@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node bin/sap.mjs",
-    "test": "node --test test/",
+    "test": "node --test ../test/client/",
     "e2e": "node bin/e2e.mjs"
   },
   "engines": {

@@ -100,7 +100,7 @@ Center 只记录 `check.run`，不执行任何命令。
 ```powershell
 # 建任务时声明允许改动的路径（glob）
 node bin/sap.mjs task add --project <prj_id> --purpose "改任务存储" \
-  --done-when "用例通过" --allow "center/src/db/**" --allow "center/test/*.test.mjs" \
+  --done-when "用例通过" --allow "center/src/db/**" --allow "test/center/*.test.mjs" \
   --serves <item_id>
 
 # 交付时上报改动文件（也可由已同步的 git 事实自动带出）
@@ -121,7 +121,7 @@ node bin/sap.mjs deliver --task <task_id> --worker <名字> --commit "repo@abc12
 cd client
 npm test                  # = node --test test/
 # 或在仓库根目录：
-npm test                  # = node --test center/test/ client/test/
+npm test                  # = node --test test/center/ test/client/
 ```
 
 ## 端到端

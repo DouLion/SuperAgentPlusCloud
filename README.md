@@ -1,4 +1,4 @@
-﻿<p align="center">
+<p align="center">
   <img src="logo.svg" alt="SuperAgentPlusCloud" width="180" />
 </p>
 
@@ -117,7 +117,8 @@ Center 的项目记录与本地 `AGENTS.md` 分离：Center 只保存项目元�
 ```text
 docs/      设计文档（00 背景 … 12 工具适配草案）
 docs/templates/  新项目基线模板（含 AGENTS.md 公共记忆维护原则）
-scripts/   项目初始化与记忆入口工具
+tools/   项目初始化与记忆入口工具（原 scripts/）
+test/    测试，按模块分 center / client / mcp-center 三个二级目录
 mcp-center/ 零依赖 stdio MCP server（Agent 接入 Center）
 center/    中心服务（HTTP + SQLite，零第三方依赖）
 client/    命令行客户端（只与 Center 交互）

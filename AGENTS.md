@@ -210,7 +210,7 @@
 - 本文件是公共入口，不是公共记忆数据库；让这里保持短小、稳定、可执行。
 - 只在入口、稳定约定、常用命令、目录边界、记忆维护规则改变时更新；一般决定只写 EntireContext，不追加到这里。
 - 由项目负责人或明确被授权的评审者确认内容变更；Agent 可以提出修改，不自动覆盖或批量重写。
-- 手工补充优先与模板章节并存，不在初始化时覆盖已有 `AGENTS.md`。缺失时可用仓库的 `scripts/init-project-agents.mjs` 重新生成基线，再人工合并项目特有内容。
+- 手工补充优先与模板章节并存，不在初始化时覆盖已有 `AGENTS.md`。缺失时可用仓库的 `tools/init-project-agents.mjs` 重新生成基线，再人工合并项目特有内容。
 - 更新本文件时，同时核对它引用的路径、命令和工具是否真实存在；不保留失效入口。
 
 ## 验收与交付
@@ -230,7 +230,7 @@
   数据库相关：`npm run db:doctor`（连库自检）、`npm run db:smoke [-- all]`（业务冒烟）。
 - 数据库：Center 支持 SQLite / PostgreSQL / MySQL，由 `SAP_CENTER_DB`（文件路径或连接串）选择；
   方言架构见 `docs/数据库适配层.md`，容器见 `docker-compose.yml` 的 `SAP-PostgreSQL` / `SAP-MySQL`。
-- 目录与模块边界：`center/` 是 HTTP + 数据库权威记录，`client/` 只与 Center 交互，`web/` 是 Vue 3 工作台，`docs/` 放设计与项目模板，`scripts/` 放入口工具。`center/AGENTS.md`、`client/AGENTS.md` 对各自目录追加更具体约定。
+- 目录与模块边界：`center/` 是 HTTP + 数据库权威记录，`client/` 只与 Center 交互，`web/` 是 Vue 3 工作台，`docs/` 放设计与项目模板，`tools/` 放入口工具，`test/` 放测试（按模块分 `test/center/`、`test/client/`、`test/mcp-center/`）。`center/AGENTS.md`、`client/AGENTS.md` 对各自目录追加更具体约定。
 - 禁止触碰范围与高风险区域：主干、决定、契约的已确认状态；身份授权、租约/fencing、幂等与迁移约束。AI 辅助，人决策、人担责；不得静默覆盖历史记录；禁止把建议直接写成确认态。
 - 数据优先：结构化数据进数据库，大文件/二进制进文件系统 + 数据库存元数据；数据质量 > 功能数量，数据采集 > 数据展示。
 - 阶段不硬卡：立项/需求/设计/开发/验收/发布/运维/复盘都要有入口和记录，但不强制闭环；缺上游产物不阻塞下游协同开发。

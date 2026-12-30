@@ -8,7 +8,7 @@
 
 1. **主干降级**：任务与评估不再强制关联主干条目；`serves_item_ids` / `related_item_ids` 变可选。
 2. **判断点**：已在前一刀改为按需；本刀保持。
-3. **样例数据**：新增 `scripts/seed-self-project.mjs`，用 git 历史 + 阶段文档生成本项目的项目/需求/任务/提交/评审。
+3. **样例数据**：新增 `tools/seed-self-project.mjs`，用 git 历史 + 阶段文档生成本项目的项目/需求/任务/提交/评审。
 4. 页面：项目列表能看到 SuperAgentPlusCloud 自身的开发过程。
 
 ### 不做
@@ -30,7 +30,7 @@
 
 ## 3. 样例数据
 
-脚本：`node scripts/seed-self-project.mjs`（`--reset` 可重建本项目样例）
+脚本：`node tools/seed-self-project.mjs`（`--reset` 可重建本项目样例）
 
 生成内容：
 - 项目：`prj_self_superagentpluscloud`（SuperAgentPlusCloud）

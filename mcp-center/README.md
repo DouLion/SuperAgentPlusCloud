@@ -213,7 +213,7 @@ bundle 的 `package.json` 只需 manifest + patch：
 ## 测试
 
 ```powershell
-node --test mcp-center/test/mcp.test.mjs
+node --test test/mcp-center/mcp.test.mjs
 ```
 
 测试 spawn 真实 server 进程，用本地 mock Center HTTP server 验证：

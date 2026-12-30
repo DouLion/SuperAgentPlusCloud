@@ -468,7 +468,7 @@ CREATE INDEX IF NOT EXISTS idx_project_models_status
 | 文件 | 改动 |
 |---|---|
 | `mcp-center/server.mjs` | `TOOLS` 数组里加两个工具（放在 `sap_domain_knowledge` 之后，保持「知识类」相邻） |
-| `mcp-center/test/mcp.test.mjs` | `tools/list` 断言从 **43 → 45**，`expected` 数组按 TOOLS 顺序插入两个名字 |
+| `test/mcp-center/mcp.test.mjs` | `tools/list` 断言从 **43 → 45**，`expected` 数组按 TOOLS 顺序插入两个名字 |
 
 ---
 
@@ -511,9 +511,9 @@ CREATE INDEX IF NOT EXISTS idx_project_models_status
 
 ## 6. 测试计划
 
-### 6.1 Center 路由测试（`center/test/glossary.test.mjs`、`center/test/project-models.test.mjs`）
+### 6.1 Center 路由测试（`test/center/glossary.test.mjs`、`test/center/project-models.test.mjs`）
 
-沿用 `center/test/bootstrap.test.mjs` 的骨架：`openStoreAsync(os.tmpdir())` + `createServer(db)` + `fetch`，`after()` 里关连接删文件。
+沿用 `test/center/bootstrap.test.mjs` 的骨架：`openStoreAsync(os.tmpdir())` + `createServer(db)` + `fetch`，`after()` 里关连接删文件。
 
 **`glossary.test.mjs`：4 条**
 
@@ -533,7 +533,7 @@ CREATE INDEX IF NOT EXISTS idx_project_models_status
 | 3 | 用 A 项目的 `model_id` + B 项目的 `project_id` 查 | 404 + `code === 'MODEL_NOT_FOUND'`（跨项目隔离，不泄露存在性） |
 | 4 | 清单模式 `limit=1`，项目里有 2 个模型 | 200；`items.length === 1`；`truncated.items === 2`；清单项**不含** `inputs` 键 |
 
-### 6.2 MCP 工具测试（`mcp-center/test/mcp.test.mjs`，mock Center）
+### 6.2 MCP 工具测试（`test/mcp-center/mcp.test.mjs`，mock Center）
 
 沿用现有骨架：spawn 真实 server 进程 + 本地 mock Center，校验请求路径、Bearer、参数编码与返回形状。
 
@@ -548,7 +548,7 @@ CREATE INDEX IF NOT EXISTS idx_project_models_status
 
 合计：Center 8 条，MCP 6 条。
 
-### 6.3 数据层测试（`center/test/glossary-db.test.mjs`，可选但建议）
+### 6.3 数据层测试（`test/center/glossary-db.test.mjs`，可选但建议）
 
 | # | 用例 |
 |---|---|
@@ -621,7 +621,7 @@ CREATE INDEX IF NOT EXISTS idx_project_models_status
 4. `center/src/db/glossary.mjs`、`center/src/db/project-models.mjs`（CRUD + events）。
 5. `center/src/http/routes/glossary.mjs`、`center/src/http/routes/project-models.mjs`。
 6. `center/src/http/server.mjs` 挂路由。
-7. `mcp-center/server.mjs` 加两个工具；`mcp-center/test/mcp.test.mjs` 的 43 → 45。
-8. 测试：`center/test/glossary.test.mjs`、`center/test/project-models.test.mjs`、MCP 6 条。
+7. `mcp-center/server.mjs` 加两个工具；`test/mcp-center/mcp.test.mjs` 的 43 → 45。
+8. 测试：`test/center/glossary.test.mjs`、`test/center/project-models.test.mjs`、MCP 6 条。
 9. 跑 `npm test` + `npm run db:smoke -- all`。
 10. 同步修订 `docs/04_客户端接入契约.md` §4.2 与 §9 实现进度。

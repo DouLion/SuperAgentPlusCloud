@@ -5,7 +5,7 @@
   "type": "module",
   "description": "SuperAgentPlus：主干权威记录 + 需求到评审链路（Center + Client，零第三方依赖）",
   "scripts": {
-    "test": "node --test --import ./center/test/setup-env.mjs center/test/ client/test/ mcp-center/test/",
+    "test": "node --test --import ./test/center/setup-env.mjs test/center/ test/client/ test/mcp-center/",
     "e2e": "node client/bin/e2e.mjs",
     "center": "node center/bin/center.mjs",
     "client": "node client/bin/sap.mjs",
@@ -16,12 +16,12 @@
     "sqlite-to-sql": "node center/bin/sqlite-to-sql.mjs",
     "db:init": "node center/src/init-db.mjs",
     "db:doctor": "node center/bin/db-doctor.mjs",
-    "db:smoke": "node center/test/db-smoke.mjs",
-    "certs": "pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/mkcert-setup.ps1",
-    "init:project": "node scripts/init-project-agents.mjs",
-    "memory:validate": "node scripts/memory-policy.mjs validate",
-    "memory:render": "node scripts/memory-policy.mjs render",
-    "memory:check": "node scripts/memory-policy.mjs check"
+    "db:smoke": "node test/center/db-smoke.mjs",
+    "certs": "pwsh -NoProfile -ExecutionPolicy Bypass -File tools/mkcert-setup.ps1",
+    "init:project": "node tools/init-project-agents.mjs",
+    "memory:validate": "node tools/memory-policy.mjs validate",
+    "memory:render": "node tools/memory-policy.mjs render",
+    "memory:check": "node tools/memory-policy.mjs check"
   },
   "dependencies": {
     "mysql2": "~3.14.1",
