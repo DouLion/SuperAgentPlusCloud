@@ -185,8 +185,7 @@ export function createProject(db, input = {}) {
   });
 
   // 创建者自动成为项目 owner：否则「非成员只能看」的规则会让创建者自己也无法参与。
-  // 新项目 ID 是新生成的，理论上不会已有成员，因此直接插入，不再先查一次
-  // （PG 方言下 prepare().get() 返回 Promise，拿不到判定结果）。
+  // 项目 ID 是新生成的，成员关系必然为空，因此直接插入，不再先查「是否已存在」。
   // created_by 必须是真实 actor_id 才写成员关系；legacy 字符串身份跳过。
   const ownerActorId = pick(input, 'owner_actor_id', 'ownerActorId')
     ?? (typeof createdBy === 'string' && createdBy.startsWith('act_') ? createdBy : null);
