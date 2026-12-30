@@ -2298,6 +2298,60 @@ const TOOLS = [
     },
   },
   {
+    name: 'sap_verify_experience',
+    description: [
+      '确认一条经验还有效：刷新计时，不再算 stale（过期）。',
+      '用 sap_search_experiences 搜到某条后，如果内容仍然正确，调这个。',
+      '超过 90 天没被确认的经验会被标为 stale，需要复核。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        experience_id: { type: 'string', description: '经验 ID（exp_…），必填' },
+      },
+      required: ['experience_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      requireWriteAuth(ctx.config, args);
+      const id = requireString(args, 'experience_id');
+      return postWrite(ctx, `/experiences/${encodeURIComponent(id)}/verify`, {}, args);
+    },
+  },
+  {
+    name: 'sap_list_stale_experiences',
+    description: [
+      '列出所有可能过时的经验（超过 90 天没被确认的），供人复核。',
+      '定期跑一次，把过时的标成 retired 或者补新内容。只读。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '限定项目；不填则跨平台' },
+        limit: { type: 'integer', description: '返回条数上限，默认 50，最大 100' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const params = {};
+      const projectId = optionalString(args, 'project_id');
+      if (projectId) params.project_id = projectId;
+      const limit = optionalInt(args, 'limit') || 50;
+      params.limit = limit;
+      const payload = await centerData({
+        method: 'GET',
+        path: '/experiences-stale',
+        query: params,
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capListPayload(payload, { limit, offset: 0 });
+    },
+  },
+  {
     name: 'server_run_script',
     description: [
       '写一段脚本（python / node / bash）保存成文件并运行，返回输出与脚本路径。',

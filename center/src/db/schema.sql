@@ -767,7 +767,12 @@ CREATE TABLE IF NOT EXISTS project_data_sources (
   enabled       INTEGER NOT NULL DEFAULT 1,
   created_by    TEXT,
   created_at    TEXT NOT NULL,
-  updated_at    TEXT NOT NULL
+  updated_at    TEXT NOT NULL,
+  -- 记忆生命周期：引用计数 / 最后确认时间 / 过期天数 / 去重键
+  recall_count      INTEGER NOT NULL DEFAULT 0,
+  last_verified_at  TEXT,
+  stale_after_days  INTEGER NOT NULL DEFAULT 90,
+  dedup_key         TEXT
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_project_data_sources_name
@@ -942,7 +947,12 @@ CREATE TABLE IF NOT EXISTS feedback_items (
   triaged_by    TEXT,
   triaged_at    TEXT,
   created_at    TEXT NOT NULL,
-  updated_at    TEXT NOT NULL
+  updated_at    TEXT NOT NULL,
+  -- 记忆生命周期：引用计数 / 最后确认时间 / 过期天数 / 去重键
+  recall_count      INTEGER NOT NULL DEFAULT 0,
+  last_verified_at  TEXT,
+  stale_after_days  INTEGER NOT NULL DEFAULT 90,
+  dedup_key         TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_feedback_items_project ON feedback_items (project_id);
@@ -1332,7 +1342,12 @@ CREATE TABLE IF NOT EXISTS experiences (
   superseded_by TEXT,
   created_by    TEXT,
   created_at    TEXT NOT NULL,
-  updated_at    TEXT NOT NULL
+  updated_at    TEXT NOT NULL,
+  -- 记忆生命周期：引用计数 / 最后确认时间 / 过期天数 / 去重键
+  recall_count      INTEGER NOT NULL DEFAULT 0,
+  last_verified_at  TEXT,
+  stale_after_days  INTEGER NOT NULL DEFAULT 90,
+  dedup_key         TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_experiences_project
@@ -1341,3 +1356,12 @@ CREATE INDEX IF NOT EXISTS idx_experiences_scope
   ON experiences (scope, status);
 CREATE INDEX IF NOT EXISTS idx_experiences_category
   ON experiences (category, status);
+
+-- 补记忆生命周期：去重、引用计数、过期标记。
+-- 参照 mcp-engram（遗忘曲线 + recall_count）和 mnemo（实体去重）。
+-- dedup_key：标题归一化（去空白、转小写），用于写入前去重
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_experiences_dedup
+  ON experiences (project_id, dedup_key) WHERE dedup_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_experiences_recall
+  ON experiences (recall_count DESC);

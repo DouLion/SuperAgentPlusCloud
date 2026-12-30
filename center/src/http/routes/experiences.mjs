@@ -7,8 +7,10 @@ import {
   deleteExperience,
   getExperience,
   listExperiences,
+  listStaleExperiences,
   searchExperiences,
   updateExperience,
+  verifyExperience,
 } from '../../db/experiences.mjs';
 
 export const experienceRoutes = [
@@ -54,5 +56,25 @@ export const experienceRoutes = [
     method: 'DELETE',
     pattern: '/experiences/:id',
     handler: ({ db, params }) => ({ status: 200, body: deleteExperience(db, params.id) }),
+  },
+  {
+    // 确认这条经验还有效：刷新计时，不再算 stale。
+    method: 'POST',
+    pattern: '/experiences/:id/verify',
+    handler: ({ db, params }) => ({ status: 200, body: verifyExperience(db, params.id) }),
+  },
+  {
+    // 列出所有「可能过时」的经验，供人复核。
+    method: 'GET',
+    pattern: '/experiences-stale',
+    handler: ({ db, url }) => ({
+      status: 200,
+      body: {
+        items: listStaleExperiences(db, {
+          project_id: url.searchParams.get('project_id'),
+          limit: url.searchParams.get('limit'),
+        }),
+      },
+    }),
   },
 ];

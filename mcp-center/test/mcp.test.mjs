@@ -678,9 +678,11 @@ test('tools/list 暴露 45 个工具（含身份、开工包、约定与领域�
     'sap_create_experience',
     'sap_search_experiences',
     'sap_update_experience',
+    'sap_verify_experience',
+    'sap_list_stale_experiences',
     'server_run_script',
   ]);
-  assert.equal(tools.length, 48);
+  assert.equal(tools.length, 50);
   for (const tool of tools) {
     assert.equal(tool.inputSchema?.type, 'object', `${tool.name} 必须有 object 入参 schema`);
     assert.equal(tool.outputSchema?.type, 'object', `${tool.name} 必须有 outputSchema`);
