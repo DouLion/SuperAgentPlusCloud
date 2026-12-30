@@ -73,6 +73,17 @@ onMounted(load);
               </div>
             </div>
 
+            <div v-if="guide.client.token" class="panel">
+              <div class="panel__head">
+                <span class="panel__title">{{ guide.client.token.title }}</span>
+              </div>
+              <ol class="steps">
+                <li v-for="(s, i) in guide.client.token.steps" :key="i">{{ s }}</li>
+              </ol>
+              <p class="muted">{{ guide.client.token.storage }}</p>
+              <p class="muted">{{ guide.client.token.note }}</p>
+            </div>
+
             <div class="panel">
               <div class="panel__head"><span class="panel__title">各客户端怎么配</span></div>
               <el-table :data="guide.client.clients" size="small">
@@ -131,14 +142,34 @@ onMounted(load);
         <!-- 工具清单 -->
         <el-tab-pane label="有哪些工具" name="tools">
           <div v-if="guide" class="block">
-            <h3>{{ guide.tools.title }}</h3>
-            <div v-for="g in guide.tools.groups" :key="g.group" class="panel">
-              <div class="panel__head"><span class="panel__title">{{ g.group }}</span></div>
-              <div class="tool-list">
-                <el-tag v-for="t in g.tools" :key="t" size="small" effect="plain" class="tool-tag">{{ t }}</el-tag>
+            <div class="panel">
+              <div class="panel__head">
+                <span class="panel__title">{{ guide.tools.title }}</span>
+                <span class="muted">共 {{ guide.tools.total }} 个 · 其中 {{ guide.tools.write_count }} 个写操作</span>
               </div>
+              <p class="muted">{{ guide.tools.note }}</p>
             </div>
-            <p class="muted">{{ guide.tools.note }}</p>
+
+            <div v-for="g in guide.tools.groups" :key="g.group" class="panel">
+              <div class="panel__head">
+                <span class="panel__title">{{ g.group }}</span>
+                <span class="muted">{{ g.tools.length }} 个</span>
+              </div>
+              <el-table :data="g.tools" size="small">
+                <el-table-column prop="name" label="工具" width="260">
+                  <template #default="{ row }">
+                    <code class="mono">{{ row.name }}</code>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="write" label="写" width="60" align="center">
+                  <template #default="{ row }">
+                    <el-tag v-if="row.write" size="small" type="warning" effect="plain">写</el-tag>
+                    <span v-else class="muted">读</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="summary" label="用途" min-width="320" />
+              </el-table>
+            </div>
           </div>
         </el-tab-pane>
 
@@ -219,5 +250,12 @@ onMounted(load);
 
 .tool-tag {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.steps {
+  margin: 8px 0;
+  padding-left: 20px;
+  line-height: 1.8;
+  font-size: var(--sap-font-sm);
 }
 </style>

@@ -24,6 +24,17 @@ function clientGuide(baseUrl) {
       },
       note: '把 url 和 headers 原样填进客户端的 MCP 配置。不支持 HTTP 传输的老客户端才需要 stdio 方式（要 node 和源码，不推荐）。',
     },
+    token: {
+      title: 'token 从哪来',
+      steps: [
+        '① 由项目负责人在 SAP 网页「成员」页给你签发授权码（sap_ 开头的字符串）',
+        '② 用它登录网页：打开 https://<host>:8787/sap-cloud/login，输入授权码',
+        '③ 登录后从浏览器里取 token：开发者工具 → Application → Local Storage → sap.token',
+        '④ 用这个 token 填进客户端配置：Authorization: Bearer <刚才那串>',
+      ],
+      storage: 'AI 客户端不用自己存：HTTP 方式下 token 写进配置文件的 headers 里。本地脚本/CLI 才会读 ~/.sap/token（Windows: %USERPROFILE%\\.sap\\token）。',
+      note: '网页登录拿到的 token 有效期 24 小时，过期后会自动续（同一浏览器内）。客户端里配的是长期授权码对应的 token，过期要重新取。',
+    },
     env: {
       note: 'HTTP 方式下凭据走 Authorization 头，不需要环境变量。',
     },
