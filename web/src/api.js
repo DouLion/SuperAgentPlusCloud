@@ -471,6 +471,12 @@ export const api = {
   exportMemory: (query) => request('GET', `/memory/export${queryString(query)}`),
   archiveMemory: (input) => request('POST', '/memory/archive', input),
 
+  // L3 项目决策记忆：/memory/layer-items 不返回这一层，走独立接口
+  listDecisionMemories: (query) => request('GET', `/decision-memories${queryString(query)}`),
+  createDecisionMemory: (input) => request('POST', '/decision-memories', input),
+  updateDecisionMemory: (id, input) =>
+    request('PATCH', `/decision-memories/${encodeURIComponent(id)}`, input),
+
   listTrunkChanges: (query) => request('GET', `/trunk-changes${queryString(query)}`),
   createTrunkChange: (input) => request('POST', '/trunk-changes', input),
   getTrunkChange: (id) => request('GET', `/trunk-changes/${encodeURIComponent(id)}`),

@@ -3,8 +3,9 @@
 // 九层各有自己的 URL 子域（/project/memory/<layer>、/platform/memory/<layer>），
 // 页面文件只是薄壳，逻辑都在这里，避免九份重复代码。
 import { computed, onMounted, reactive, ref, watch } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../api.js';
+import { currentActor } from '../actor.js';
 import { formatTime } from '../status.js';
 import { hrefToPath } from '../nav.js';
 import EmptyState from './EmptyState.vue';
@@ -37,6 +38,97 @@ const policyForm = reactive({
   keep_count: null,
   note: '',
 });
+
+// ---- L4 / L6 编辑 ----
+// 只有这两层在 Center 里、且项目侧可写：L7 跨项目共享只读，其他层在外部存储。
+const DOMAIN_KIND_OPTIONS = [
+  { value: 'concept', label: '概念' },
+  { value: 'rule', label: '业务规则' },
+  { value: 'standard', label: '标准原文' },
+  { value: 'process', label: '典型流程' },
+  { value: 'term', label: '术语' },
+  { value: 'constraint', label: '硬约束' },
+];
+const EXPERIENCE_CATEGORY_OPTIONS = [
+  { value: 'pitfall', label: '踩坑' },
+  { value: 'pattern', label: '可复用模式' },
+  { value: 'rejected', label: '被否方案' },
+  { value: 'discovery', label: '探查结论' },
+  { value: 'other', label: '其他' },
+];
+const SCOPE_OPTIONS = [
+  { value: 'project', label: '项目内' },
+  { value: 'team', label: '团队共享' },
+  { value: 'industry', label: '行业通用' },
+];
+/** 领域知识与项目经验在层清单里没有状态文案组，这里补中文。 */
+const MEMORY_STATUS_TEXT = {
+  active: '生效中',
+  stale: '待复核',
+  superseded: '已被替代',
+  retired: '已退役',
+};
+const MEMORY_STATUS_TYPE = { active: 'success', stale: 'warning', superseded: 'info', retired: 'info' };
+
+const editorDialog = ref(false);
+const editorSaving = ref(false);
+const editorLoading = ref(false);
+const editorMode = ref('create');
+const editorRowId = ref('');
+const editorForm = reactive({
+  topic: '',
+  kind: 'concept',
+  statement: '',
+  rationale: '',
+  title: '',
+  lesson: '',
+  exploration: '',
+  category: 'pitfall',
+  tags: '',
+  scope: 'project',
+});
+const verifyingId = ref('');
+
+/** 这一层在页面上能写的条目类型；L7 与其他外部层返回空。 */
+const editableType = computed(() => {
+  if (props.scope !== 'project' || !props.projectId) return '';
+  if (props.layer === 'domain') return 'domain_knowledge';
+  if (props.layer === 'experience') return 'experience';
+  return '';
+});
+
+const canWrite = computed(() => Boolean(editableType.value));
+
+const isDomainLayer = computed(() => props.layer === 'domain');
+
+const editorTitle = computed(() => {
+  const isDomain = editableType.value === 'domain_knowledge';
+  if (editorMode.value === 'create') return isDomain ? '新建领域知识' : '新建项目经验';
+  return isDomain ? '编辑领域知识' : '编辑项目经验';
+});
+
+function rowEditable(row) {
+  return canWrite.value && row.type === editableType.value && row.status !== 'retired';
+}
+
+function memoryStatusText(value) {
+  return MEMORY_STATUS_TEXT[value] || value || '';
+}
+
+function memoryStatusType(value) {
+  return MEMORY_STATUS_TYPE[value] || 'info';
+}
+
+function splitTags(text) {
+  return String(text || '')
+    .split(/[,，、\s]+/)
+    .map((one) => one.trim())
+    .filter(Boolean);
+}
+
+function actorId() {
+  return currentActor()?.actor_id || '';
+}
 
 const layer = computed(() => (
   (registry.value?.layers ?? []).find((one) => one.id === props.layer) ?? null
@@ -170,6 +262,194 @@ async function submitPolicy() {
   }
 }
 
+function openCreate() {
+  Object.assign(editorForm, {
+    topic: '',
+    kind: 'concept',
+    statement: '',
+    rationale: '',
+    title: '',
+    lesson: '',
+    exploration: '',
+    category: 'pitfall',
+    tags: '',
+    scope: 'project',
+  });
+  editorMode.value = 'create';
+  editorRowId.value = '';
+  editorDialog.value = true;
+}
+
+async function openEdit(row) {
+  editorMode.value = 'edit';
+  editorRowId.value = row.id;
+  editorDialog.value = true;
+  editorLoading.value = true;
+  try {
+    if (editableType.value === 'experience') {
+      const detail = await api.getExperience(row.id);
+      Object.assign(editorForm, {
+        title: detail.title || '',
+        lesson: detail.lesson || '',
+        exploration: detail.exploration || '',
+        category: detail.category || 'pitfall',
+        scope: detail.scope || 'project',
+        tags: (detail.tags || []).join('，'),
+      });
+    } else {
+      const detail = await api.getDomainKnowledge(row.id);
+      Object.assign(editorForm, {
+        topic: detail.topic || '',
+        kind: detail.kind || 'concept',
+        statement: detail.statement || '',
+        rationale: detail.rationale || '',
+        scope: detail.scope || 'project',
+      });
+    }
+  } catch (err) {
+    editorDialog.value = false;
+    ElMessage.error(errorMessage(err, '读取这条内容失败'));
+  } finally {
+    editorLoading.value = false;
+  }
+}
+
+async function submitEditor() {
+  const isExperience = editableType.value === 'experience';
+  if (isExperience) {
+    if (!editorForm.title.trim()) {
+      ElMessage.warning('请填标题：一句话说清这条经验讲什么');
+      return;
+    }
+    if (!editorForm.lesson.trim()) {
+      ElMessage.warning('请填结论：下次该怎么做');
+      return;
+    }
+  } else {
+    if (!editorForm.topic.trim()) {
+      ElMessage.warning('请填主题：这条知识属于哪个主题');
+      return;
+    }
+    if (!editorForm.statement.trim()) {
+      ElMessage.warning('请填这条知识讲什么');
+      return;
+    }
+  }
+
+  const creating = editorMode.value === 'create';
+  editorSaving.value = true;
+  try {
+    if (isExperience) {
+      const payload = {
+        title: editorForm.title.trim(),
+        lesson: editorForm.lesson.trim(),
+        exploration: editorForm.exploration.trim(),
+        category: editorForm.category,
+        scope: editorForm.scope,
+        tags: splitTags(editorForm.tags),
+      };
+      if (creating) {
+        const created = await api.createExperience({
+          ...payload,
+          project_id: props.projectId,
+          created_by: actorId() || undefined,
+        });
+        if (created?.duplicate_of) {
+          ElMessage.warning('同项目下已有标题相同的经验，没有重复新建');
+        } else {
+          ElMessage.success('经验已新建');
+        }
+      } else {
+        await api.updateExperience(editorRowId.value, payload);
+        ElMessage.success('经验已保存');
+      }
+    } else {
+      const payload = {
+        topic: editorForm.topic.trim(),
+        kind: editorForm.kind,
+        statement: editorForm.statement.trim(),
+        rationale: editorForm.rationale.trim(),
+        scope: editorForm.scope,
+      };
+      if (creating) {
+        await api.createDomainKnowledge({
+          ...payload,
+          project_id: props.projectId,
+          created_by: actorId() || undefined,
+        });
+        ElMessage.success('领域知识已新建');
+      } else {
+        await api.updateDomainKnowledge(editorRowId.value, {
+          ...payload,
+          actor: actorId() || undefined,
+        });
+        ElMessage.success('领域知识已保存');
+      }
+    }
+    editorDialog.value = false;
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '保存失败'));
+  } finally {
+    editorSaving.value = false;
+  }
+}
+
+/** 退役：状态置 retired，历史保留，不删行。 */
+async function retireRow(row) {
+  const isExperience = row.type === 'experience';
+  try {
+    await ElMessageBox.confirm(
+      `退役「${row.title}」？这条内容不再作为当前上下文出现，历史与事件记录保留，可以随时恢复。`,
+      '退役',
+      {
+        confirmButtonText: '退役',
+        cancelButtonText: '取消',
+        type: 'warning',
+      },
+    );
+  } catch {
+    return;
+  }
+  try {
+    if (isExperience) {
+      await api.updateExperience(row.id, { status: 'retired' });
+    } else {
+      await api.updateDomainKnowledge(row.id, {
+        status: 'retired',
+        actor: actorId() || undefined,
+      });
+    }
+    ElMessage.success('已退役，历史保留');
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '退役失败'));
+  }
+}
+
+/** 确认有效：刷新这条经验的过期计时，不再算 stale。 */
+async function verifyRow(row) {
+  try {
+    await ElMessageBox.confirm(
+      `确认「${row.title}」现在仍然有效？确认后会重新计算它的复核时间。`,
+      '确认有效',
+      { confirmButtonText: '确认有效', cancelButtonText: '取消', type: 'info' },
+    );
+  } catch {
+    return;
+  }
+  verifyingId.value = row.id;
+  try {
+    await api.verifyExperience(row.id);
+    ElMessage.success('已确认有效，复核时间已刷新');
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '确认失败'));
+  } finally {
+    verifyingId.value = '';
+  }
+}
+
 watch(() => props.layer, load);
 onMounted(load);
 </script>
@@ -239,7 +519,9 @@ onMounted(load);
         <span class="panel__title">这一层的内容（{{ total }}）</span>
         <span class="panel__count">
           显示前 {{ items.length }} 条
+          <template v-if="isDomainLayer"> · 其中领域知识条目可编辑</template>
         </span>
+        <el-button v-if="canWrite" size="small" type="primary" @click="openCreate">新建</el-button>
       </div>
       <EmptyState
         v-if="!items.length"
@@ -272,15 +554,30 @@ onMounted(load);
         </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <StatusTag v-if="row.status" :group="statusGroupFor(row.type)" :value="row.status" size="small" />
+            <StatusTag v-if="row.status && statusGroupFor(row.type)" :group="statusGroupFor(row.type)" :value="row.status" size="small" />
+            <el-tag v-else-if="row.status" size="small" effect="light" :type="memoryStatusType(row.status)">
+              {{ memoryStatusText(row.status) }}
+            </el-tag>
             <span v-else class="muted">—</span>
           </template>
         </el-table-column>
         <el-table-column label="更新" width="150">
           <template #default="{ row }">{{ formatTime(row.updated_at) }}</template>
         </el-table-column>
-        <el-table-column label="打开" width="80">
+        <el-table-column label="操作" width="230">
           <template #default="{ row }">
+            <el-button v-if="rowEditable(row)" size="small" text type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button
+              v-if="rowEditable(row) && row.type === 'experience'"
+              size="small"
+              text
+              type="primary"
+              :loading="verifyingId === row.id"
+              @click="verifyRow(row)"
+            >
+              确认有效
+            </el-button>
+            <el-button v-if="rowEditable(row)" size="small" text type="warning" @click="retireRow(row)">退役</el-button>
             <el-button size="small" text type="primary" @click="goToItem(row)">打开</el-button>
           </template>
         </el-table-column>
@@ -364,6 +661,107 @@ onMounted(load);
       <template #footer>
         <el-button @click="policyDialog = false">取消</el-button>
         <el-button type="primary" :loading="policySubmitting" @click="submitPolicy">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="editorDialog"
+      :title="editorTitle"
+      width="640px"
+      :close-on-click-modal="false"
+      v-loading="editorLoading"
+    >
+      <el-form v-if="editableType === 'domain_knowledge'" label-width="80px">
+        <el-form-item label="主题" required>
+          <el-input v-model="editorForm.topic" placeholder="这条知识属于哪个主题，如「雨水情库」" />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-select v-model="editorForm.kind" style="width: 100%">
+            <el-option
+              v-for="one in DOMAIN_KIND_OPTIONS"
+              :key="one.value"
+              :label="one.label"
+              :value="one.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="讲什么" required>
+          <el-input
+            v-model="editorForm.statement"
+            type="textarea"
+            :rows="3"
+            placeholder="一句话说清这条知识本身是什么"
+          />
+        </el-form-item>
+        <el-form-item label="依据">
+          <el-input
+            v-model="editorForm.rationale"
+            type="textarea"
+            :rows="3"
+            placeholder="标准条款号、现场调研结论、为什么这么定"
+          />
+        </el-form-item>
+        <el-form-item label="范围">
+          <el-select v-model="editorForm.scope" style="width: 100%">
+            <el-option
+              v-for="one in SCOPE_OPTIONS"
+              :key="one.value"
+              :label="one.label"
+              :value="one.value"
+            />
+          </el-select>
+          <div class="muted">项目内优先读；团队共享要至少 2 个项目验证过；行业通用才写行业</div>
+        </el-form-item>
+      </el-form>
+
+      <el-form v-else label-width="80px">
+        <el-form-item label="标题" required>
+          <el-input v-model="editorForm.title" placeholder="一句话说清这条经验讲什么" />
+        </el-form-item>
+        <el-form-item label="结论" required>
+          <el-input
+            v-model="editorForm.lesson"
+            type="textarea"
+            :rows="3"
+            placeholder="下次该怎么做"
+          />
+        </el-form-item>
+        <el-form-item label="探索过程">
+          <el-input
+            v-model="editorForm.exploration"
+            type="textarea"
+            :rows="3"
+            placeholder="试过什么、碰了什么壁、关键转折点"
+          />
+        </el-form-item>
+        <el-form-item label="类别">
+          <el-select v-model="editorForm.category" style="width: 100%">
+            <el-option
+              v-for="one in EXPERIENCE_CATEGORY_OPTIONS"
+              :key="one.value"
+              :label="one.label"
+              :value="one.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="范围">
+          <el-select v-model="editorForm.scope" style="width: 100%">
+            <el-option
+              v-for="one in SCOPE_OPTIONS"
+              :key="one.value"
+              :label="one.label"
+              :value="one.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="标签">
+          <el-input v-model="editorForm.tags" placeholder="多个标签用逗号分隔，如：构建, 部署" />
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button @click="editorDialog = false">取消</el-button>
+        <el-button type="primary" :loading="editorSaving" @click="submitEditor">保存</el-button>
       </template>
     </el-dialog>
   </div>
