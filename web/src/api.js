@@ -471,6 +471,20 @@ export const api = {
   exportMemory: (query) => request('GET', `/memory/export${queryString(query)}`),
   archiveMemory: (input) => request('POST', '/memory/archive', input),
 
+  // L4 领域知识：/memory/layer-items 只给摘要（标题截断、类型是文案），编辑前取全量字段
+  getDomainKnowledge: (id) =>
+    request('GET', `/domain-knowledge-objects/${encodeURIComponent(id)}`),
+  createDomainKnowledge: (input) => request('POST', '/domain-knowledge-objects', input),
+  updateDomainKnowledge: (id, input) =>
+    request('PATCH', `/domain-knowledge-objects/${encodeURIComponent(id)}`, input),
+
+  // L6 项目经验：退役走 PATCH status=retired（保留历史），不删行
+  getExperience: (id) => request('GET', `/experiences/${encodeURIComponent(id)}`),
+  createExperience: (input) => request('POST', '/experiences', input),
+  updateExperience: (id, input) =>
+    request('PATCH', `/experiences/${encodeURIComponent(id)}`, input),
+  verifyExperience: (id) => request('POST', `/experiences/${encodeURIComponent(id)}/verify`, {}),
+
   // L3 项目决策记忆：/memory/layer-items 不返回这一层，走独立接口
   listDecisionMemories: (query) => request('GET', `/decision-memories${queryString(query)}`),
   createDecisionMemory: (input) => request('POST', '/decision-memories', input),
