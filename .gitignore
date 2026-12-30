@@ -29,3 +29,6 @@ agent/
 certs/
 *.pem
 !docs/**/*.pem
+
+# ¡Ÿ ±»’÷æ
+.comfy.log
