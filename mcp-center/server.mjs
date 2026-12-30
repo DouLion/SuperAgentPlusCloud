@@ -2163,6 +2163,141 @@ const TOOLS = [
     },
   },
   {
+    name: 'sap_create_experience',
+    description: [
+      '写一条项目经验（L6）：踩过的坑、可复用的模式、被否掉的方案。',
+      '这是「怎么摸清楚的」，不是「现在是什么」——现在是什么走 sap_create_requirement / 主干。',
+      'category：pitfall 踩坑 / pattern 可复用模式 / rejected 被否方案 / discovery 探查结论 / other。',
+      'scope：project 只在这个项目有用（默认）/ platform 平台侧资产跨项目共享 / team 至少 2 项目验证过 / industry 行业通用。',
+      '写之前先 sap_search_experiences 查重，别写第二条一样的东西。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        title: { type: 'string', description: '一句话标题，必填' },
+        lesson: { type: 'string', description: '结论：下次该怎么做，必填' },
+        exploration: { type: 'string', description: '探索过程：试过什么、碰了什么壁、关键转折点' },
+        category: { type: 'string', description: 'pitfall / pattern / rejected / discovery / other，默认 pitfall' },
+        scope: { type: 'string', description: 'project / platform / team / industry，默认 project' },
+        rejected: { type: 'array', items: { type: 'string' }, description: '被否掉的方案及原因' },
+        source_refs: { type: 'array', items: { type: 'string' }, description: '证据：commit、文件、任务 ID' },
+        tags: { type: 'array', items: { type: 'string' }, description: '标签，便于检索' },
+      },
+      required: ['project_id', 'title', 'lesson'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const projectId = requireString(args, 'project_id');
+      const title = requireString(args, 'title');
+      const lesson = requireString(args, 'lesson');
+      return postWrite(
+        ctx,
+        '/experiences',
+        {
+          project_id: projectId,
+          title,
+          lesson,
+          exploration: optionalString(args, 'exploration'),
+          category: optionalString(args, 'category'),
+          scope: optionalString(args, 'scope'),
+          rejected: optionalStringArray(args, 'rejected'),
+          source_refs: optionalStringArray(args, 'source_refs'),
+          tags: optionalStringArray(args, 'tags'),
+          created_by: actor,
+        },
+        args,
+      );
+    },
+  },
+  {
+    name: 'sap_search_experiences',
+    description: [
+      '检索项目经验（L6）：命中标题、结论、探索过程、标签都算。',
+      '下次遇到同类问题先查这里，看上次是怎么摸清楚的。只读。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: { type: 'string', description: '关键词；留空则按其他条件列出' },
+        project_id: { type: 'string', description: '限定项目；不填则跨平台搜' },
+        scope: { type: 'string', description: 'project / platform / team / industry' },
+        category: { type: 'string', description: 'pitfall / pattern / rejected / discovery / other' },
+        tag: { type: 'string', description: '按标签精确过滤' },
+        limit: { type: 'integer', description: '返回条数上限，默认 20，最大 50' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const q = optionalString(args, 'q');
+      const projectId = optionalString(args, 'project_id');
+      const scope = optionalString(args, 'scope');
+      const category = optionalString(args, 'category');
+      const tag = optionalString(args, 'tag');
+      const limit = optionalInt(args, 'limit') || 20;
+      const params = {};
+      if (q) params.q = q;
+      if (projectId) params.project_id = projectId;
+      if (scope) params.scope = scope;
+      if (category) params.category = category;
+      if (tag) params.tag = tag;
+      params.limit = limit;
+      const payload = await centerData({
+        method: 'GET',
+        path: '/experiences',
+        query: params,
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capListPayload(payload, { limit, offset: 0 });
+    },
+  },
+  {
+    name: 'sap_update_experience',
+    description: [
+      '改一条项目经验：补探索过程、改结论、加证据、改状态（active/superseded/retired）。',
+      '被新经验替代时：写新的一条，把旧的 status 改成 superseded 并填 superseded_by。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        experience_id: { type: 'string', description: '经验 ID（exp_…），必填' },
+        title: { type: 'string' },
+        lesson: { type: 'string' },
+        exploration: { type: 'string' },
+        scope: { type: 'string' },
+        category: { type: 'string' },
+        rejected: { type: 'array', items: { type: 'string' } },
+        source_refs: { type: 'array', items: { type: 'string' } },
+        tags: { type: 'array', items: { type: 'string' } },
+        status: { type: 'string', description: 'active / superseded / retired' },
+        superseded_by: { type: 'string', description: '替代它的经验 ID' },
+      },
+      required: ['experience_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      requireWriteAuth(ctx.config, args);
+      const id = requireString(args, 'experience_id');
+      const body = {};
+      for (const key of ['title', 'lesson', 'exploration', 'scope', 'category', 'status', 'superseded_by']) {
+        const v = optionalString(args, key);
+        if (v !== undefined) body[key] = v;
+      }
+      for (const key of ['rejected', 'source_refs', 'tags']) {
+        const v = optionalStringArray(args, key);
+        if (v !== undefined) body[key] = v;
+      }
+      return patchWrite(ctx, `/experiences/${encodeURIComponent(id)}`, body, args);
+    },
+  },
+  {
     name: 'server_run_script',
     description: [
       '写一段脚本（python / node / bash）保存成文件并运行，返回输出与脚本路径。',

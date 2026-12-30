@@ -1304,3 +1304,40 @@ CREATE INDEX IF NOT EXISTS idx_ai_behaviors_scope
   ON ai_behaviors (scope, project_id, status);
 CREATE INDEX IF NOT EXISTS idx_ai_behaviors_default
   ON ai_behaviors (scope, project_id, is_default);
+
+-- L6 项目经验：踩过的坑、可复用的模式、被否掉的方案。
+-- 跟 L5（trunk_items）分开：L5 是「现在有效的事实」，L6 是「怎么摸清楚的」。
+CREATE TABLE IF NOT EXISTS experiences (
+  experience_id TEXT PRIMARY KEY,
+  project_id    TEXT NOT NULL REFERENCES projects (project_id),
+  -- project：只在这个项目里有用
+  -- team：至少 2 个项目验证过
+  -- industry：行业通用
+  scope         TEXT NOT NULL DEFAULT 'project'
+                CHECK (scope IN ('platform', 'team', 'industry', 'project')),
+  category      TEXT NOT NULL DEFAULT 'pitfall'
+                CHECK (category IN ('pitfall', 'pattern', 'rejected', 'discovery', 'other')),
+  title         TEXT NOT NULL,
+  -- 怎么摸清楚的：试过什么、碰了什么壁、关键转折点
+  exploration   TEXT,
+  -- 结论：下次该怎么做
+  lesson        TEXT NOT NULL,
+  -- 被否掉的方案及原因
+  rejected      TEXT NOT NULL DEFAULT '[]',
+  -- 证据：commit、文件、测试、任务
+  source_refs   TEXT NOT NULL DEFAULT '[]',
+  tags          TEXT NOT NULL DEFAULT '[]',
+  status        TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'superseded', 'retired')),
+  superseded_by TEXT,
+  created_by    TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_experiences_project
+  ON experiences (project_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_experiences_scope
+  ON experiences (scope, status);
+CREATE INDEX IF NOT EXISTS idx_experiences_category
+  ON experiences (category, status);

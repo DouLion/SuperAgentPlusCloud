@@ -64,6 +64,7 @@ import { ROUTES as FEATURE_ROUTES } from './routes/features.mjs';
 import { ROUTES as AUTOMATION_ROUTES } from './routes/automation.mjs';
 import { RELAY_ROUTES } from './routes/relay.mjs';
 import { behaviorRoutes } from './routes/behaviors.mjs';
+import { experienceRoutes } from './routes/experiences.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
   PROTOCOL_VERSION_HEADER,
@@ -140,6 +141,7 @@ export function matchRoute(routeList, method, pathname) {
 export const ROUTES = [
   { method: 'GET', pattern: '/healthz', handler: () => ({ ok: true }) },
   ...behaviorRoutes,
+  ...experienceRoutes,
   ...PROJECT_ROUTES,
   ...TRUNK_ROUTES,
   ...CHANGE_ROUTES,
