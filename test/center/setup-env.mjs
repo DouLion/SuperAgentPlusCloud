@@ -5,11 +5,12 @@
 // setSettingsProvider 读它，和线上读数据库是同一条路径。
 import { setSettingsProvider } from '../../center/src/config.mjs';
 
-// 全量测试跑在真实 PostgreSQL 上：SQLite 全绿不代表 PG 正确，方言转换、布尔类型、
-// CHECK 约束命名这几处都只在真实 PG 上暴露过问题（见 docs/数据库适配层.md §4、§6）。
-// openStoreAsync 收到 os.tmpdir() 下的路径时，会把它映射成该库里的隔离 schema。
-// 显式设成空串（SAP_TEST_PG_URL=""）可回退到本地 SQLite 临时库。
-process.env.SAP_TEST_PG_URL ??= 'postgres://sap:sap@127.0.0.1:5433/sap_test';
+// 测试可以跑在真实 PostgreSQL 上（`npm run test:pg`）：SQLite 全绿不代表 PG 正确，
+// 方言转换、布尔类型、CHECK 约束命名这几处都只在真实 PG 上暴露过问题
+// （见 docs/数据库适配层.md §4、§6）。设了 SAP_TEST_PG_URL 时，openStoreAsync 收到
+// os.tmpdir() 下的路径会映射成该库里的隔离 schema。
+// 默认不设：`npm test` 走本地 SQLite 临时库（约 1 分钟），PG 全量要十几分钟，不适合日常跑。
+// 想强制回退 SQLite：SAP_TEST_PG_URL=""。
 
 /** 测试用的配置对象；测试直接改它，改完立即生效。 */
 export const testSettings = {
