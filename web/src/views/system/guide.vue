@@ -23,11 +23,7 @@ async function load() {
   }
 }
 
-const serverBlock = computed(() => {
-  const s = guide.value?.client?.server;
-  if (!s) return '';
-  return `${s.command} ${s.args.join(' ')}`;
-});
+const serverUrl = computed(() => guide.value?.client?.server?.url || '');
 
 async function copy(text, label) {
   const ok = await copyText(text);
@@ -62,16 +58,16 @@ onMounted(load);
 
             <div class="panel">
               <div class="panel__head">
-                <span class="panel__title">MCP server 配置</span>
-                <el-button size="small" text @click="copy(serverBlock, '命令')">复制命令</el-button>
+                <span class="panel__title">MCP 端点</span>
+                <el-button size="small" text @click="copy(serverUrl, '地址')">复制地址</el-button>
               </div>
-              <pre class="code">{{ serverBlock }}</pre>
+              <pre class="code">{{ serverUrl }}</pre>
               <p class="muted">{{ guide.client.server.note }}</p>
             </div>
 
             <div class="panel">
-              <div class="panel__head"><span class="panel__title">环境变量</span></div>
-              <div v-for="(v, k) in guide.client.env" :key="k" class="kv">
+              <div class="panel__head"><span class="panel__title">请求头</span></div>
+              <div v-for="(v, k) in guide.client.server.headers" :key="k" class="kv">
                 <code>{{ k }}</code>
                 <span class="muted">{{ v }}</span>
               </div>

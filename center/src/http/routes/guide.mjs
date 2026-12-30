@@ -9,41 +9,41 @@
 
 const GUIDE_VERSION = '2026-12-30';
 
-/** 给 AI 客户端的接入信息（精确命令，可直接复制）。 */
+/** 给 AI 客户端的接入信息（一个 URL 就够，不用装 node、不用源码）。 */
 function clientGuide(baseUrl) {
   return {
     title: '给 AI 客户端（MCP 接入）',
-    summary: '这是一个 MCP stdio server，任何支持 MCP 的客户端都能接。',
+    summary: '这是一个 MCP over HTTP 端点。只要一个 URL，不用装 node、不用源码、不用在本地跑进程。',
     server: {
-      name: 'sap_center',
-      command: 'node',
-      args: ['<SAP 源码路径>/mcp-center/server.mjs'],
-      note: '命令用 node 的绝对路径更稳（部分客户端不认 PATH）。参数是 mcp-center/server.mjs 的绝对路径。',
+      type: 'http',
+      url: `${baseUrl}/sap-cloud/api/mcp`,
+      headers: {
+        Authorization: 'Bearer <token>',
+      },
+      note: '把 url 和 headers 原样填进客户端的 MCP 配置。不支持 HTTP 传输的老客户端才需要 stdio 方式（要 node 和源码，不推荐）。',
     },
     env: {
-      CENTER_URL: `${baseUrl}/sap-cloud/api`,
-      SAP_AUTH_TOKEN: '可选。设置后所有请求带 Bearer；不设置则从 token 文件读。',
-      note: '凭据优先从环境变量 SAP_AUTH_TOKEN 读，没有则依次找 SAP_AUTH_TOKEN_FILE、~/.sap/token、~/sap-token。',
+      note: 'HTTP 方式下凭据走 Authorization 头，不需要环境变量。',
     },
     clients: [
       {
         name: 'DeepSeek Harness',
-        config: 'profile 的 cordis.patch.yml 里加 mcp-client 插件，serverName=sap_center、transport=stdio、command=node 绝对路径、args=[mcp-center/server.mjs 绝对路径]',
+        config: 'profile 的 cordis.patch.yml 里加 mcp-client：transport=http、url=http://192.168.0.7:8787/sap-cloud/api/mcp、headers.Authorization=Bearer <token>',
       },
       {
         name: 'Hermes Agent',
-        config: '「02 配置」→「MCP /mcp」→「添加服务」→ 传输方式选 stdio → 名称 sap_center、命令 node 绝对路径、参数 server.mjs 绝对路径',
+        config: '「02 配置」→「MCP /mcp」→「添加服务」→ 传输方式选「HTTP / SSE（远程服务）」→ 名称 sap_center、URL 填 http://192.168.0.7:8787/sap-cloud/api/mcp → 认证方式填 Bearer + token',
       },
       {
         name: 'Trae CN',
-        config: 'Ctrl+, → 左下角「MCP」→ 右上角「+ 添加」→「手动配置」，粘贴 JSON：{"mcpServers":{"sap_center":{"command":"<node 绝对路径>","args":["<server.mjs 绝对路径>"]}}}',
+        config: 'Ctrl+, → 左下角「MCP」→ 右上角「+ 添加」→「手动配置」，粘贴 JSON：{"mcpServers":{"sap_center":{"type":"http","url":"http://192.168.0.7:8787/sap-cloud/api/mcp","headers":{"Authorization":"Bearer <token>"}}}}',
       },
       {
         name: 'Alma',
-        config: '左下角「…」→「设置」→「MCP 服务器」→「+ 添加服务器」→ 名称 sap_center、Stdio、命令 node 绝对路径、参数 server.mjs 绝对路径',
+        config: '左下角「…」→「设置」→「MCP 服务器」→「+ 添加服务器」→ 选 Remote → 名称 sap_center、URL 填 http://192.168.0.7:8787/sap-cloud/api/mcp',
       },
     ],
-    first_step: '接完后先调 sap_me 验证身份。返回真人（actor_id + display_name）说明凭据通了；返回 401 AUTH_REQUIRED 说明凭据没传到。',
+    first_step: '接完后先调 sap_me 验证身份。返回真人（actor_id + display_name）说明凭据通了；返回 401 AUTH_REQUIRED 说明 token 没带上或已失效。',
   };
 }
 
