@@ -1,4 +1,4 @@
-﻿// 客户端帮助文本与命令清单。
+// 客户端帮助文本与命令清单。
 // 已实现：submit / decide / show / tasks / claim / release（T2/T3）；
 // deliver / review（T4）；change / impact（T5）；trunk（T6）；
 // advise / plan / impacts（T8，需 Center 配置模型）；
@@ -46,6 +46,7 @@ export const IMPLEMENTED_COMMANDS = [
   'fact',
   'task',
   'subscribe',
+  'requirement',
 ];
 
 /** 已规划命令清单，顺序即帮助展示顺序。 */
@@ -54,6 +55,16 @@ export const PLANNED_COMMANDS = [
     name: 'submit',
     usage: 'sap submit --project <id> --text <原文> [--kind bug|optimization|feature|direction|constraint] [--level L0..L4] [--reason ...] [--source ...] [--author <名字>]',
     desc: '提交需求或问题（保留原文与来源引用，可标类型）',
+    implemented: true,
+  },
+  {
+    name: 'requirement',
+    usage:
+      'sap requirement create --project <项目ID|名称> --text <原文> '
+      + '[--kind issue|improvement|change] [--level L0..L4] [--reason ...] [--source ...] [--author <名字>] ｜ '
+      + 'sap requirement list --project <项目ID|名称> [--status <状态>] [--kind <类型>] '
+      + '[--q <关键词>] [--author <名字>] [--limit 20]',
+    desc: '在终端提需求、查需求；--project 可以直接写项目名称，不必记项目 ID',
     implemented: true,
   },
   {
