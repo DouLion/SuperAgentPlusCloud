@@ -50,6 +50,8 @@ export const ROUTES = [
       }
       const resolved = requireResolved(req, db);
       const viewer = resolved?.actor?.actor_id ?? null;
+      // 管理员对任何项目都有处置权；is_owner 一并置真，前端才显示「废弃 / 删除」入口。
+      const isAdmin = Boolean(resolved?.actor?.is_admin);
       if (viewer) query.viewer_actor_id = viewer;
 
       const projects = await listProjects(db, query);
@@ -68,7 +70,7 @@ export const ROUTES = [
         return {
           ...project,
           is_member: roles.length > 0,
-          is_owner: roles.includes('owner'),
+          is_owner: isAdmin || roles.includes('owner'),
           roles,
         };
       });
@@ -113,7 +115,7 @@ export const ROUTES = [
         return {
           ...project,
           is_member: roles.length > 0,
-          is_owner: roles.includes('owner'),
+          is_owner: Boolean(resolved?.actor?.is_admin) || roles.includes('owner'),
           roles,
         };
       }
