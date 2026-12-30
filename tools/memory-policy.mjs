@@ -13,7 +13,9 @@ const ROOT = path.resolve(HERE, '..');
 // 不是文档。docs/ 里只保留由它生成的表格。
 export const DEFAULT_POLICY_PATH = path.join(ROOT, 'center/src/db/memory-layers.json');
 export const TARGETS = [
-  path.join(ROOT, 'AGENTS.md'),
+  // 注：根 AGENTS.md 不在生成目标里。
+  // 按负责人要求，AGENTS.md 只保留索引（指向 sap_memory_layers），不内联具体分层表；
+  // 完整的分层表在下面两个文档里，由本工具维护。
   path.join(ROOT, 'docs/templates/project-AGENTS.md'),
   path.join(ROOT, 'docs/记忆分层与公共记忆治理.md'),
 ];

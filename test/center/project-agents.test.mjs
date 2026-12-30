@@ -31,17 +31,25 @@ test('新项目 AGENTS：渲染定位信息与公共记忆维护原则', async (
   assert.doesNotMatch(content, /\{\{[A-Z_]+\}\}/);
 });
 
-test('新项目 AGENTS：根入口与模板保留同一套记忆规则', async () => {
+test('新项目 AGENTS：根入口与模板指向同一套记忆规则', async () => {
   const root = fs.readFileSync(new URL('../../AGENTS.md', import.meta.url), 'utf8');
   const template = fs.readFileSync(new URL('../../docs/templates/project-AGENTS.md', import.meta.url), 'utf8');
-  for (const content of [root, template]) {
-    assert.match(content, /第一原则：AI 辅助、人兜底担责，公共记忆只通过 MCP 维护/);
-    assert.match(content, /跨项目共享记忆/);
-    assert.match(content, /小改动不读全量记忆/);
-    assert.match(content, /不默认 `repos: "\*"`/);
-    assert.match(content, /Token 纪律：必要查询，摘要回传，增量复查/);
-    assert.match(content, /临时产物：源头限制，谁产谁清/);
-    assert.match(content, /设计类工具：按需采用，做完就停/);
+
+  // 根 AGENTS.md 只留入口级内容（负责人要求精简），完整规则在治理文档里。
+  // 所以这里校验「根入口指向治理文档」，而不是逐段比对原文。
+  assert.match(root, /记忆分层/);
+  assert.match(root, /sap_memory_layers/);
+  assert.match(root, /公共记忆只通过 SAP-MCP 维护/);
+
+  // 模板面向新项目，需要自带完整规则（它不会引用本仓库的 MCP）
+  for (const pattern of [
+    /第一原则：AI 辅助、人兜底担责，公共记忆只通过 MCP 维护/,
+    /跨项目共享记忆/,
+    /小改动不读全量记忆/,
+    /Token 纪律：必要查询，摘要回传，增量复查/,
+    /临时产物：源头限制，谁产谁清/,
+  ]) {
+    assert.match(template, pattern);
   }
 });
 

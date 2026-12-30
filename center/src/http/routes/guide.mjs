@@ -7,6 +7,8 @@
 // 安全：这个路由不校验 token，所以**不能返回任何敏感信息**
 // （token 本身、数据库连接串、内部路径的明文）。只给「怎么接」和「有什么」。
 
+import { listToolMeta } from '../../../../mcp-center/server.mjs';
+
 const GUIDE_VERSION = '2026-12-30';
 
 /** 给 AI 客户端的接入信息（一个 URL 就够，不用装 node、不用源码）。 */
@@ -84,19 +86,61 @@ function humanGuide() {
 }
 
 /** 工具清单（按用途分组，只给名字和一句话）。 */
+/** 工具清单：从 mcp-center 的 listTools() 动态取，保证和实际能力一致。 */
 function toolGuide() {
+  let tools = [];
+  try {
+    tools = listToolMeta();
+  } catch {
+    tools = [];
+  }
+
+  const items = tools.map((tool) => ({
+    name: tool.name,
+    write: tool.write === true,
+    summary: tool.summary,
+  }));
+
+  // 按用途分组：看名字前缀归类
+  const groupOf = (name) => {
+    if (/^(sap_me|sap_bootstrap|sap_health|sap_task_workflow|sap_capabilities)$/.test(name)) return '身份与开工';
+    if (/^(sap_create_requirement|sap_create_task|sap_quick_change|sap_create_feedback)$/.test(name)) return '需求与反馈';
+    if (/^(sap_claim|sap_my_tasks|sap_submit|sap_review|sap_add_comment|sap_review_context|sap_list_comments|sap_submission_patch)$/.test(name)) return '任务执行';
+    if (/^(sap_begin_task|sap_check_overlap|sap_yield_task|sap_list_task_intents)$/.test(name)) return '协作（MPAC）';
+    if (/^(sap_create_experience|sap_create_decision|sap_create_domain_knowledge|sap_update_experience|sap_update_decision|sap_update_domain_knowledge|sap_verify_experience|sap_list_stale_experiences)$/.test(name)) return '记忆写入';
+    if (/^(sap_search|sap_search_experiences|sap_search_decisions|sap_search_domain_knowledge|sap_project_context|sap_task_context|sap_today|sap_my_tasks|sap_memory_health|sap_memory_layers|sap_conventions|sap_domain_knowledge|sap_glossary|sap_models)$/.test(name)) return '记忆检索';
+    if (/^(sap_db_|fs_|server_)/.test(name)) return '数据与执行';
+    return '其他';
+  };
+
+  const order = [
+    '身份与开工',
+    '需求与反馈',
+    '任务执行',
+    '协作（MPAC）',
+    '记忆写入',
+    '记忆检索',
+    '数据与执行',
+    '其他',
+  ];
+
+  const buckets = new Map(order.map((one) => [one, []]));
+  for (const item of items) {
+    const key = groupOf(item.name);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(item);
+  }
+
+  const groups = order
+    .filter((one) => (buckets.get(one) || []).length > 0)
+    .map((one) => ({ group: one, tools: buckets.get(one) }));
+
   return {
     title: '有哪些工具',
-    groups: [
-      { group: '身份与开工', tools: ['sap_me（我是谁）', 'sap_bootstrap（开工包）', 'sap_task_workflow（四步模板）', 'sap_health（健康检查）'] },
-      { group: '需求与评估', tools: ['sap_create_requirement', 'sap_create_task', 'sap_quick_change（一条完成需求→评估→决定→任务）'] },
-      { group: '任务执行', tools: ['sap_claim（认领）', 'sap_my_tasks（我的任务）', 'sap_submit（提交成果）', 'sap_review（评审）', 'sap_add_comment（评论）'] },
-      { group: '协作（MPAC）', tools: ['sap_begin_task（开工公告）', 'sap_check_overlap（冲突检查）', 'sap_yield_task（释放）', 'sap_list_task_intents（当前活跃意图）'] },
-      { group: '记忆写入', tools: ['sap_create_experience（L6 经验）', 'sap_create_decision（L3 决策）', 'sap_create_domain_knowledge（L4 领域知识）', 'sap_update_experience（改经验）'] },
-      { group: '记忆检索', tools: ['sap_search（全局搜索）', 'sap_search_experiences', 'sap_search_decisions', 'sap_search_domain_knowledge', 'sap_project_context（项目上下文）', 'sap_task_context（任务上下文）'] },
-      { group: '反馈与治理', tools: ['sap_create_feedback（反馈）', 'sap_review_context（评审前拉齐）', 'sap_memory_health（记忆健康）'] },
-    ],
-    note: '完整清单调 sap_capabilities 拿，返回每个工具的名字、描述、是否写操作。',
+    total: items.length,
+    write_count: items.filter((one) => one.write).length,
+    groups,
+    note: '这份清单是实时的（从 mcp-center 的 listTools() 读），新增工具后自动出现。调 sap_capabilities 也能拿完整字段。',
   };
 }
 

@@ -2878,6 +2878,18 @@ export function listTools() {
   }));
 }
 
+/**
+ * 工具元信息（含 write 标记），给页面/指引展示用。
+ * MCP 协议本身不需要 write 字段，所以 listTools 不带它。
+ */
+export function listToolMeta() {
+  return TOOLS.map(({ name, description, write }) => ({
+    name,
+    write: write === true,
+    summary: String(description || '').split('\n')[0].slice(0, 120),
+  }));
+}
+
 /* ── 直连数据库（只读） ───────────────────────────────────────────── */
 
 /**
