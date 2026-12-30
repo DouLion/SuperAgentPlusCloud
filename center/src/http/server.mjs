@@ -66,6 +66,7 @@ import { ROUTES as AUTOMATION_ROUTES } from './routes/automation.mjs';
 import { RELAY_ROUTES } from './routes/relay.mjs';
 import { behaviorRoutes } from './routes/behaviors.mjs';
 import { experienceRoutes } from './routes/experiences.mjs';
+import { mpacRoutes } from './routes/mpac.mjs';
 import { ROUTES as DECISION_MEMORY_ROUTES } from './routes/decision-memories.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
@@ -144,6 +145,7 @@ export const ROUTES = [
   { method: 'GET', pattern: '/healthz', handler: () => ({ ok: true }) },
   ...behaviorRoutes,
   ...experienceRoutes,
+  ...mpacRoutes,
   ...PROJECT_ROUTES,
   ...TRUNK_ROUTES,
   ...CHANGE_ROUTES,

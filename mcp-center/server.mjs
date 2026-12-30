@@ -2679,6 +2679,146 @@ const TOOLS = [
     },
   },
   {
+    name: 'sap_begin_task',
+    description: [
+      '开工公告（MPAC begin_task）：告诉别人你要在哪个工作区、改哪些文件、做什么。',
+      '同一工作区下同一主体的旧意图会自动释放，不会堆一堆。',
+      '流程：先 sap_begin_task → 再 sap_check_overlap 查冲突 → 干活 → sap_yield_task 释放。',
+      '文件范围写清楚，别人才知道你在动什么。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        workspace_dir: { type: 'string', description: '工作区绝对路径，必填（如 D:/work/SuperAgentPlusCloud）' },
+        goal: { type: 'string', description: '这次要做什么，必填' },
+        task_id: { type: 'string', description: '关联的任务 ID（task_…），可空' },
+        file_scope: { type: 'array', items: { type: 'string' }, description: '要改的文件（相对工作区），如 ["center/src/db/mpac.mjs"]' },
+        actor_id: { type: 'string', description: '主体；缺省用 SAP_ACTOR_ID' },
+        lease_ms: { type: 'integer', description: '租约毫秒，默认 1800000（30 分钟）' },
+      },
+      required: ['project_id', 'workspace_dir', 'goal'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const body = {
+        project_id: requireString(args, 'project_id'),
+        workspace_dir: requireString(args, 'workspace_dir'),
+        goal: requireString(args, 'goal'),
+        actor_id: actor,
+      };
+      const taskId = optionalString(args, 'task_id');
+      if (taskId) body.task_id = taskId;
+      const scope = optionalStringArray(args, 'file_scope');
+      if (scope) body.file_scope = scope;
+      const lease = optionalInt(args, 'lease_ms');
+      if (lease) body.lease_ms = lease;
+      return postWrite(ctx, '/mpac/begin', body, args);
+    },
+  },
+  {
+    name: 'sap_check_overlap',
+    description: [
+      '冲突检查（MPAC check_overlap）：给定文件列表，看同一工作区里有没有别人在改同样的文件。',
+      '开工前必调。返回 overlaps 数组，每条含对方的 goal 和重叠文件。',
+      'overlaps 为空表示没有冲突，可以直接开工。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspace_dir: { type: 'string', description: '工作区绝对路径，必填' },
+        file_scope: { type: 'array', items: { type: 'string' }, description: '要改的文件列表，必填' },
+        exclude_intent: { type: 'string', description: '排除自己的意图 ID（begin_task 返回的）' },
+      },
+      required: ['workspace_dir', 'file_scope'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const body = {
+        workspace_dir: requireString(args, 'workspace_dir'),
+        file_scope: optionalStringArray(args, 'file_scope') || [],
+      };
+      const exclude = optionalString(args, 'exclude_intent');
+      if (exclude) body.exclude_intent = exclude;
+      const payload = await centerData({
+        method: 'POST',
+        path: '/mpac/check-overlap',
+        body,
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+        token: ctx.config.token,
+        actorId: ctx.config.actorId,
+      });
+      return { overlaps: payload.overlaps || [], checked: payload.checked ?? 0, has_conflict: (payload.overlaps || []).length > 0 };
+    },
+  },
+  {
+    name: 'sap_yield_task',
+    description: [
+      '释放任务意图（MPAC yield_task）：干完了或不做之后调，把工作区让出来。',
+      '不调的话意图会一直 active 到租约过期（默认 30 分钟），别人会以为你还在改。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        intent_id: { type: 'string', description: '意图 ID（int_…），必填' },
+        reason: { type: 'string', description: '释放原因（可空）' },
+      },
+      required: ['intent_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      requireWriteAuth(ctx.config, args);
+      const id = requireString(args, 'intent_id');
+      const body = {};
+      const reason = optionalString(args, 'reason');
+      if (reason) body.reason = reason;
+      return postWrite(ctx, `/mpac/intents/${encodeURIComponent(id)}/yield`, body, args);
+    },
+  },
+  {
+    name: 'sap_list_task_intents',
+    description: [
+      '列出当前活跃的任务意图（MPAC）：谁在哪个工作区、改哪些文件、做什么。',
+      '开工前先看一眼，知道有没有人已经在改你要动的文件。只读。。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '限定项目' },
+        workspace_dir: { type: 'string', description: '限定工作区' },
+        actor_id: { type: 'string', description: '限定主体' },
+        status: { type: 'string', description: '状态过滤，默认 active' },
+        limit: { type: 'integer', description: '返回条数上限，默认 50' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const params = {};
+      for (const key of ['project_id', 'workspace_dir', 'actor_id', 'status']) {
+        const v = optionalString(args, key);
+        if (v) params[key] = v;
+      }
+      const limit = optionalInt(args, 'limit') || 50;
+      params.limit = limit;
+      const payload = await centerData({
+        method: 'GET',
+        path: '/mpac/intents',
+        query: params,
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capListPayload(payload, { limit, offset: 0 });
+    },
+  },
+  {
     name: 'server_run_script',
     description: [
       '写一段脚本（python / node / bash）保存成文件并运行，返回输出与脚本路径。',

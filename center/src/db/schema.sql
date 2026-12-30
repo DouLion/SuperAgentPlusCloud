@@ -1441,3 +1441,31 @@ CREATE INDEX IF NOT EXISTS idx_domain_knowledge_topic
   ON domain_knowledge (project_id, topic, status);
 CREATE INDEX IF NOT EXISTS idx_domain_knowledge_scope
   ON domain_knowledge (project_id, scope, status);
+
+-- L2 协作记忆（MPAC）：任务意图、文件范围、冲突检测、当前参与者。
+-- 解决的问题：两个人同时改一个文件，谁都不知道对方在改。
+-- 流程：begin_task 公告意图 → check_overlap 查冲突 → 干活 → submit_change 提交 → yield_task 释放
+CREATE TABLE IF NOT EXISTS task_intents (
+  intent_id     TEXT PRIMARY KEY,
+  project_id    TEXT NOT NULL REFERENCES projects (project_id),
+  task_id       TEXT,
+  actor_id      TEXT NOT NULL,
+  workspace_dir TEXT NOT NULL,
+  goal          TEXT NOT NULL,
+  file_scope    TEXT NOT NULL DEFAULT '[]',
+  status        TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'yielded', 'cancelled', 'expired')),
+  begun_at      TEXT NOT NULL,
+  yielded_at    TEXT,
+  yield_reason  TEXT,
+  lease_expires_at TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_task_intents_project
+  ON task_intents (project_id, status, begun_at);
+CREATE INDEX IF NOT EXISTS idx_task_intents_actor
+  ON task_intents (actor_id, status);
+CREATE INDEX IF NOT EXISTS idx_task_intents_workspace
+  ON task_intents (workspace_dir, status);
