@@ -11,6 +11,7 @@
 //   · 迁移必须幂等：同一个库反复执行不报错、不重复加列、不重复建约束。
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDialect, createDialectAsync, createSyncDialect, parseDbConfig } from './dialect.mjs';
@@ -427,7 +428,7 @@ function ensureImpactSourceColumnsLegacy(db) {
  * @param {object} db SQLite 方言实例
  * @returns {object} 同一个 db
  */
-export function migrateSync(db) {
+export function migrateSync(db, options = {}) {
   const handle = db;
   const schema = readSchema();
 
@@ -453,6 +454,16 @@ export function migrateSync(db) {
   }
 
   // 2) 增量补列（旧库安全阀）。
+  // 全新库：schema.sql 已是最新结构，增量补列/约束升级只对旧库有意义。
+  // 隔离测试库走 fresh，避免每个测试文件都跑几十次元数据查询。
+  if (options.fresh) {
+    // 全新库：schema.sql 已是最新结构，只有历史上「靠迁移补列」的那批要补
+    // （schema.sql 里没有、但业务代码会写的列）。改完这里请同步跑一次
+    // 「full 迁移 vs fresh 迁移」的列对比，确认没有遗漏。
+    for (const [table, column] of ACTOR_TYPE_COLUMNS) ensureColumn(handle, table, column, 'TEXT');
+    return handle;
+  }
+
   ensureColumn(handle, 'requirements', 'final_level', 'TEXT');
   ensureColumn(handle, 'requirements', 'kind', "TEXT NOT NULL DEFAULT 'other'");
   for (const [column, type] of [
@@ -559,12 +570,12 @@ export function migrateSync(db) {
  * @param {object} db 方言实例（openStore / openStoreAsync 返回的那个）
  * @returns {Promise<object>} 同一个 db
  */
-export async function migrate(db = null) {
+export async function migrate(db = null, options = {}) {
   const handle = db ?? (await openStoreAsync());
   // SQLite 与「同步桥接」的 PG 都走同步路径：
   // 桥接实例的 prepare/get/all/run 与 listColumns 都是同步的，和 SQLite 形状一致。
   if (handle.type === 'sqlite' || handle.bridged) {
-    migrateSync(handle);
+    migrateSync(handle, options);
     return handle;
   }
 
@@ -708,7 +719,58 @@ export function openStore(dbPath = DEFAULT_DB_PATH, options = {}) {
  * @param {{type?: string, readOnly?: boolean, migrate?: boolean}} [options]
  * @returns {Promise<object>} 方言外观对象
  */
+/**
+ * 测试模式：设置了 SAP_TEST_PG_URL 时，把 `os.tmpdir()` 下的「临时 SQLite 文件路径」
+ * 映射成 PostgreSQL 的隔离 schema（每次 DROP + CREATE 同名 schema）。
+ *
+ * 目的：让全量测试跑在真实 PostgreSQL 上，而不是只验 SQLite。SQLite 全绿不代表 PG 正确：
+ * 方言转换、布尔类型、CHECK 约束命名这几处都只在真实 PG 上暴露过问题（见 docs/数据库适配层.md §4）。
+ *
+ * 生产路径不受影响：不设该变量时行为与从前完全一致。
+ * @param {string} target openStoreAsync 收到的目标（路径或连接串）
+ * @returns {Promise<object|null>} PG 方言实例；不启用测试模式时返回 null
+ */
+async function openTestSchema(target) {
+  const base = process.env.SAP_TEST_PG_URL;
+  if (!base || typeof target !== 'string') return null;
+  if (!target.startsWith(os.tmpdir())) return null;
+
+  // 去掉临时文件名尾部的 -<pid>-<时间戳>，让同一个测试文件每次复用同一个 schema。
+  const leaf = path.basename(target, path.extname(target))
+    .toLowerCase()
+    .replace(/(-\d+)+$/, '')
+    .replace(/[^a-z0-9_]/g, '_');
+  const schema = `sap_test_${leaf.slice(0, 48)}`;
+  const admin = await createDialectAsync({ type: 'postgres', connectionString: base });
+  await admin.exec(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+  await admin.exec(`CREATE SCHEMA "${schema}"`);
+  await admin.close();
+
+  // search_path 走连接参数，业务 SQL 里的 current_schema() 等查询也跟着落到该 schema。
+  const url = `${base}?options=${encodeURIComponent(`-c search_path=${schema}`)}`;
+  const dialect = await createSyncDialect({ type: 'postgres', connectionString: url });
+  dialect.dialect = dialect;
+  dialect.migrationLog = [];
+  await migrate(dialect, { fresh: true });
+
+  // 测试结束由 close() 清理 schema；测试中途失败时，下次跑同名 schema 会先 DROP 再建。
+  const originalClose = dialect.close.bind(dialect);
+  dialect.close = () => {
+    try {
+      dialect.exec('SET search_path TO public');
+      dialect.exec(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    } catch {
+      // 清理失败不影响测试结论
+    }
+    return originalClose();
+  };
+
+  return dialect;
+}
+
 export async function openStoreAsync(dbPath = DEFAULT_DB_PATH, options = {}) {
+  const testSchema = await openTestSchema(dbPath);
+  if (testSchema) return testSchema;
   const config = typeof dbPath === 'object' && dbPath !== null
     ? { ...dbPath, type: dbPath.type ?? options.type }
     : parseDbConfig(dbPath, options);
