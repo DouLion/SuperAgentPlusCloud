@@ -190,7 +190,7 @@ export const ROUTES = [
   {
     method: 'DELETE',
     pattern: '/projects/:id',
-    handler: async ({ params, body, db, req }) => {
+    handler: async ({ params, body, db, req, url }) => {
       const auth = assertCan(db, req, 'project.update', { project_id: params.id });
       const actorId = auth.actor?.actor_id ?? null;
       // 删除比改配置更重：只有管理员或项目 owner 能做。
@@ -204,7 +204,30 @@ export const ROUTES = [
           );
         }
       }
-      return deleteProject(db, params.id, actorId ?? 'system');
+
+      // force：连带清掉项目里的需求、任务、主干条目及其决定与评审（不可恢复）。
+      // 必须在 query 或 body 里原样回填项目名称，避免误点一下就把历史删了。
+      const payload = body ?? {};
+      const force = ['1', 'true'].includes(url.searchParams.get('force'))
+        || payload.force === true || payload.force === '1';
+      if (force) {
+        const existing = getProject(db, params.id);
+        if (!existing) {
+          throw codedError('PROJECT_NOT_FOUND', `项目不存在：${params.id}`, 404);
+        }
+        const confirmName = String(
+          url.searchParams.get('confirm') ?? payload.confirm ?? '',
+        ).trim();
+        if (confirmName !== existing.name) {
+          throw codedError(
+            'PROJECT_DELETE_CONFIRM_REQUIRED',
+            `连带删除需要回填项目名称「${existing.name}」，请填写后重试`,
+            400,
+          );
+        }
+      }
+
+      return deleteProject(db, params.id, actorId ?? 'system', { force });
     },
   },
 ];

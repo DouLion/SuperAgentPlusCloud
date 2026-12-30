@@ -455,41 +455,110 @@ export const PROJECT_DELETE_CHILD_TABLES = [
 ];
 
 /**
+ * 级联删除：先删「不挂 project_id、靠别的记录间接属于本项目」的表。
+ * 顺序自底向上（submission → task → requirement），每条语句只带一个 projectId 参数。
+ * 按 project_id 直达的表在 PROJECT_DELETE_CHILD_TABLES 里统一删。
+ */
+export const PROJECT_CASCADE_SQL = [
+  // submission 这一层：reviews / 评论 / 制品都指向它，必须先清。
+  `DELETE FROM reviews WHERE submission_id IN (
+     SELECT submission_id FROM submissions WHERE task_id IN (
+       SELECT task_id FROM tasks WHERE project_id = ?))`,
+  `DELETE FROM submission_comments WHERE submission_id IN (
+     SELECT submission_id FROM submissions WHERE task_id IN (
+       SELECT task_id FROM tasks WHERE project_id = ?))`,
+  // artifacts 的列名是 source_task_id / source_submission_id，不是 task_id / submission_id。
+  'DELETE FROM artifacts WHERE source_task_id IN (SELECT task_id FROM tasks WHERE project_id = ?)',
+  `DELETE FROM artifacts WHERE source_submission_id IN (
+     SELECT submission_id FROM submissions WHERE task_id IN (
+       SELECT task_id FROM tasks WHERE project_id = ?))`,
+  // submissions.claim_id 指回 claims，所以 submissions 要先删，claims 才能删。
+  `DELETE FROM submissions WHERE task_id IN (
+     SELECT task_id FROM tasks WHERE project_id = ?)`,
+  'DELETE FROM claims WHERE task_id IN (SELECT task_id FROM tasks WHERE project_id = ?)',
+  'DELETE FROM task_fact_links WHERE task_id IN (SELECT task_id FROM tasks WHERE project_id = ?)',
+  // requirement 这一层：评估 / 决定 / 判断点
+  `DELETE FROM assessments WHERE requirement_id IN (
+     SELECT requirement_id FROM requirements WHERE project_id = ?)`,
+  `DELETE FROM decisions WHERE requirement_id IN (
+     SELECT requirement_id FROM requirements WHERE project_id = ?)`,
+  `DELETE FROM judgment_points WHERE requirement_id IN (
+     SELECT requirement_id FROM requirements WHERE project_id = ?)`,
+];
+
+/**
+ * 删除前统计项目里还剩什么：既用于 409 的提示，也用于前端「连带删除」时列清代价。
+ * decisions / assessments 挂在 requirement 上，没有 project_id，用子查询数。
+ */
+export const PROJECT_DELETE_COUNTS = [
+  ['requirements', 'SELECT COUNT(*) AS n FROM requirements WHERE project_id = ?'],
+  ['tasks', 'SELECT COUNT(*) AS n FROM tasks WHERE project_id = ?'],
+  ['trunk_items', 'SELECT COUNT(*) AS n FROM trunk_items WHERE project_id = ?'],
+  ['decisions', `SELECT COUNT(*) AS n FROM decisions WHERE requirement_id IN (
+    SELECT requirement_id FROM requirements WHERE project_id = ?)`],
+  ['assessments', `SELECT COUNT(*) AS n FROM assessments WHERE requirement_id IN (
+    SELECT requirement_id FROM requirements WHERE project_id = ?)`],
+];
+
+/** 数出项目里的各类记录数；表为空时值为 0。 */
+export function countProjectRecords(db, projectId) {
+  const counts = {};
+  for (const [key, sql] of PROJECT_DELETE_COUNTS) {
+    const row = db.prepare(sql).get(projectId);
+    counts[key] = Number(row?.n ?? 0);
+  }
+  return counts;
+}
+
+/**
  * 删除项目（物理删除）。
  *
- * 不做「有内容也级联删」：projects 下有近四十张表按 project_id 挂靠，连带抹掉需求、
- * 任务与决定无法恢复，也会把别人的评审记录一起带走。因此只允许删除「刚建好还没用起来」
- * 的项目；有内容的项目先「废弃」（status=archived）。
+ * 默认只删「刚建好还没用起来」的项目：有需求 / 任务 / 主干条目时返回 409
+ * PROJECT_NOT_EMPTY，并在 details 里带上各类记录的条数，让调用方知道删掉要付出什么。
  *
- * @returns {Promise<{project_id: string, deleted: true, removed: string[]}>}
+ * `options.force = true` 时连带清掉这些记录（含它们的评估、决定、评审与提交评论）——
+ * 历史会被真正抹掉且不可恢复，所以只允许调用方在**明确二次确认**后使用；
+ * 项目「废弃」（status=archived）才是可逆的默认选择。
+ *
+ * @returns {{project_id: string, deleted: true, removed: string[], forced: boolean,
+ *   counts: Record<string, number>}}
  */
-export function deleteProject(db, projectId, actor = 'system') {
+export function deleteProject(db, projectId, actor = 'system', options = {}) {
   const existing = getProject(db, projectId);
   if (!existing) {
     throw codedError('PROJECT_NOT_FOUND', `项目不存在：${projectId}`, 404);
   }
 
-  const busy = [];
-  for (const table of PROJECT_DELETE_BLOCKING_TABLES) {
-    const row = db.prepare(`SELECT 1 AS hit FROM ${table} WHERE project_id = ? LIMIT 1`).get(projectId);
-    if (row) busy.push(table);
-  }
-  if (busy.length > 0) {
-    throw codedError(
+  const counts = countProjectRecords(db, projectId);
+  const blocking = PROJECT_DELETE_BLOCKING_TABLES.filter((table) => counts[table] > 0);
+  const force = options.force === true;
+  if (blocking.length > 0 && !force) {
+    const error = codedError(
       'PROJECT_NOT_EMPTY',
-      `项目 ${projectId} 还有内容（${busy.join('、')}），不能直接删除；请先在项目清单里「废弃」，或清空这些记录后再删`,
+      `项目 ${projectId} 还有内容（${blocking.join('、')}），不能直接删除；先「废弃」项目，或确认连带删除`,
       409,
     );
+    error.details = { blocking, counts };
+    throw error;
   }
 
   const removed = [];
   db.transaction(() => {
+    const run = (sql, ...params) => {
+      const result = db.prepare(sql).run(...params);
+      if (result?.changes) {
+        const table = /^DELETE FROM (\w+)/i.exec(sql)?.[1] ?? 'table';
+        removed.push(`${table}:${result.changes}`);
+      }
+    };
+    if (force) {
+      for (const sql of PROJECT_CASCADE_SQL) run(sql, projectId);
+    }
     for (const table of PROJECT_DELETE_CHILD_TABLES) {
-      const result = db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
-      if (result?.changes) removed.push(`${table}:${result.changes}`);
+      run(`DELETE FROM ${table} WHERE project_id = ?`, projectId);
     }
     db.prepare('DELETE FROM projects WHERE project_id = ?').run(projectId);
   });
 
-  return { project_id: projectId, deleted: true, removed, actor };
+  return { project_id: projectId, deleted: true, removed, forced: force, counts, actor };
 }

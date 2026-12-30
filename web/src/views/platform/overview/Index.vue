@@ -138,10 +138,54 @@ async function setState(project, status) {
   }
 }
 
+/** 把项目里的记录数说成人话，空则返回空串。 */
+function describeCounts(counts) {
+  return [
+    ['requirements', '需求'],
+    ['tasks', '任务'],
+    ['trunk_items', '主干条目'],
+    ['decisions', '决定'],
+    ['assessments', '评估'],
+  ]
+    .filter(([key]) => Number(counts?.[key] ?? 0) > 0)
+    .map(([key, label]) => `${label} ${counts[key]} 条`)
+    .join('、');
+}
+
+/** 项目里还有内容时的第二道确认：回填项目名称才会真的删。 */
+async function removeProjectWithContent(project, err) {
+  const summary = describeCounts(err?.payload?.counts) || '需求、任务或主干条目';
+  try {
+    await ElMessageBox.prompt(
+      `「${project.name}」里还有：${summary}。\n`
+        + '这些记录会连同它们的决定、评估与评审一起删除，不可恢复。\n'
+        + '请输入项目名称确认。',
+      '连带删除项目内容',
+      {
+        confirmButtonText: '确认删除',
+        cancelButtonText: '取消',
+        inputPlaceholder: project.name,
+        inputValidator: (value) => value === project.name || '名称不一致，请重新输入',
+        type: 'error',
+      },
+    );
+  } catch {
+    return;
+  }
+  try {
+    await api.deleteProject(project.project_id, { force: '1', confirm: project.name });
+    ElMessage.success('项目及其中内容已删除');
+    await load();
+  } catch (error) {
+    ElMessage.error(errorMessage(error, '删除失败'));
+  }
+}
+
 async function removeProject(project) {
   try {
     await ElMessageBox.confirm(
-      `删除「${project.name}」不可恢复。只有还没有需求、任务和主干条目的项目才能删。`,
+      `删除「${project.name}」不可恢复。`
+        + '如果项目里还有需求、任务或主干条目，下一步需要回填项目名称确认连带删除。',
       '删除项目',
       { confirmButtonText: '删除', cancelButtonText: '取消', type: 'error' },
     );
@@ -153,7 +197,11 @@ async function removeProject(project) {
     ElMessage.success('项目已删除');
     await load();
   } catch (err) {
-    ElMessage.error(errorMessage(err, '删除失败'));
+    if (err.code !== 'PROJECT_NOT_EMPTY') {
+      ElMessage.error(errorMessage(err, '删除失败'));
+      return;
+    }
+    await removeProjectWithContent(project, err);
   }
 }
 

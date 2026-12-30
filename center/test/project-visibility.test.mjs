@@ -19,6 +19,9 @@ import {
   updateProject,
 } from '../src/db/projects.mjs';
 import { createRequirement } from '../src/db/requirements.mjs';
+import { createTask } from '../src/db/tasks.mjs';
+import { claimTask } from '../src/db/claims.mjs';
+import { createSubmission } from '../src/db/submissions.mjs';
 import { openStoreAsync } from '../src/db/store.mjs';
 import { ROUTES as PROJECT_ROUTES } from '../src/http/routes/projects.mjs';
 import { createServer } from '../src/server.mjs';
@@ -187,6 +190,89 @@ test('HTTP：GET /projects 匿名只返回公开项目；POST 可建不公开公
   }
 });
 
+test('删除项目：409 会带上各类记录的条数，说明删不掉的原因', () => {
+  const project = createProject(db, { name: `计数-${tag()}` });
+  createRequirement(db, { project_id: project.project_id, raw_text: '第一条' });
+  createRequirement(db, { project_id: project.project_id, raw_text: '第二条' });
+
+  assert.throws(
+    () => deleteProject(db, project.project_id),
+    (err) => {
+      assert.equal(err.code, 'PROJECT_NOT_EMPTY');
+      assert.equal(err.details.counts.requirements, 2);
+      assert.equal(err.details.counts.tasks, 0);
+      assert.deepEqual(err.details.blocking, ['requirements']);
+      return true;
+    },
+  );
+});
+
+test('删除项目：force 会连带清掉需求与它们下面的决定，再删掉项目', () => {
+  const project = createProject(db, { name: `连带-${tag()}` });
+  const requirement = createRequirement(db, {
+    project_id: project.project_id,
+    raw_text: '带决定的一条',
+  });
+  db.prepare(`INSERT INTO decisions (decision_id, requirement_id, conclusion, created_at)
+    VALUES ('dec_cascade_1', ?, 'accepted', ?)`)
+    .run(requirement.requirement_id, new Date().toISOString());
+
+  // 不带 force 时被挡住。
+  assert.throws(
+    () => deleteProject(db, project.project_id),
+    (err) => err.code === 'PROJECT_NOT_EMPTY',
+  );
+
+  const result = deleteProject(db, project.project_id, 'act_t', { force: true });
+  assert.equal(result.deleted, true);
+  assert.equal(result.forced, true);
+  assert.equal(result.counts.requirements, 1);
+  assert.ok(result.removed.some((item) => item.startsWith('requirements:')), '需求应被删掉');
+  assert.ok(result.removed.some((item) => item.startsWith('decisions:')), '决定应被级联删掉');
+
+  assert.equal(getProject(db, project.project_id), null);
+  assert.equal(
+    db.prepare('SELECT COUNT(*) AS n FROM decisions WHERE requirement_id = ?')
+      .get(requirement.requirement_id).n,
+    0,
+  );
+});
+
+test('删除项目：force 连带清掉任务、认领与提交', () => {
+  seedActor('act_cascade_task');
+  const project = createProject(db, { name: `连带任务-${tag()}`, created_by: 'act_cascade_task' });
+  const task = createTask(db, {
+    project_id: project.project_id,
+    purpose: '待连带删除',
+    done_when: ['做完'],
+    status: 'open',
+    created_by: 'act_cascade_task',
+  });
+  claimTask(db, task.task_id, 'act_cascade_task');
+  createSubmission(db, {
+    task_id: task.task_id,
+    submitted_by: 'act_cascade_task',
+    commit_refs: ['repo@abc1234'],
+    summary: '连带删除用的提交',
+  });
+
+  const result = deleteProject(db, project.project_id, 'act_cascade_task', { force: true });
+
+  assert.equal(result.deleted, true);
+  assert.equal(
+    db.prepare('SELECT COUNT(*) AS n FROM submissions WHERE task_id = ?').get(task.task_id).n,
+    0,
+  );
+  assert.equal(
+    db.prepare('SELECT COUNT(*) AS n FROM claims WHERE task_id = ?').get(task.task_id).n,
+    0,
+  );
+  assert.equal(
+    db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE project_id = ?').get(project.project_id).n,
+    0,
+  );
+});
+
 test('HTTP：DELETE 不存在的项 404，有内容的项目 409', async () => {
   const busy = createProject(db, { name: `HTTP 有内容-${tag()}` });
   createRequirement(db, { project_id: busy.project_id, raw_text: '挡住删除' });
@@ -207,6 +293,26 @@ test('HTTP：DELETE 不存在的项 404，有内容的项目 409', async () => {
     assert.equal(removed.status, 200);
     assert.equal((await removed.json()).deleted, true);
     assert.equal(getProject(db, empty.project_id), null);
+
+    // force 但没回填项目名：400，不删。
+    const unconfirmed = createProject(db, { name: `HTTP 待确认-${tag()}` });
+    createRequirement(db, { project_id: unconfirmed.project_id, raw_text: '挡住删除' });
+    const wrong = await fetch(
+      `${base}/projects/${unconfirmed.project_id}?force=1&confirm=${encodeURIComponent('错的')}`,
+      { method: 'DELETE' },
+    );
+    assert.equal(wrong.status, 400);
+    assert.equal((await wrong.json()).code, 'PROJECT_DELETE_CONFIRM_REQUIRED');
+    assert.ok(getProject(db, unconfirmed.project_id));
+
+    // force 且回填项目名：连内容一起删。
+    const forced = await fetch(
+      `${base}/projects/${unconfirmed.project_id}?force=1&confirm=${encodeURIComponent(unconfirmed.name)}`,
+      { method: 'DELETE' },
+    );
+    assert.equal(forced.status, 200);
+    assert.equal((await forced.json()).forced, true);
+    assert.equal(getProject(db, unconfirmed.project_id), null);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

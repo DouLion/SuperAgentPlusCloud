@@ -170,6 +170,8 @@ async function request(method, path, body) {  const init = { method, headers: {}
     const error = new Error(message);
     error.status = response.status;
     if (data && typeof data.code === 'string') error.code = data.code;
+    // 服务端附带的计数等信息（如删除项目时的 counts）留给调用方判断，不塞进 message。
+    if (data && typeof data === 'object') error.payload = data;
     throw error;
   }
   return data;
@@ -194,8 +196,10 @@ export const api = {
   // + sla_effective_hours / sla_source。错误码 PROJECT_NOT_FOUND / PROJECT_SLA_INVALID。
   updateProject: (id, input) =>
     request('PATCH', `/projects/${encodeURIComponent(id)}`, input),
-  // 物理删除：仅当项目没有需求/任务/主干条目时后端才放行，否则 409 PROJECT_NOT_EMPTY。
-  deleteProject: (id) => request('DELETE', `/projects/${encodeURIComponent(id)}`),
+  // 物理删除：默认只删「没有需求/任务/主干条目」的项目，否则 409 PROJECT_NOT_EMPTY。
+  // 连带删除传 { force: '1', confirm: 项目名 }，会一并删掉项目里所有记录（不可恢复）。
+  deleteProject: (id, query) =>
+    request('DELETE', `/projects/${encodeURIComponent(id)}${queryString(query)}`),
 
   listTrunkItems: (query) => request('GET', `/trunk-items${queryString(query)}`),
   createTrunkItem: (input) => request('POST', '/trunk-items', input),
