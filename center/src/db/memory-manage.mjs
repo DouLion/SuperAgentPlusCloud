@@ -22,6 +22,16 @@ const EXPERIENCE_CATEGORY_TEXT = {
   other: '其他',
 };
 
+/** L4 领域知识的类型 → 中文（页面标签用） */
+const DOMAIN_KIND_TEXT = {
+  concept: '业务概念',
+  rule: '业务规则',
+  standard: '行业标准',
+  process: '典型流程',
+  term: '领域术语',
+  constraint: '硬约束',
+};
+
 /** 每层在 Center 里的落点；external 表示不落在 Center，只展示。 */
 const LAYER_SOURCES = {
   instruction: { external: 'Git：AGENTS.md 与目录约定，随代码版本' },
@@ -38,6 +48,10 @@ const LAYER_SOURCES = {
         where: "kind IN ('business_rule', 'capability')",
         time: 'created_at',
       },
+      // L4 领域知识：行业标准、术语、业务规则、典型流程、硬约束。
+      // 与上面的「领域主干」分工：主干是项目治理词（business_rule/capability），
+      // 本表是知识类型词（concept/rule/standard/process/term/constraint）。
+      { table: 'domain_knowledge', label: '领域知识（标准/术语/规则/流程）', time: 'updated_at' },
     ],
   },
   authority: {
@@ -146,7 +160,7 @@ function layerStats(db, projectId, layerId) {
   return { manageable: true, count, last_updated: lastUpdated, parts, note: '' };
 }
 
-/** 每层的缺口数：领域层看材料与领域主干的来源/理由缺口，权威层用统一健康口径。 */
+/** 每层的缺口数：领域层看材料、领域主干与领域知识的来源/理由缺口，权威层用统一健康口径。 */
 function layerGaps(db, projectId, layerId, healthGaps) {
   if (layerId === 'domain') {
     const materials = db
@@ -163,7 +177,16 @@ function layerGaps(db, projectId, layerId, healthGaps) {
            AND (rationale IS NULL OR TRIM(rationale) = '')`,
       )
       .get(projectId);
-    return Number(materials?.n ?? 0) + Number(trunk?.n ?? 0);
+    // 领域知识：没有依据（rationale）或没有来源引用（source_refs 为空数组）都算缺口。
+    const knowledge = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM domain_knowledge
+         WHERE project_id = ? AND status = 'active'
+           AND (rationale IS NULL OR TRIM(rationale) = ''
+                OR source_refs IS NULL OR TRIM(source_refs) IN ('', '[]'))`,
+      )
+      .get(projectId);
+    return Number(materials?.n ?? 0) + Number(trunk?.n ?? 0) + Number(knowledge?.n ?? 0);
   }
   if (layerId === 'authority') return healthGaps.length;
   if (layerId === 'experience') {
@@ -341,6 +364,7 @@ export function exportMemory(db, projectId) {
            WHERE project_id = ? AND kind IN ('business_rule', 'capability')`,
           projectId,
         ),
+        domain_knowledge: all('SELECT * FROM domain_knowledge WHERE project_id = ?', projectId),
       },
       authority: {
         trunk_items: all('SELECT * FROM trunk_items WHERE project_id = ?', projectId),
@@ -474,6 +498,31 @@ export function searchMemory(db, input = {}) {
         project_id: row.project_id,
         updated_at: row.created_at,
         href: `/sap-cloud/project/design/materials?project_id=${row.project_id}`,
+      }),
+    );
+    // L4 领域知识：行业标准、术语、业务规则、典型流程、硬约束
+    push(
+      db.prepare(
+        `SELECT * FROM domain_knowledge
+         WHERE (topic LIKE ? OR statement LIKE ? OR rationale LIKE ?)
+           AND status = 'active'${projectSql}${topicSql}${scopeSql}
+         ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
+                  created_at DESC LIMIT ?`,
+      ).all(like, like, like, ...projectParams, ...topicParams, ...scope, limit),
+      (row) => ({
+        layer: 'domain',
+        type: 'domain_knowledge',
+        type_label: DOMAIN_KIND_TEXT[row.kind] || row.kind,
+        id: row.knowledge_id,
+        title: row.statement,
+        snippet: String(row.rationale || '').slice(0, 200),
+        status: row.status,
+        scope: row.scope,
+        topic: row.topic,
+        granularity: 'topic',
+        project_id: row.project_id,
+        updated_at: row.updated_at,
+        href: `/sap-cloud/project/memory/domain?project_id=${row.project_id}`,
       }),
     );
   }
@@ -750,6 +799,23 @@ export function listLayerItems(db, input = {}) {
         scope: row.scope, topic: row.topic, granularity: row.granularity,
         project_id: row.project_id, updated_at: row.created_at,
         href: `/sap-cloud/project/goals-consensus/consensus?project_id=${row.project_id}`,
+      }),
+    );
+    // L4 领域知识：行业标准、术语、业务规则、典型流程、硬约束（独立于 L5 主干）
+    add(
+      db.prepare(
+        `SELECT * FROM domain_knowledge
+         WHERE status NOT IN ('retired', 'superseded')${projectSql}
+         ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
+                  created_at DESC LIMIT ?`,
+      ).all(...projectParams, limit),
+      (row) => ({
+        type: 'domain_knowledge', type_label: DOMAIN_KIND_TEXT[row.kind] || row.kind,
+        id: row.knowledge_id, title: row.statement,
+        snippet: String(row.rationale || '').slice(0, 200), status: row.status,
+        scope: row.scope, topic: row.topic, granularity: 'topic',
+        project_id: row.project_id, updated_at: row.updated_at,
+        href: `/sap-cloud/project/memory/domain?project_id=${row.project_id}`,
       }),
     );
   }

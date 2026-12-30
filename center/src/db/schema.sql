@@ -1411,3 +1411,33 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_decision_memories_dedup
   ON decision_memories (project_id, dedup_key) WHERE dedup_key IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_decision_memories_source
   ON decision_memories (project_id, source_ref) WHERE source_ref IS NOT NULL;
+
+-- L4 领域知识：行业背景、业务概念、业务规则、典型流程、领域术语、硬约束。
+-- 跟 L5 trunk_items 的分工：trunk_items 是「这个项目定下来了什么」（目标/范围/能力/契约/架构决定），
+-- 本表是「这个行业的知识是什么」（标准原文、术语、业务规则、典型流程、硬约束）。
+-- 例：SL323-2011 的 77 张表结构是 L4；「本项目按 SL323-2011 建库」是 L5。
+-- project_id 非空：范围隔离靠 project_id，跨项目共享走 scope='industry' 的只读参考。
+CREATE TABLE IF NOT EXISTS domain_knowledge (
+  knowledge_id  TEXT PRIMARY KEY,
+  project_id    TEXT NOT NULL REFERENCES projects (project_id),
+  topic         TEXT NOT NULL,
+  kind          TEXT NOT NULL DEFAULT 'concept'
+                CHECK (kind IN ('concept', 'rule', 'standard', 'process', 'term', 'constraint')),
+  statement     TEXT NOT NULL,
+  rationale     TEXT,
+  -- 范围：project（本项目专有，权重最高）> team（≥2 项目验证）> industry（行业/标准）
+  scope         TEXT NOT NULL DEFAULT 'industry'
+                CHECK (scope IN ('project', 'team', 'industry')),
+  source_refs   TEXT NOT NULL DEFAULT '[]',
+  status        TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'superseded', 'retired')),
+  superseded_by TEXT,
+  created_by    TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_domain_knowledge_topic
+  ON domain_knowledge (project_id, topic, status);
+CREATE INDEX IF NOT EXISTS idx_domain_knowledge_scope
+  ON domain_knowledge (project_id, scope, status);

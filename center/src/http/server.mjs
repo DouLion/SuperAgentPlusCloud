@@ -42,6 +42,7 @@ import { ROUTES as INBOX_ROUTES } from './routes/inbox.mjs';
 import { ROUTES as BOOTSTRAP_ROUTES } from './routes/bootstrap.mjs';
 import { ROUTES as CONVENTIONS_ACTIVE_ROUTES } from './routes/conventions-active.mjs';
 import { ROUTES as DOMAIN_KNOWLEDGE_ROUTES } from './routes/domain-knowledge.mjs';
+import { ROUTES as DOMAIN_KNOWLEDGE_TRUNK_ROUTES } from './routes/domain-knowledge-trunk.mjs';
 import { ROUTES as GLOSSARY_ROUTES } from './routes/glossary.mjs';
 import { ROUTES as PROJECT_MODEL_ROUTES } from './routes/project-models.mjs';
 import { QUICK_CHANGE_ROUTES } from './routes/quick-changes.mjs';
@@ -202,6 +203,7 @@ export const ROUTES = [
   ...AUTOMATION_ROUTES,
   ...experienceRoutes,
   ...DECISION_MEMORY_ROUTES,
+  ...DOMAIN_KNOWLEDGE_TRUNK_ROUTES,
 ];
 
 /** 面板与接口的统一前缀（见 docs/08 §1）。 */

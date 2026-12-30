@@ -1,12 +1,25 @@
-// 领域知识（只读）：给 AI 宿主按项目取行业背景、业务规则、接口与数据契约。
+// L4 领域知识的 HTTP 路由。
 //
-//   GET /domain-knowledge?project_id=<prj_…>&kind=<goal,scope,…>&q=<关键词>&limit=<≤20>
+// 跟 L5 主干分开：这一层存的是「这个行业的知识是什么」（标准、术语、业务规则、
+// 典型流程、硬约束），不是「这个项目定下来了什么」（那是 /trunk-items）。
 //
-// 数据来自 trunk_items（L4 领域知识层），固定只取 status='active'。
-// kind 支持逗号分隔多值；q 匹配 statement / rationale。
-// 只读：不写 events、不发 command_id。
-
-import { listDomainKnowledge } from '../../db/trunk.mjs';
+// 路径用 /domain-knowledge-objects 而不是 /domain-knowledge：
+// 后者已经被只读的 sap_domain_knowledge 占用（读 trunk_items 的领域相关条目，
+// 见 ./domain-knowledge-trunk.mjs），两者语义不同，不能共用一条路径。
+//
+//   GET  /domain-knowledge-objects              列表 / 关键词检索
+//   POST /domain-knowledge-objects              写一条领域知识
+//   GET  /domain-knowledge-objects/:id          单条
+//   PATCH /domain-knowledge-objects/:id         改（补依据、改范围、替代）
+//   GET  /domain-knowledge-objects-stale        可能过时的领域知识，供人复核
+import {
+  createDomainKnowledge,
+  getDomainKnowledge,
+  listDomainKnowledge,
+  listStaleDomainKnowledge,
+  searchDomainKnowledge,
+  updateDomainKnowledge,
+} from '../../db/domain-knowledge.mjs';
 
 const MAX_LIMIT = 20;
 
@@ -19,7 +32,7 @@ function positiveInt(value, fallback) {
 export const ROUTES = [
   {
     method: 'GET',
-    pattern: '/domain-knowledge',
+    pattern: '/domain-knowledge-objects',
     handler: ({ url, db }) => {
       const projectId = url.searchParams.get('project_id');
       if (!projectId) {
@@ -28,22 +41,65 @@ export const ROUTES = [
       const limit = Math.min(positiveInt(url.searchParams.get('limit'), MAX_LIMIT), MAX_LIMIT);
 
       // 多取一条判断截断，避免额外 COUNT。
-      const rows = listDomainKnowledge(db, {
-        project_id: projectId,
-        kind: url.searchParams.get('kind') || undefined,
-        q: url.searchParams.get('q') || undefined,
-        limit,
-      });
-      // 只回知识条目需要的字段，不把 relations / source_refs 等治理字段带进上下文。
+      const rows = url.searchParams.get('q')
+        ? searchDomainKnowledge(db, {
+          q: url.searchParams.get('q'),
+          project_id: projectId,
+          scope: url.searchParams.get('scope') || undefined,
+          kind: url.searchParams.get('kind') || undefined,
+          limit,
+        })
+        : listDomainKnowledge(db, {
+          project_id: projectId,
+          kind: url.searchParams.get('kind') || undefined,
+          scope: url.searchParams.get('scope') || undefined,
+          topic: url.searchParams.get('topic') || undefined,
+          status: url.searchParams.get('status') || undefined,
+          limit,
+        });
+      // 只回知识条目需要的字段，不把治理字段带进上下文。
       const items = rows.slice(0, limit).map((row) => ({
-        item_id: row.item_id,
+        knowledge_id: row.knowledge_id,
+        topic: row.topic,
         kind: row.kind,
         statement: row.statement,
         rationale: row.rationale,
-        status: row.status,
         scope: row.scope,
+        status: row.status,
       }));
       return { status: 200, body: { items, truncated: rows.length > items.length, limit } };
     },
+  },
+  {
+    method: 'POST',
+    pattern: '/domain-knowledge-objects',
+    handler: ({ db, body }) => ({ status: 201, body: createDomainKnowledge(db, body ?? {}) }),
+  },
+  {
+    method: 'GET',
+    pattern: '/domain-knowledge-objects/:id',
+    handler: ({ db, params }) => ({ status: 200, body: getDomainKnowledge(db, params.id) }),
+  },
+  {
+    method: 'PATCH',
+    pattern: '/domain-knowledge-objects/:id',
+    handler: ({ db, params, body }) => ({
+      status: 200,
+      body: updateDomainKnowledge(db, params.id, body ?? {}),
+    }),
+  },
+  {
+    // 列出可能过时的领域知识（超过 stale_after_days 没被确认的）。
+    method: 'GET',
+    pattern: '/domain-knowledge-objects-stale',
+    handler: ({ db, url }) => ({
+      status: 200,
+      body: {
+        items: listStaleDomainKnowledge(db, {
+          project_id: url.searchParams.get('project_id'),
+          limit: url.searchParams.get('limit'),
+        }),
+      },
+    }),
   },
 ];

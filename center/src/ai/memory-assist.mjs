@@ -513,6 +513,21 @@ function addKeywordMemory(db, projectId, tokens, add, seen) {
       text: `材料类型：${row.kind}；内容：${clip(row.content || '', 500)}${row.source_ref ? `；来源：${row.source_ref}` : ''}`,
     });
   }
+  // L4 领域知识：行业标准、术语、业务规则、典型流程、硬约束
+  const knowledgeRows = db.prepare(
+    `SELECT * FROM domain_knowledge
+     WHERE project_id = ? AND status NOT IN ('retired', 'superseded')
+     ORDER BY created_at DESC LIMIT 300`,
+  ).all(projectId);
+  for (const { row } of scoreRows(knowledgeRows, tokens, (one) => `${one.topic || ''} ${one.statement} ${one.rationale || ''}`, 4)) {
+    add('domain', 'domain_knowledge', row.knowledge_id, row.statement, {
+      typeLabel: '领域知识',
+      status: row.status,
+      updated_at: row.updated_at,
+      href: `/sap-cloud/project/memory/domain?project_id=${projectId}`,
+      text: `陈述：${row.statement}\n类型：${row.kind}；范围：${row.scope}；主题：${row.topic}；依据：${row.rationale || '未填写'}`,
+    });
+  }
 }
 
 function keywordTrunkRows(db, projectId, tokens, kind) {

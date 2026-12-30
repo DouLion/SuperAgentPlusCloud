@@ -8,6 +8,7 @@ import path from 'node:path';
 import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject, createTrunkItem } from '../src/store.mjs';
 import { createConventionPack } from '../src/db/conventions.mjs';
+import { createDomainKnowledge } from '../src/db/domain-knowledge.mjs';
 import { createExperience } from '../src/db/experiences.mjs';
 import {
   archiveMemory,
@@ -218,6 +219,46 @@ test('导出：按层给出 Center 持有的记录，并带上保留策略', asy
     assert.equal(dump.layers.authority.trunk_items.length, 1);
     assert.ok(Array.isArray(dump.layers.domain.materials));
     assert.equal(dump.policy.length, 1);
+  });
+});
+
+test('L4 领域知识：计入领域层存量、缺口与分层清单', async () => {
+  await withStore('domain-knowledge', (db) => {
+    const project = createProject(db, { name: '领域知识层项目' });
+    // 有依据有来源：不算缺口
+    createDomainKnowledge(db, {
+      project_id: project.project_id,
+      topic: '雨水情库',
+      statement: 'SL323-2011 雨水情库分 6 大类 77 张表',
+      kind: 'standard',
+      rationale: 'SL323-2011 正文',
+      source_refs: ['SL323-2011'],
+    });
+    // 没依据没来源：算缺口
+    createDomainKnowledge(db, {
+      project_id: project.project_id,
+      topic: '水文',
+      statement: '流域汇流计算采用单位线法',
+      kind: 'process',
+    });
+
+    const overview = buildMemoryOverview(db, { project_id: project.project_id });
+    const domain = overview.layers.find((one) => one.id === 'domain');
+    const knowledgePart = domain.parts.find((one) => one.label.includes('领域知识'));
+    assert.ok(knowledgePart, '领域层必须包含领域知识来源');
+    assert.equal(knowledgePart.count, 2);
+    assert.ok(domain.gaps >= 1, '缺依据/来源的领域知识要计入缺口');
+
+    const items = listLayerItems(db, { layer: 'domain', project_id: project.project_id });
+    const labels = items.items
+      .filter((one) => one.type === 'domain_knowledge')
+      .map((one) => one.type_label);
+    assert.equal(labels.length, 2);
+    assert.ok(labels.includes('行业标准'));
+    assert.ok(labels.includes('典型流程'));
+
+    const dump = exportMemory(db, project.project_id);
+    assert.equal(dump.layers.domain.domain_knowledge.length, 2);
   });
 });
 

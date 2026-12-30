@@ -223,6 +223,36 @@ const FIXTURES = {
     truncated: true,
     limit: 2,
   },
+  'domain-knowledge-objects': {
+    items: [
+      {
+        knowledge_id: 'dk_1',
+        project_id: PROJECT_ID,
+        topic: '雨水情库',
+        kind: 'standard',
+        statement: 'SL323-2011 雨水情库分 6 大类 77 张表',
+        rationale: 'SL323-2011 正文',
+        scope: 'industry',
+        status: 'active',
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        knowledge_id: 'dk_2',
+        project_id: PROJECT_ID,
+        topic: '雨水情库',
+        kind: 'rule',
+        statement: '接入雨水情库必须先做省份差异比对',
+        rationale: '某省自选字段',
+        scope: 'team',
+        status: 'active',
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    truncated: false,
+    limit: 20,
+  },
   glossary: {
     items: [
       {
@@ -470,6 +500,30 @@ function createMockCenter() {
         return;
       }
 
+      // 领域知识（L4 独立对象）写入与更新。
+      if (req.method === 'POST' && apiPath === '/domain-knowledge-objects') {
+        send(201, {
+          knowledge_id: 'dk_new',
+          project_id: PROJECT_ID,
+          topic: '雨水情库',
+          kind: 'standard',
+          scope: 'industry',
+          status: 'active',
+          ...body,
+        });
+        return;
+      }
+      const domainMatch = /^\/domain-knowledge-objects\/([^/]+)$/.exec(apiPath);
+      if (domainMatch) {
+        const knowledgeId = decodeURIComponent(domainMatch[1]);
+        if (req.method === 'PATCH') {
+          send(200, { knowledge_id: knowledgeId, project_id: PROJECT_ID, ...body });
+        } else {
+          send(404, { ok: false, error: `mock 未实现：${req.method} ${apiPath}` });
+        }
+        return;
+      }
+
       // Center 超发用例：回 25 条且不标截断，用来验证 MCP 出口的兜底分支。
       if (req.method === 'GET' && apiPath === '/domain-knowledge'
         && url.searchParams.get('project_id') === 'prj_many_knowledge') {
@@ -668,7 +722,7 @@ test('notifications/initialized 不产生响应', async () => {
   assert.equal(client.pendingCount(), 0, '通知不应产生任何响应');
 });
 
-test('tools/list 暴露 54 个工具（含身份、开工包、约定与领域知识、术语与模型、任务流、决策记忆、收件箱、能力目录）', async () => {
+test('tools/list 暴露 57 个工具（含身份、开工包、约定与领域知识、术语与模型、任务流、决策记忆、领域知识写入、收件箱、能力目录）', async () => {
   const response = await request('tools/list');
   const tools = response.result.tools;
   assert.deepEqual(tools.map((tool) => tool.name), [
@@ -725,9 +779,12 @@ test('tools/list 暴露 54 个工具（含身份、开工包、约定与领域�
     'sap_create_decision',
     'sap_search_decisions',
     'sap_update_decision',
+    'sap_create_domain_knowledge',
+    'sap_search_domain_knowledge',
+    'sap_update_domain_knowledge',
     'server_run_script',
   ]);
-  assert.equal(tools.length, 54);
+  assert.equal(tools.length, 57);
   for (const tool of tools) {
     assert.equal(tool.inputSchema?.type, 'object', `${tool.name} 必须有 object 入参 schema`);
     assert.equal(tool.outputSchema?.type, 'object', `${tool.name} 必须有 outputSchema`);
@@ -855,6 +912,96 @@ test('sap_domain_knowledge Center 超发时出口兜底到 ≤20 并强制 trunc
   }));
   assert.equal(payload.items.length, 20);
   assert.equal(payload.truncated, true);
+});
+
+test('sap_create_domain_knowledge 带 Bearer 与 command_id 打到 POST /domain-knowledge-objects', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_create_domain_knowledge', {
+    project_id: PROJECT_ID,
+    topic: '雨水情库',
+    statement: 'SL323-2011 雨水情库分 6 大类 77 张表',
+    kind: 'standard',
+    rationale: 'SL323-2011 正文',
+    scope: 'industry',
+    source_refs: ['SL323-2011'],
+    command_id: 'cmd_dk_1',
+  }));
+  assert.equal(payload.tool, 'sap_create_domain_knowledge');
+  assert.equal(payload.http_status, 201);
+  assert.equal(payload.result.knowledge_id, 'dk_new');
+  const call = mock.requests.slice(before)
+    .find((item) => item.path === '/sap-cloud/api/domain-knowledge-objects');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/domain-knowledge-objects 请求');
+  assert.equal(call.method, 'POST');
+  assert.equal(call.headers.authorization, `Bearer ${TOKEN}`);
+  assert.equal(call.headers['x-sap-command-id'], 'cmd_dk_1');
+  assert.equal(call.body.kind, 'standard');
+  assert.deepEqual(call.body.source_refs, ['SL323-2011']);
+  assert.equal(call.body.created_by, ACTOR_ID);
+});
+
+test('sap_create_domain_knowledge 缺 topic / statement 报参数错误且不访问 Center', async () => {
+  const before = mock.requests.length;
+  const payload = assertFailure(await callTool('sap_create_domain_knowledge', {
+    project_id: PROJECT_ID,
+    statement: '只有内容没有主题',
+  }), { code: 'INVALID_ARGUMENT', httpStatus: 400 });
+  assert.match(payload.error, /topic/);
+  assert.equal(mock.requests.length, before, '缺必填参数时不得请求 Center');
+});
+
+test('sap_search_domain_knowledge 走 GET /domain-knowledge-objects 且不带幂等键', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_search_domain_knowledge', {
+    q: 'SL323',
+    project_id: PROJECT_ID,
+    scope: 'industry',
+    limit: 5,
+  }));
+  assert.equal(payload.items.length, 2);
+  assert.equal(payload.items[0].knowledge_id, 'dk_1');
+  const call = mock.requests.slice(before)
+    .find((item) => item.path === '/sap-cloud/api/domain-knowledge-objects');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/domain-knowledge-objects 请求');
+  assert.equal(call.method, 'GET');
+  assert.equal(call.query.q, 'SL323');
+  assert.equal(call.query.project_id, PROJECT_ID);
+  assert.equal(call.query.scope, 'industry');
+  assert.equal(call.query.limit, '5');
+  assert.equal(call.headers['x-sap-command-id'], undefined, '只读工具不得带幂等键');
+});
+
+test('sap_update_domain_knowledge 走 PATCH /domain-knowledge-objects/:id 并带 superseded_by', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_update_domain_knowledge', {
+    knowledge_id: 'dk_old',
+    status: 'superseded',
+    superseded_by: 'dk_new',
+    source_refs: ['SL323-2011 第 2 版'],
+    command_id: 'cmd_dk_2',
+  }));
+  assert.equal(payload.tool, 'sap_update_domain_knowledge');
+  assert.equal(payload.http_status, 200);
+  assert.equal(payload.result.knowledge_id, 'dk_old');
+  const call = mock.requests.slice(before)
+    .find((item) => item.path === '/sap-cloud/api/domain-knowledge-objects/dk_old');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/domain-knowledge-objects/dk_old 请求');
+  assert.equal(call.method, 'PATCH');
+  assert.equal(call.headers['x-sap-command-id'], 'cmd_dk_2');
+  assert.equal(call.body.status, 'superseded');
+  assert.equal(call.body.superseded_by, 'dk_new');
+  assert.deepEqual(call.body.source_refs, ['SL323-2011 第 2 版']);
+  assert.equal(call.body.actor, ACTOR_ID);
+});
+
+test('sap_update_domain_knowledge 缺 knowledge_id 报参数错误', async () => {
+  const before = mock.requests.length;
+  const payload = assertFailure(await callTool('sap_update_domain_knowledge', {}), {
+    code: 'INVALID_ARGUMENT',
+    httpStatus: 400,
+  });
+  assert.match(payload.error, /knowledge_id/);
+  assert.equal(mock.requests.length, before, '缺必填参数时不得请求 Center');
 });
 
 test('sap_glossary 走 /glossary 并透传 q / scope / topic', async () => {

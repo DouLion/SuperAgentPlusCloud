@@ -2534,6 +2534,151 @@ const TOOLS = [
     },
   },
   {
+    name: 'sap_create_domain_knowledge',
+    description: [
+      '写一条领域知识（L4）：行业背景、业务概念、业务规则、典型流程、领域术语、硬约束。',
+      'L4 是「这个行业的知识是什么」，不是「这个项目定下来了什么」（那是 L5，走 Center 主干），',
+      '也不是「怎么摸清楚的」（那是 L6，走 sap_create_experience）。',
+      '例：SL323-2011 雨水情库的表结构是 L4；「本项目按 SL323-2011 建库」是 L5。',
+      'kind：concept 业务概念 / rule 业务规则 / standard 行业标准 / process 典型流程 /',
+      'term 领域术语 / constraint 硬约束，默认 concept。',
+      'scope：project 只属于当前项目（本项目与标准的差异）/ team 至少 2 项目验证过 /',
+      'industry 行业通用标准与知识（默认）。项目内优先，跨项目只读参考。',
+      '一条只讲一件事：表结构一张表一条，主题概览一条，规则与流程各一条。',
+      '写之前先 sap_search_domain_knowledge 查重，别写第二条一样的内容。',
+      '标准换版或被新知识替代时：写新的一条，再用 sap_update_domain_knowledge 把旧的改成',
+      ' superseded 并填 superseded_by。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        topic: { type: 'string', description: '主题（如「雨水情库」「水文」），必填' },
+        statement: { type: 'string', description: '知识内容本身，必填' },
+        kind: {
+          type: 'string',
+          enum: ['concept', 'rule', 'standard', 'process', 'term', 'constraint'],
+          description: '知识类型，默认 concept',
+        },
+        rationale: { type: 'string', description: '依据：哪个标准、哪次调研、哪份材料' },
+        scope: { type: 'string', description: 'project / team / industry，默认 industry' },
+        source_refs: { type: 'array', items: { type: 'string' }, description: '来源引用（标准号、文件、任务 ID）' },
+      },
+      required: ['project_id', 'topic', 'statement'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const projectId = requireString(args, 'project_id');
+      const topic = requireString(args, 'topic');
+      const statement = requireString(args, 'statement');
+      const body = {
+        project_id: projectId,
+        topic,
+        statement,
+        created_by: actor,
+      };
+      const kind = optionalString(args, 'kind');
+      if (kind) body.kind = kind;
+      const rationale = optionalString(args, 'rationale');
+      if (rationale) body.rationale = rationale;
+      const scope = optionalString(args, 'scope');
+      if (scope) body.scope = scope;
+      const refs = optionalStringArray(args, 'source_refs');
+      if (refs !== undefined) body.source_refs = refs;
+      return postWrite(ctx, '/domain-knowledge-objects', body, args);
+    },
+  },
+  {
+    name: 'sap_search_domain_knowledge',
+    description: [
+      '检索领域知识（L4）：命中主题、内容、依据都算。',
+      '需求、设计、开发、验收前先查这里，确认行业标准、业务规则与硬约束。',
+      '默认只返回 active（当前有效）；scope 不填则项目内全范围（project 优先排序）。',
+      '留空 q 则按 topic / kind / scope 列出。只读。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: { type: 'string', description: '关键词；留空则按其他条件列出' },
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        topic: { type: 'string', description: '主题精确匹配（仅列表模式）' },
+        kind: {
+          type: 'string',
+          description: '知识类型，逗号分隔多值：concept / rule / standard / process / term / constraint',
+        },
+        scope: { type: 'string', description: 'project / team / industry' },
+        limit: { type: 'integer', description: '返回条数上限（≤20）' },
+      },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const projectId = requireString(args, 'project_id');
+      const limit = Math.min(optionalInt(args, 'limit') ?? MAX_ITEMS, MAX_ITEMS);
+      const payload = await centerData({
+        method: 'GET',
+        path: '/domain-knowledge-objects',
+        query: {
+          project_id: projectId,
+          q: optionalString(args, 'q'),
+          topic: optionalString(args, 'topic'),
+          kind: optionalString(args, 'kind'),
+          scope: optionalString(args, 'scope'),
+          limit,
+        },
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return clampItems(payload, limit);
+    },
+  },
+  {
+    name: 'sap_update_domain_knowledge',
+    description: [
+      '改一条领域知识：补依据、加来源、改范围或类型、改状态（active/superseded/retired）。',
+      '被新知识替代时：写新的一条，把旧的 status 改成 superseded 并填 superseded_by 指向新 ID。',
+      '不要删历史：旧知识保留状态与事件，新结论写新行。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        knowledge_id: { type: 'string', description: '领域知识 ID（dk_…），必填' },
+        topic: { type: 'string' },
+        statement: { type: 'string' },
+        kind: {
+          type: 'string',
+          enum: ['concept', 'rule', 'standard', 'process', 'term', 'constraint'],
+        },
+        rationale: { type: 'string' },
+        scope: { type: 'string', description: 'project / team / industry' },
+        source_refs: { type: 'array', items: { type: 'string' } },
+        status: { type: 'string', description: 'active / superseded / retired' },
+        superseded_by: { type: 'string', description: '替代它的新知识 ID' },
+      },
+      required: ['knowledge_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const id = requireString(args, 'knowledge_id');
+      const body = {};
+      for (const key of ['topic', 'statement', 'kind', 'rationale', 'scope', 'status', 'superseded_by']) {
+        const value = optionalString(args, key);
+        if (value !== undefined) body[key] = value;
+      }
+      const refs = optionalStringArray(args, 'source_refs');
+      if (refs !== undefined) body.source_refs = refs;
+      body.actor = actor;
+      return patchWrite(ctx, `/domain-knowledge-objects/${encodeURIComponent(id)}`, body, args);
+    },
+  },
+  {
     name: 'server_run_script',
     description: [
       '写一段脚本（python / node / bash）保存成文件并运行，返回输出与脚本路径。',
