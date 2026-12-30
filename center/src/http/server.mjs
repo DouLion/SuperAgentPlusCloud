@@ -67,6 +67,7 @@ import { RELAY_ROUTES } from './routes/relay.mjs';
 import { behaviorRoutes } from './routes/behaviors.mjs';
 import { experienceRoutes } from './routes/experiences.mjs';
 import { mpacRoutes } from './routes/mpac.mjs';
+import { guideHandler } from './routes/guide.mjs';
 import { ROUTES as DECISION_MEMORY_ROUTES } from './routes/decision-memories.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
@@ -143,6 +144,13 @@ export function matchRoute(routeList, method, pathname) {
  */
 export const ROUTES = [
   { method: 'GET', pattern: '/healthz', handler: () => ({ ok: true }) },
+  // 接入指引：不需要认证，给 AI 客户端和新人看「怎么接、有什么」。
+  // 不返回任何敏感信息（token、连接串、内部路径）。
+  {
+    method: 'GET',
+    pattern: '/guide',
+    handler: ({ req }) => guideHandler({ req }),
+  },
   ...behaviorRoutes,
   ...experienceRoutes,
   ...mpacRoutes,

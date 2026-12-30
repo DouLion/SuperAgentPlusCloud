@@ -694,6 +694,9 @@ export const api = {
   updateBehavior: (id, input) => request('PATCH', `/ai/behaviors/${encodeURIComponent(id)}`, input),
   deleteBehavior: (id) => request('DELETE', `/ai/behaviors/${encodeURIComponent(id)}`),
   draftBehavior: (input) => request('POST', '/ai/behaviors/draft', input),
+
+  // 接入指引：公开接口，不需要 token
+  getGuide: () => request('GET', '/guide'),
 };
 
 /** 统一错误文案：网络错误与 AI 未配置给出可操作提示，其余透出服务端中文错误。 */

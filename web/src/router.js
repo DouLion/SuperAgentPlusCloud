@@ -57,6 +57,7 @@ import PlatformToken from './views/platform/relay/token.vue';
 import IpGuard from './views/platform/relay/ip-guard.vue';
 import Settings from './views/platform/setting/Index.vue';
 import AiBehaviors from './views/platform/ai-behaviors/Index.vue';
+import Guide from './views/system/guide.vue';
 import PlatformAutomation from './views/platform/automation/Index.vue';
 
 import Today from './views/project/overview/today.vue';
@@ -190,6 +191,8 @@ const routes = [
   { path: '/project/automation/tasks', name: 'automation-project', component: ProjectAutomation, meta: { title: '自动化任务' } },
 
   { path: '/login', name: 'login', component: Login, meta: { title: '登录', public: true } },
+  // 接入指引：不需要登录，给 AI 客户端和新人看
+  { path: '/guide', name: 'guide', component: Guide, meta: { title: '接入指引', public: true } },
 
   // 项目侧保留字：'platform' 不是项目 ID。给明确的 404 页。
   {
