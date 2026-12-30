@@ -953,9 +953,53 @@ const TOOLS = [
     },
   },
   {
+    name: 'sap_task_workflow',
+    description: [
+      '任务处理的标准四步回复模板。接任何任务前先调这个，按它回复。',
+      '',
+      '第一步：分析目的、确认意图——说清这个活儿对应 SAP 里哪条需求/哪个任务',
+      '  逐条列出「目的1 确认 / 目的2 确认…」，让用户确认理解对不对。',
+      '',
+      '第二步：确认后调 sap_claim 登记开工，然后开始干活。',
+      '',
+      '第三步：干完后逐条汇报：',
+      '  目的1: 已经完成  工作过程中我觉得没什么值得录入 SAP-MCP 的',
+      '  目的2: 已经完成  工作过程中我觉得 xxx 值得录入，已经自动录入了，',
+      '         你可以从页面检查、编辑、删除',
+      '',
+      '第四步：等用户验收。验收通过后，用户会更新 SAP-MCP 里的工作状态，',
+      '  再用 sap_* 工具做后续操作（提交、评审、关闭）。',
+      '',
+      '关键约束：第三步里「值得录入的」必须真的调 sap_create_experience 写进去，',
+      '不能只说不做；不值得写的就明说「没什么值得录入的」，不要硬凑。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async () => ({
+      workflow: [
+        { step: 1, name: '分析目的确认意图', detail: '逐条列出目的，对应到 SAP 里的需求/任务，等用户确认' },
+        { step: 2, name: '登记开工', detail: '调 sap_claim 拿租约与 fencing token，然后开始干活' },
+        { step: 3, name: '汇报完成', detail: '逐条说明每个目的完成情况；值得记的调 sap_create_experience 真写进去' },
+        { step: 4, name: '等验收', detail: '用户验收后更新状态，用 sap_* 做后续（提交/评审/关闭）' },
+      ],
+      rules: [
+        '目的必须逐条列，不要合并成一句',
+        '第三步里说「已经自动录入了」就必须真的有 sap_create_experience 调用',
+        '不值得记的就明说，不要硬凑',
+        '第四步不要自己更新状态，等用户验收',
+      ],
+    }),
+  },
+  {
     name: 'sap_claim',
-    description:
-      '认领任务：拿到租约与 fencing token。已被别人持有时返回 TASK_TAKEN，不要硬抢。需要 SAP_AUTH_TOKEN 与主体。',
+    description: [
+      '认领任务：拿到租约与 fencing token。已被别人持有时返回 TASK_TAKEN，不要硬抢。',
+      '调用前先看 sap_task_workflow 的四步模板：先确认意图，再调这个登记开工。',
+    ].join('\n'),
     write: true,
     inputSchema: {
       type: 'object',
@@ -1538,7 +1582,10 @@ const TOOLS = [
   },
   {
     name: 'sap_submit',
-    description: '登记任务成果提交（commit_refs + 自测证据）。必须持有该任务的活跃认领。需要 SAP_AUTH_TOKEN 与主体。',
+    description: [
+      '登记任务成果提交（commit_refs + 自测证据）。必须持有该任务的活跃认领。',
+      '这是四步模板的第三步：提交前确认每个目的都完成了，值得记的先用 sap_create_experience 写入。',
+    ].join('\n'),
     write: true,
     inputSchema: {
       type: 'object',

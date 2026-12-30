@@ -644,6 +644,7 @@ test('tools/list 暴露 45 个工具（含身份、开工包、约定与领域�
     'sap_me',
     'sap_bootstrap',
     'sap_my_tasks',
+    'sap_task_workflow',
     'sap_claim',
     'sap_inbox',
     'sap_command_result',
@@ -682,7 +683,7 @@ test('tools/list 暴露 45 个工具（含身份、开工包、约定与领域�
     'sap_list_stale_experiences',
     'server_run_script',
   ]);
-  assert.equal(tools.length, 50);
+  assert.equal(tools.length, 51);
   for (const tool of tools) {
     assert.equal(tool.inputSchema?.type, 'object', `${tool.name} 必须有 object 入参 schema`);
     assert.equal(tool.outputSchema?.type, 'object', `${tool.name} 必须有 outputSchema`);
