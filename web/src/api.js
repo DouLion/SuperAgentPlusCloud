@@ -194,6 +194,8 @@ export const api = {
   // + sla_effective_hours / sla_source。错误码 PROJECT_NOT_FOUND / PROJECT_SLA_INVALID。
   updateProject: (id, input) =>
     request('PATCH', `/projects/${encodeURIComponent(id)}`, input),
+  // 物理删除：仅当项目没有需求/任务/主干条目时后端才放行，否则 409 PROJECT_NOT_EMPTY。
+  deleteProject: (id) => request('DELETE', `/projects/${encodeURIComponent(id)}`),
 
   listTrunkItems: (query) => request('GET', `/trunk-items${queryString(query)}`),
   createTrunkItem: (input) => request('POST', '/trunk-items', input),

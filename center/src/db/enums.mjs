@@ -31,6 +31,18 @@ export const TRUNK_ITEM_GRANULARITIES = ['topic', 'table', 'experience', 'rule']
 
 export const PROJECT_STATUSES = ['active', 'paused', 'archived'];
 
+/**
+ * 项目可见性：public 全平台可见；private 只有项目成员（含创建者）可见。
+ * 默认 public —— 个人研究性项目先建起来，需要时再收紧。
+ */
+export const PROJECT_VISIBILITIES = ['public', 'private'];
+
+/**
+ * 项目归属：company 公司项目（团队共用）；personal 个人项目。
+ * 个人项目在前端再按「是不是自己创建的」拆成「自己的项目」和「其他人的项目」。
+ */
+export const PROJECT_OWNER_KINDS = ['company', 'personal'];
+
 export const REQUIREMENT_STATUSES = [
   'submitted',
   'needs_info',

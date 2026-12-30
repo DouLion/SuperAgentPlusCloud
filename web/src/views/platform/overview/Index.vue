@@ -1,21 +1,47 @@
 <script setup>
-// 平台总览：项目卡片。点击卡片带 project_id 进入项目侧。
-// 指标（deadline / 未完成需求 / 参与人数 / 最近活跃）需要后端聚合接口，先留位。
-import { onMounted, ref } from 'vue';
+// 平台总览：项目清单。按「公司项目 / 自己的项目 / 其他人的项目」分组，
+// 支持就地新建（个人研究性项目不必等高权限）、切公开/不公开、废弃与删除。
+// 项目数量是「全量配置项」量级（几十条，恒定很少），因此不分页。
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorMessage } from '../../../api.js';
 import PageShell from '../../../components/PageShell.vue';
 import { formatTime } from '../../../status.js';
 
+const STATUS_TEXT = { active: '进行中', paused: '已暂停', archived: '已废弃' };
+const STATUS_TYPE = { active: 'success', paused: 'warning', archived: 'info' };
+
 const router = useRouter();
 const projects = ref([]);
 const loading = ref(false);
+const group = ref('all');
+const showArchived = ref(false);
+
+const dialogVisible = ref(false);
+const saving = ref(false);
+const formError = ref('');
+const form = reactive({
+  name: '',
+  purpose: '',
+  owner_kind: 'personal',
+  visibility: 'public',
+});
+
+/** 归一项目：缺省字段给默认值，避免旧数据没有 visibility / owner_kind 时分组掉空。 */
+function normalize(project) {
+  return {
+    ...project,
+    owner_kind: project.owner_kind || 'personal',
+    visibility: project.visibility || 'public',
+    status: project.status || 'active',
+  };
+}
 
 async function load() {
   loading.value = true;
   try {
-    projects.value = await api.listProjects();
+    projects.value = ((await api.listProjects()) || []).map(normalize);
   } catch (err) {
     ElMessage.error(errorMessage(err, '加载项目失败'));
   } finally {
@@ -23,75 +49,246 @@ async function load() {
   }
 }
 
+/** 已废弃的项目默认不显示，避免占满清单；需要时勾选「显示已废弃」。 */
+const visible = computed(() => (
+  showArchived.value ? projects.value : projects.value.filter((p) => p.status !== 'archived')
+));
+
+const groups = computed(() => {
+  const list = visible.value;
+  return {
+    all: list,
+    company: list.filter((p) => p.owner_kind === 'company'),
+    mine: list.filter((p) => p.owner_kind !== 'company' && p.is_member),
+    others: list.filter((p) => p.owner_kind !== 'company' && !p.is_member),
+  };
+});
+
+const shown = computed(() => groups.value[group.value] || []);
+
 /** 进入项目侧：先落项目总览。 */
 function openProject(project) {
   router.push({ name: 'dashboard', query: { project_id: project.project_id } });
+}
+
+function openCreate() {
+  form.name = '';
+  form.purpose = '';
+  form.owner_kind = 'personal';
+  form.visibility = 'public';
+  formError.value = '';
+  dialogVisible.value = true;
+}
+
+async function submitCreate() {
+  const name = form.name.trim();
+  if (!name) {
+    formError.value = '请填写项目名称';
+    return;
+  }
+  saving.value = true;
+  try {
+    const created = await api.createProject({
+      name,
+      purpose: form.purpose.trim() || null,
+      owner_kind: form.owner_kind,
+      visibility: form.visibility,
+    });
+    dialogVisible.value = false;
+    ElMessage.success(`项目已创建：${created?.name || name}`);
+    await load();
+    if (created?.project_id) openProject(created);
+  } catch (err) {
+    formError.value = errorMessage(err, '创建项目失败');
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function toggleVisibility(project) {
+  const next = project.visibility === 'private' ? 'public' : 'private';
+  try {
+    await api.updateProject(project.project_id, { visibility: next });
+    ElMessage.success(next === 'private' ? '已设为不公开，只有项目成员能看到' : '已设为公开');
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '修改可见性失败'));
+  }
+}
+
+async function setState(project, status) {
+  const label = status === 'archived' ? '废弃' : '恢复';
+  try {
+    await ElMessageBox.confirm(
+      status === 'archived'
+        ? `废弃「${project.name}」后，它会从项目清单里隐藏，随时可以恢复。`
+        : `恢复「${project.name}」，它会重新出现在项目清单里。`,
+      `${label}项目`,
+      { confirmButtonText: label, cancelButtonText: '取消', type: 'warning' },
+    );
+  } catch {
+    return;
+  }
+  try {
+    await api.updateProject(project.project_id, { status });
+    ElMessage.success(`已${label}`);
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, `${label}失败`));
+  }
+}
+
+async function removeProject(project) {
+  try {
+    await ElMessageBox.confirm(
+      `删除「${project.name}」不可恢复。只有还没有需求、任务和主干条目的项目才能删。`,
+      '删除项目',
+      { confirmButtonText: '删除', cancelButtonText: '取消', type: 'error' },
+    );
+  } catch {
+    return;
+  }
+  try {
+    await api.deleteProject(project.project_id);
+    ElMessage.success('项目已删除');
+    await load();
+  } catch (err) {
+    ElMessage.error(errorMessage(err, '删除失败'));
+  }
 }
 
 onMounted(load);
 </script>
 
 <template>
-  <PageShell title="项目清单" subtitle="正在推进的项目" v-loading="loading">
+  <PageShell title="项目清单" subtitle="公司项目、自己的项目和其他人的项目" v-loading="loading">
     <template #actions>
+      <el-button type="primary" size="small" @click="openCreate">新建项目</el-button>
       <el-button size="small" @click="load">刷新</el-button>
     </template>
 
-    <div v-if="projects.length === 0 && !loading" class="platform-overview__empty">
-      还没有项目。先到「项目列表」创建一个。
+    <div class="project-filter">
+      <el-radio-group v-model="group" size="small">
+        <el-radio-button value="all">全部（{{ groups.all.length }}）</el-radio-button>
+        <el-radio-button value="company">公司项目（{{ groups.company.length }}）</el-radio-button>
+        <el-radio-button value="mine">我的项目（{{ groups.mine.length }}）</el-radio-button>
+        <el-radio-button value="others">其他人的项目（{{ groups.others.length }}）</el-radio-button>
+      </el-radio-group>
+      <el-checkbox v-model="showArchived" size="small">显示已废弃</el-checkbox>
     </div>
 
-    <div v-else class="platform-overview__grid">
+    <div v-if="shown.length === 0 && !loading" class="project-empty">
+      {{ group === 'others' ? '暂时没有其他人的项目。' : '这里还没有项目，点右上角「新建项目」开始。' }}
+    </div>
+
+    <div v-else class="project-grid">
       <article
-        v-for="project in projects"
+        v-for="project in shown"
         :key="project.project_id"
         class="project-card"
+        :class="{ 'is-archived': project.status === 'archived' }"
         @click="openProject(project)"
       >
         <header class="project-card__head">
           <h3 class="project-card__name">{{ project.name }}</h3>
-          <el-tag size="small" effect="plain" :type="project.status === 'active' ? 'success' : 'info'">
-            {{ project.status }}
-          </el-tag>
+          <div class="project-card__tags">
+            <el-tag size="small" effect="plain" :type="STATUS_TYPE[project.status]">
+              {{ STATUS_TEXT[project.status] }}
+            </el-tag>
+            <el-tag v-if="project.owner_kind === 'company'" size="small" effect="plain" type="warning">
+              公司项目
+            </el-tag>
+            <el-tag
+              size="small"
+              effect="plain"
+              :type="project.visibility === 'private' ? 'warning' : 'info'"
+            >
+              {{ project.visibility === 'private' ? '不公开' : '公开' }}
+            </el-tag>
+          </div>
         </header>
 
         <p class="project-card__purpose">{{ project.purpose || '暂无用途说明' }}</p>
 
-        <dl class="project-card__facts">
-          <div class="project-card__fact">
-            <dt>截止时间</dt>
-            <dd>待设置</dd>
-          </div>
-          <div class="project-card__fact">
-            <dt>未完成需求</dt>
-            <dd>待统计</dd>
-          </div>
-          <div class="project-card__fact">
-            <dt>参与人数</dt>
-            <dd>待统计</dd>
-          </div>
-          <div class="project-card__fact">
-            <dt>最近活跃</dt>
-            <dd>待统计</dd>
-          </div>
-        </dl>
-
         <footer class="project-card__foot">
-          创建于 {{ formatTime(project.created_at) }}
+          <span>创建于 {{ formatTime(project.created_at) }}</span>
+          <div class="project-card__ops" @click.stop>
+            <template v-if="project.is_owner">
+              <el-button link size="small" @click="toggleVisibility(project)">
+                {{ project.visibility === 'private' ? '设为公开' : '设为不公开' }}
+              </el-button>
+              <el-button
+                v-if="project.status === 'archived'"
+                link
+                size="small"
+                @click="setState(project, 'active')"
+              >
+                恢复
+              </el-button>
+              <el-button v-else link size="small" @click="setState(project, 'archived')">
+                废弃
+              </el-button>
+              <el-button link size="small" type="danger" @click="removeProject(project)">
+                删除
+              </el-button>
+            </template>
+            <span v-else-if="project.visibility === 'private'" class="project-card__hint">仅成员可见</span>
+          </div>
         </footer>
       </article>
     </div>
+
+    <el-dialog v-model="dialogVisible" title="新建项目" width="520px">
+      <el-form label-width="72px">
+        <el-form-item label="项目名称" required>
+          <el-input v-model="form.name" placeholder="例如：rainfall-2027 研究" />
+        </el-form-item>
+        <el-form-item label="用途">
+          <el-input
+            v-model="form.purpose"
+            type="textarea"
+            :rows="3"
+            placeholder="这个项目要做什么，一句话就够"
+          />
+        </el-form-item>
+        <el-form-item label="归属">
+          <el-radio-group v-model="form.owner_kind">
+            <el-radio value="personal">个人项目</el-radio>
+            <el-radio value="company">公司项目</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="可见性">
+          <el-radio-group v-model="form.visibility">
+            <el-radio value="public">公开（所有人可见）</el-radio>
+            <el-radio value="private">不公开（仅项目成员可见）</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <p v-if="formError" class="project-dialog__error">{{ formError }}</p>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submitCreate">创建</el-button>
+      </template>
+    </el-dialog>
   </PageShell>
 </template>
 
 <style scoped>
-.platform-overview__grid {
+.project-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sap-gap);
+  flex-wrap: wrap;
+}
+
+.project-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: var(--sap-gap);
 }
 
-.platform-overview__empty {
+.project-empty {
   padding: var(--sap-pad-lg);
   text-align: center;
   color: var(--sap-muted);
@@ -114,6 +311,10 @@ onMounted(load);
   background: var(--sap-bg-hover);
 }
 
+.project-card.is-archived {
+  opacity: 0.72;
+}
+
 .project-card__head {
   display: flex;
   align-items: flex-start;
@@ -128,6 +329,12 @@ onMounted(load);
   color: var(--sap-text);
 }
 
+.project-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .project-card__purpose {
   margin: 0;
   font-size: var(--sap-font-sm);
@@ -135,26 +342,28 @@ onMounted(load);
   color: var(--sap-text-secondary);
 }
 
-.project-card__facts {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--sap-gap);
-  margin: 0;
-}
-
-.project-card__fact dt {
-  font-size: var(--sap-font-xs);
-  color: var(--sap-muted);
-}
-
-.project-card__fact dd {
-  margin: 2px 0 0;
-  font-size: var(--sap-font-md);
-  color: var(--sap-text);
-}
-
 .project-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sap-gap);
   font-size: var(--sap-font-xs);
   color: var(--sap-muted);
+}
+
+.project-card__ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.project-card__hint {
+  color: var(--sap-muted);
+}
+
+.project-dialog__error {
+  margin: 0;
+  font-size: var(--sap-font-sm);
+  color: var(--sap-danger);
 }
 </style>

@@ -22,6 +22,14 @@ CREATE TABLE IF NOT EXISTS projects (
   -- 不用 is_* 命名：PG 方言按 is_* 约定把列当布尔，会与 INTEGER 冲突。
   project_kind    TEXT NOT NULL DEFAULT 'normal'
                   CHECK (project_kind IN ('normal', 'system')),
+  -- 可见性：public 全平台可见；private 只有项目成员可见。
+  -- 默认公开：个人研究性项目也应该能先建起来，再按需收紧。
+  visibility      TEXT NOT NULL DEFAULT 'public'
+                  CHECK (visibility IN ('public', 'private')),
+  -- 归属：company 公司项目（团队共用）/ personal 个人项目。
+  -- 个人项目按「是不是自己创建的」再分「自己的项目」和「其他人的项目」。
+  owner_kind      TEXT NOT NULL DEFAULT 'personal'
+                  CHECK (owner_kind IN ('company', 'personal')),
   created_at    TEXT NOT NULL,
   created_by    TEXT
 );

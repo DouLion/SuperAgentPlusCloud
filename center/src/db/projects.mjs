@@ -1,8 +1,12 @@
 // Center 项目存储（T7 归置）。
 
 import { appendEvent } from './events.mjs';
-import { PROJECT_STATUSES } from './enums.mjs';
-import { camel, codedError, encodeJson, newId, nowIso, pick, required } from './json.mjs';
+import {
+  PROJECT_OWNER_KINDS,
+  PROJECT_STATUSES,
+  PROJECT_VISIBILITIES,
+} from './enums.mjs';
+import { camel, codedError, decodeJson, encodeJson, newId, nowIso, pick, required } from './json.mjs';
 
 /** 评审 SLA 默认值（小时）；projects.review_sla_hours 为 NULL 时使用（与 reviews.mjs 的 REVIEW_SLA_HOURS 一致）。 */
 export const PROJECT_DEFAULT_SLA_HOURS = 24;
@@ -21,6 +25,45 @@ export const PROJECT_SLA_MIN_HOURS = 1;
 export const PROJECT_SLA_MAX_HOURS = 720;
 /** PATCH 项目时可直接写入的文本字段（snake_case）。 */
 const PROJECT_PATCH_TEXT_FIELDS = ['purpose', 'scope_summary', 'policy_ref'];
+
+/** 可见性归一：缺省 public；非法值报 400（不静默落回默认，避免误以为已公开）。 */
+function normalizeVisibility(raw) {
+  const value = raw ?? 'public';
+  if (!PROJECT_VISIBILITIES.includes(value)) {
+    throw codedError(
+      'PROJECT_VISIBILITY_INVALID',
+      `非法的项目可见性：${String(raw)}（只能是 ${PROJECT_VISIBILITIES.join(' / ')}）`,
+      400,
+    );
+  }
+  return value;
+}
+
+/** 归属归一：缺省 personal（个人项目）。 */
+function normalizeOwnerKind(raw) {
+  const value = raw ?? 'personal';
+  if (!PROJECT_OWNER_KINDS.includes(value)) {
+    throw codedError(
+      'PROJECT_OWNER_KIND_INVALID',
+      `非法的项目归属：${String(raw)}（只能是 ${PROJECT_OWNER_KINDS.join(' / ')}）`,
+      400,
+    );
+  }
+  return value;
+}
+
+/** 状态归一：缺省 active。 */
+function normalizeProjectStatus(raw) {
+  const value = raw ?? 'active';
+  if (!PROJECT_STATUSES.includes(value)) {
+    throw codedError(
+      'PROJECT_STATUS_INVALID',
+      `非法的项目状态：${String(raw)}（只能是 ${PROJECT_STATUSES.join(' / ')}）`,
+      400,
+    );
+  }
+  return value;
+}
 
 /** patch 是否显式给出某字段（含 null / 空串）。 */
 function hasField(source, ...keys) {
@@ -86,8 +129,9 @@ function normalizeWorkloadCapacity(raw) {
 }
 
 const INSERT_PROJECT = `INSERT INTO projects (
-  project_id, name, purpose, scope_summary, status, policy_ref, review_sla_hours, assignment_sla_hours, workload_capacity, created_at, created_by
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  project_id, name, purpose, scope_summary, status, policy_ref, review_sla_hours, assignment_sla_hours,
+  workload_capacity, project_kind, visibility, owner_kind, created_at, created_by
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 /**
  * 新建项目。project_id 缺省自动生成 `prj_` 前缀 ID。
@@ -96,11 +140,10 @@ const INSERT_PROJECT = `INSERT INTO projects (
 export function createProject(db, input = {}) {
   const projectId = pick(input, 'project_id', 'projectId') ?? newId('prj');
   const name = required(input, 'name');
-  const status = pick(input, 'status') ?? 'active';
-
-  if (!PROJECT_STATUSES.includes(status)) {
-    throw new Error(`非法的项目状态：${status}`);
-  }
+  const status = normalizeProjectStatus(pick(input, 'status'));
+  const visibility = normalizeVisibility(pick(input, 'visibility'));
+  const ownerKind = normalizeOwnerKind(pick(input, 'owner_kind', 'ownerKind'));
+  const projectKind = pick(input, 'project_kind', 'projectKind') ?? 'normal';
 
   const now = pick(input, 'created_at', 'createdAt') ?? nowIso();
   const createdBy = pick(input, 'created_by', 'createdBy');
@@ -124,6 +167,9 @@ export function createProject(db, input = {}) {
     slaHours,
     assignmentSlaHours,
     workloadCapacity,
+    projectKind,
+    visibility,
+    ownerKind,
     now,
     createdBy,
   );
@@ -139,28 +185,25 @@ export function createProject(db, input = {}) {
   });
 
   // 创建者自动成为项目 owner：否则「非成员只能看」的规则会让创建者自己也无法参与。
+  // 新项目 ID 是新生成的，理论上不会已有成员，因此直接插入，不再先查一次
+  // （PG 方言下 prepare().get() 返回 Promise，拿不到判定结果）。
   // created_by 必须是真实 actor_id 才写成员关系；legacy 字符串身份跳过。
   const ownerActorId = pick(input, 'owner_actor_id', 'ownerActorId')
     ?? (typeof createdBy === 'string' && createdBy.startsWith('act_') ? createdBy : null);
   if (ownerActorId) {
-    const exists = db.prepare(
-      'SELECT 1 FROM project_members WHERE project_id = ? AND actor_id = ?',
-    ).get(projectId, ownerActorId);
-    if (!exists) {
-      db.prepare(`INSERT INTO project_members (project_id, actor_id, roles, added_at)
-        VALUES (?, ?, ?, ?)`).run(
-        projectId, ownerActorId, encodeJson(['owner']), now,
-      );
-      appendEvent(db, {
-        project_id: projectId,
-        object_type: 'project_member',
-        object_id: ownerActorId,
-        event_type: 'project_member.added',
-        actor: ownerActorId,
-        occurred_at: now,
-        reason: '创建项目时自动加入为负责人',
-      });
-    }
+    db.prepare(`INSERT INTO project_members (project_id, actor_id, roles, added_at)
+      VALUES (?, ?, ?, ?)`).run(
+      projectId, ownerActorId, encodeJson(['owner']), now,
+    );
+    appendEvent(db, {
+      project_id: projectId,
+      object_type: 'project_member',
+      object_id: ownerActorId,
+      event_type: 'project_member.added',
+      actor: ownerActorId,
+      occurred_at: now,
+      reason: '创建项目时自动加入为负责人',
+    });
   }
 
   return getProject(db, projectId);
@@ -171,9 +214,20 @@ export function getProject(db, projectId) {
   return db.prepare('SELECT * FROM projects WHERE project_id = ?').get(projectId) ?? null;
 }
 
-/** 列出项目，可按 status 过滤，按创建时间升序。系统项目默认不展示。 */
+/**
+ * 列出项目，可按 status / visibility / owner_kind 过滤，按创建时间升序。
+ * 系统项目默认不展示；可见性过滤在 SQL 里一次完成（不读中间结果，避免方言差异）。
+ *
+ * 可见性规则：公开项目所有人可见；不公开项目只有成员（含创建者）可见。
+ * 未带 viewer 的匿名请求只能看到公开项目。
+ *
+ * 成员身份标注（is_member / is_owner）由 HTTP 层按当前主体补，db 层只出数据行。
+ */
 export function listProjects(db, query = {}) {
   const status = pick(query, 'status');
+  const visibility = pick(query, 'visibility');
+  const ownerKind = pick(query, 'owner_kind', 'ownerKind');
+  const viewerActorId = pick(query, 'viewer_actor_id', 'viewerActorId');
   // 系统项目（平台资产归属，见 platform-project.mjs）默认不展示；
   // 显式 include_system=true 时才带上。
   const rawInclude = pick(query, 'include_system', 'includeSystem');
@@ -181,11 +235,34 @@ export function listProjects(db, query = {}) {
   const conditions = [];
   const params = [];
   if (status) { conditions.push('status = ?'); params.push(status); }
+  if (visibility) { conditions.push('visibility = ?'); params.push(visibility); }
+  if (ownerKind) { conditions.push('owner_kind = ?'); params.push(ownerKind); }
   if (!includeSystem) conditions.push("COALESCE(project_kind, 'normal') = 'normal'");
+  if (viewerActorId) {
+    conditions.push(`(COALESCE(visibility, 'public') = 'public'
+      OR project_id IN (SELECT project_id FROM project_members WHERE actor_id = ?))`);
+    params.push(viewerActorId);
+  } else {
+    conditions.push("COALESCE(visibility, 'public') = 'public'");
+  }
   const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   return db
     .prepare(`SELECT * FROM projects ${where} ORDER BY created_at ASC, project_id ASC`)
     .all(...params);
+}
+
+/**
+ * 某主体在若干项目上的成员角色，返回 Map<project_id, roles[]>。
+ * 供 HTTP 层给项目列表补 is_member / is_owner 用。
+ */
+export function memberRolesByProject(db, actorId, projectIds = []) {
+  if (!actorId || projectIds.length === 0) return new Map();
+  const placeholders = projectIds.map(() => '?').join(', ');
+  const rows = db.prepare(
+    `SELECT project_id, roles FROM project_members
+      WHERE actor_id = ? AND project_id IN (${placeholders})`,
+  ).all(actorId, ...projectIds);
+  return new Map(rows.map((row) => [row.project_id, decodeJson(row.roles, [])]));
 }
 
 /** 校验项目存在；不存在抛错。 */
@@ -238,6 +315,25 @@ export function updateProject(db, projectId, patch = {}) {
     changes.push(workloadCapacity === null
       ? `workload_capacity=null（恢复默认 ${PROJECT_DEFAULT_WORKLOAD_CAPACITY}）`
       : `workload_capacity=${workloadCapacity}`);
+  }
+
+  if (hasField(patch, 'status')) {
+    const status = normalizeProjectStatus(pick(patch, 'status'));
+    sets.push('status = ?');
+    params.push(status);
+    changes.push(`status=${status}`);
+  }
+  if (hasField(patch, 'visibility')) {
+    const visibility = normalizeVisibility(pick(patch, 'visibility'));
+    sets.push('visibility = ?');
+    params.push(visibility);
+    changes.push(`visibility=${visibility}`);
+  }
+  if (hasField(patch, 'owner_kind', 'ownerKind')) {
+    const ownerKind = normalizeOwnerKind(pick(patch, 'owner_kind', 'ownerKind'));
+    sets.push('owner_kind = ?');
+    params.push(ownerKind);
+    changes.push(`owner_kind=${ownerKind}`);
   }
 
   const name = pick(patch, 'name');
@@ -338,4 +434,63 @@ export function updateRoleCapacities(db, projectId, capacities = {}, actor = 'sy
   }
 
   return getRoleCapacities(db, projectId);
+}
+
+/** 删除前必须为空的核心业务表：有内容时拒绝物理删除。 */
+export const PROJECT_DELETE_BLOCKING_TABLES = ['requirements', 'tasks', 'trunk_items'];
+
+/**
+ * 删除项目时按 project_id 一并清理的从属表。
+ * 只列结构性与记录性数据，不含被 PROJECT_DELETE_BLOCKING_TABLES 挡住的表
+ * （它们在这里「必须已为空」，仍要删是因为 CHECK 后可能有残留空行）。
+ */
+export const PROJECT_DELETE_CHILD_TABLES = [
+  'trunk_items', 'requirements', 'tasks', 'trunk_changes', 'events', 'ai_suggestions',
+  'convention_packs', 'workflow_templates', 'definition_events', 'artifacts',
+  'project_memory_policy', 'delegations', 'project_members', 'project_role_capacities',
+  'materials', 'notifications', 'project_repositories', 'project_data_sources',
+  'project_data_endpoints', 'external_facts', 'diagrams', 'questions', 'feedback_items',
+  'project_initiations', 'releases', 'incidents', 'documents', 'data_assets', 'environments',
+  'features', 'project_glossary', 'project_models', 'automation_tasks', 'ai_behaviors',
+  'experiences', 'decision_memories', 'domain_knowledge', 'task_intents',
+];
+
+/**
+ * 删除项目（物理删除）。
+ *
+ * 不做「有内容也级联删」：projects 下有近四十张表按 project_id 挂靠，连带抹掉需求、
+ * 任务与决定无法恢复，也会把别人的评审记录一起带走。因此只允许删除「刚建好还没用起来」
+ * 的项目；有内容的项目先「废弃」（status=archived）。
+ *
+ * @returns {Promise<{project_id: string, deleted: true, removed: string[]}>}
+ */
+export function deleteProject(db, projectId, actor = 'system') {
+  const existing = getProject(db, projectId);
+  if (!existing) {
+    throw codedError('PROJECT_NOT_FOUND', `项目不存在：${projectId}`, 404);
+  }
+
+  const busy = [];
+  for (const table of PROJECT_DELETE_BLOCKING_TABLES) {
+    const row = db.prepare(`SELECT 1 AS hit FROM ${table} WHERE project_id = ? LIMIT 1`).get(projectId);
+    if (row) busy.push(table);
+  }
+  if (busy.length > 0) {
+    throw codedError(
+      'PROJECT_NOT_EMPTY',
+      `项目 ${projectId} 还有内容（${busy.join('、')}），不能直接删除；请先在项目清单里「废弃」，或清空这些记录后再删`,
+      409,
+    );
+  }
+
+  const removed = [];
+  db.transaction(() => {
+    for (const table of PROJECT_DELETE_CHILD_TABLES) {
+      const result = db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
+      if (result?.changes) removed.push(`${table}:${result.changes}`);
+    }
+    db.prepare('DELETE FROM projects WHERE project_id = ?').run(projectId);
+  });
+
+  return { project_id: projectId, deleted: true, removed, actor };
 }

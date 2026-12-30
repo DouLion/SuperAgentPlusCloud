@@ -217,7 +217,7 @@ test('HTTP：PATCH /projects/:id 返回完整行；404 / 400 走统一错误信�
     const readonly = await fetch(`${base}/projects/${project.project_id}`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ review_sla_hours: 24, purpose: '不允许' }),
+      body: JSON.stringify({ review_sla_hours: 24, created_at: '2020-01-01T00:00:00.000Z' }),
     });
     assert.equal(readonly.status, 400);
     const readonlyBody = await readonly.json();

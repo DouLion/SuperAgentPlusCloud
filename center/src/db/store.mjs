@@ -490,6 +490,11 @@ export function migrateSync(db) {
   // 不用 is_* 命名，避免 PG 方言按「is_* 即布尔」的约定改写。
   ensureColumn(handle, 'projects', 'project_kind', "TEXT NOT NULL DEFAULT 'normal'");
   ensureCheckValues(handle, 'projects', 'project_kind', ['normal', 'system'], '项目类型');
+  // 可见性与归属：默认公开、默认个人项目（见 enums.mjs 的说明）。
+  ensureColumn(handle, 'projects', 'visibility', "TEXT NOT NULL DEFAULT 'public'");
+  ensureCheckValues(handle, 'projects', 'visibility', ['public', 'private'], '项目可见性');
+  ensureColumn(handle, 'projects', 'owner_kind', "TEXT NOT NULL DEFAULT 'personal'");
+  ensureCheckValues(handle, 'projects', 'owner_kind', ['company', 'personal'], '项目归属');
   for (const [table, column] of ACTOR_TYPE_COLUMNS) {
     ensureColumn(handle, table, column, 'TEXT');
   }
@@ -633,6 +638,10 @@ export async function migrate(db = null) {
   await ensure('tasks', 'progress_updated_by', 'TEXT');
   await ensure('projects', 'project_kind', "TEXT NOT NULL DEFAULT 'normal'");
   await ensureCheckValuesAsync(handle, 'projects', 'project_kind', ['normal', 'system']);
+  await ensure('projects', 'visibility', "TEXT NOT NULL DEFAULT 'public'");
+  await ensureCheckValuesAsync(handle, 'projects', 'visibility', ['public', 'private'], '项目可见性');
+  await ensure('projects', 'owner_kind', "TEXT NOT NULL DEFAULT 'personal'");
+  await ensureCheckValuesAsync(handle, 'projects', 'owner_kind', ['company', 'personal'], '项目归属');
 
   await ensureClaimLeaseColumnsAsync(handle);
   await ensureImpactSourceColumnsAsync(handle);
