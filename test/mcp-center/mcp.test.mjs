@@ -786,9 +786,12 @@ test('tools/list 暴露 57 个工具（含身份、开工包、约定与领域�
     'sap_check_overlap',
     'sap_yield_task',
     'sap_list_task_intents',
+    'sap_create_capability',
+    'sap_search_capabilities',
+    'sap_update_capability',
     'server_run_script',
   ]);
-  assert.equal(tools.length, 61);
+  assert.equal(tools.length, 64);
   for (const tool of tools) {
     assert.equal(tool.inputSchema?.type, 'object', `${tool.name} 必须有 object 入参 schema`);
     assert.equal(tool.outputSchema?.type, 'object', `${tool.name} 必须有 outputSchema`);

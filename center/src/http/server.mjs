@@ -67,6 +67,7 @@ import { RELAY_ROUTES } from './routes/relay.mjs';
 import { behaviorRoutes } from './routes/behaviors.mjs';
 import { experienceRoutes } from './routes/experiences.mjs';
 import { mpacRoutes } from './routes/mpac.mjs';
+import { capabilityPackRoutes } from './routes/capability-packs.mjs';
 import { guideHandler } from './routes/guide.mjs';
 import { mcpInfoHandler, mcpPostHandler } from './routes/mcp.mjs';
 import { ROUTES as DECISION_MEMORY_ROUTES } from './routes/decision-memories.mjs';
@@ -158,6 +159,7 @@ export const ROUTES = [
   ...behaviorRoutes,
   ...experienceRoutes,
   ...mpacRoutes,
+  ...capabilityPackRoutes,
   ...PROJECT_ROUTES,
   ...TRUNK_ROUTES,
   ...CHANGE_ROUTES,

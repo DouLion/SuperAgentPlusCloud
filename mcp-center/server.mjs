@@ -2819,6 +2819,143 @@ const TOOLS = [
     },
   },
   {
+    name: 'sap_create_capability',
+    description: [
+      '写一条「能力」：这个活儿怎么做。',
+      '',
+      '跟 L6 经验的区别：',
+      '  L6 经验 = 「上次怎么摸清楚的」（参考）',
+      '  能力    = 「这个活儿怎么做」（可执行）',
+      '',
+      'execution 两种：',
+      '  server —— 服务端执行。操作 Center 数据的活儿（写需求、改任务、建经验），',
+      '            实际对应现有的 sap_* 工具，steps 里写「用哪个工具、传什么参数」。',
+      '  client —— 服务端只声明，客户端自己执行。清理本地 .tmp、读客户端本地文件、',
+      '            跑客户端自己的命令。服务端在容器里看不到宿主机，这类活儿只能客户端干。',
+      '',
+      '用客户端能力时：按 steps 一步步做，最后用 verify 自检。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        name: { type: 'string', description: '能力名字（如「清理临时产物」），必填' },
+        description: { type: 'string', description: '一句话说明' },
+        execution: { type: 'string', description: 'server（服务端执行）或 client（客户端执行），默认 client' },
+        trigger_when: { type: 'string', description: '什么时候用这个能力' },
+        steps: { type: 'array', items: { type: 'string' }, description: '怎么做（分步骤），必填' },
+        verify: { type: 'string', description: '怎么判断做完了' },
+        params: { type: 'array', items: { type: 'string' }, description: '参数名列表（可选）' },
+        on_failure: { type: 'string', description: '失败怎么办' },
+        scope: { type: 'string', description: 'project（默认）/ team / industry / platform' },
+      },
+      required: ['project_id', 'name', 'steps'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const body = {
+        project_id: requireString(args, 'project_id'),
+        name: requireString(args, 'name'),
+        steps: optionalStringArray(args, 'steps') || [],
+        created_by: actor,
+      };
+      for (const key of ['description', 'execution', 'trigger_when', 'verify', 'on_failure', 'scope']) {
+        const v = optionalString(args, key);
+        if (v) body[key] = v;
+      }
+      const params = optionalStringArray(args, 'params');
+      if (params) body.params = params;
+      return postWrite(ctx, '/capability-packs', body, args);
+    },
+  },
+  {
+    name: 'sap_search_capabilities',
+    description: [
+      '检索「能力」：这个活儿怎么做。',
+      '命中名称、描述、步骤、触发时机都算。',
+      '',
+      '返回的每条形如：{ name, execution, steps, verify }',
+      '  execution=client —— 你在客户端自己按 steps 执行（如清理本地 .tmp）',
+      '  execution=server —— 用 SAP-MCP 的对应工具执行（steps 里写了用哪个工具）',
+      '',
+      '执行完按 verify 自检。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: { type: 'string', description: '关键词；留空则按其他条件列出' },
+        project_id: { type: 'string', description: '限定项目' },
+        execution: { type: 'string', description: 'server / client' },
+        scope: { type: 'string', description: 'project / team / industry / platform' },
+        limit: { type: 'integer', description: '返回条数上限，默认 20' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const params = {};
+      for (const key of ['q', 'project_id', 'execution', 'scope']) {
+        const v = optionalString(args, key);
+        if (v) params[key] = v;
+      }
+      const limit = optionalInt(args, 'limit') || 20;
+      params.limit = limit;
+      const payload = await centerData({
+        method: 'GET',
+        path: '/capability-packs',
+        query: params,
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capListPayload(payload, { limit, offset: 0 });
+    },
+  },
+  {
+    name: 'sap_update_capability',
+    description: [
+      '改一条能力：补步骤、改触发条件、改执行位置、退役。',
+      '被新能力替代时：写新的一条，把旧的 status 改成 superseded 并填 superseded_by。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        capability_id: { type: 'string', description: '能力 ID（cap_…），必填' },
+        name: { type: 'string' },
+        description: { type: 'string' },
+        execution: { type: 'string', description: 'server / client' },
+        trigger_when: { type: 'string' },
+        steps: { type: 'array', items: { type: 'string' } },
+        verify: { type: 'string' },
+        params: { type: 'array', items: { type: 'string' } },
+        on_failure: { type: 'string' },
+        scope: { type: 'string' },
+        status: { type: 'string', description: 'active / superseded / retired' },
+        superseded_by: { type: 'string', description: '替代它的能力 ID' },
+      },
+      required: ['capability_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      requireWriteAuth(ctx.config, args);
+      const id = requireString(args, 'capability_id');
+      const body = {};
+      for (const key of ['name', 'description', 'execution', 'trigger_when', 'verify', 'on_failure', 'scope', 'status', 'superseded_by']) {
+        const v = optionalString(args, key);
+        if (v) body[key] = v;
+      }
+      for (const key of ['steps', 'params']) {
+        const v = optionalStringArray(args, key);
+        if (v) body[key] = v;
+      }
+      return patchWrite(ctx, `/capabilities/${encodeURIComponent(id)}`, body, args);
+    },
+  },
+  {
     name: 'server_run_script',
     description: [
       '写一段脚本（python / node / bash）保存成文件并运行，返回输出与脚本路径。',

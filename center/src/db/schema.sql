@@ -1477,3 +1477,41 @@ CREATE INDEX IF NOT EXISTS idx_task_intents_actor
   ON task_intents (actor_id, status);
 CREATE INDEX IF NOT EXISTS idx_task_intents_workspace
   ON task_intents (workspace_dir, status);
+
+-- 能力包：声明「这个活儿怎么做」，由客户端或服务端执行。
+-- execution 区分两种：
+--   server —— 服务端执行（操作 Center 数据，实际对应现有的 sap_* 工具）
+--   client —— 服务端只声明，客户端自己执行（如清理本地 .tmp、读本地文件）
+CREATE TABLE IF NOT EXISTS capabilities (
+  capability_id TEXT PRIMARY KEY,
+  project_id    TEXT NOT NULL REFERENCES projects (project_id),
+  name          TEXT NOT NULL,
+  description   TEXT,
+  execution     TEXT NOT NULL DEFAULT 'client'
+                CHECK (execution IN ('server', 'client')),
+  -- 什么时候用
+  trigger_when  TEXT,
+  -- 怎么做（步骤数组，JSON）
+  steps         TEXT NOT NULL DEFAULT '[]',
+  -- 怎么判断做完了
+  verify        TEXT,
+  -- 参数定义（JSON，可选）
+  params        TEXT NOT NULL DEFAULT '[]',
+  -- 失败怎么办
+  on_failure    TEXT,
+  scope         TEXT NOT NULL DEFAULT 'project'
+                CHECK (scope IN ('platform', 'team', 'industry', 'project')),
+  status        TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'superseded', 'retired')),
+  superseded_by TEXT,
+  created_by    TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_capabilities_project
+  ON capabilities (project_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_capabilities_execution
+  ON capabilities (execution, status);
+CREATE INDEX IF NOT EXISTS idx_capabilities_scope
+  ON capabilities (scope, status);
