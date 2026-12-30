@@ -7,12 +7,15 @@ import path from 'node:path';
 
 import { openStoreAsync } from '../src/db/store.mjs';
 import { createProject, createTrunkItem } from '../src/store.mjs';
+import { createConventionPack } from '../src/db/conventions.mjs';
+import { createExperience } from '../src/db/experiences.mjs';
 import {
   archiveMemory,
   buildMemoryOverview,
   exportMemory,
   fillMemoryGap,
   getMemoryPolicy,
+  listLayerItems,
   setMemoryPolicy,
   supersedeMemoryItem,
 } from '../src/db/memory-manage.mjs';
@@ -215,5 +218,55 @@ test('导出：按层给出 Center 持有的记录，并带上保留策略', asy
     assert.equal(dump.layers.authority.trunk_items.length, 1);
     assert.ok(Array.isArray(dump.layers.domain.materials));
     assert.equal(dump.policy.length, 1);
+  });
+});
+
+test('L7 跨项目共享：共享经验与团队约定包一起返回，项目内的不混入', async () => {
+  withStore('shared-layer', (db) => {
+    const project = createProject(db, { name: '共享层项目' });
+    const other = createProject(db, { name: '另一个项目' });
+
+    // 共享经验：platform 跨项目；project 只属于本项目
+    createExperience(db, {
+      project_id: other.project_id,
+      scope: 'platform',
+      category: 'pattern',
+      title: '跨项目通用做法',
+      lesson: '至少两个项目验证后才升级成共享',
+    });
+    createExperience(db, {
+      project_id: project.project_id,
+      scope: 'project',
+      category: 'pitfall',
+      title: '只在本项目踩的坑',
+      lesson: '只在本项目有效',
+    });
+
+    // 团队约定包跨项目；项目约定包只属于本项目
+    createConventionPack(db, {
+      name: '团队接入约定',
+      scope: 'team',
+      created_by: 'tester',
+      rules: [{ key: 'db.readonly', title: '数据库只读访问' }],
+    });
+    createConventionPack(db, {
+      name: '本项目约定',
+      scope: 'project',
+      project_id: project.project_id,
+      created_by: 'tester',
+      rules: [{ key: 'db.backup', title: '每日备份' }],
+    });
+
+    const shared = listLayerItems(db, { layer: 'shared', project_id: project.project_id });
+    const titles = shared.items.map((one) => one.title);
+    assert.ok(shared.items.some((one) => one.type === 'experience'), 'L7 要含 experiences 的共享经验');
+    assert.ok(shared.items.some((one) => one.type === 'convention_pack'), 'L7 要含团队约定包');
+    assert.ok(titles.includes('跨项目通用做法'));
+    assert.ok(titles.includes('团队接入约定'));
+    assert.ok(!titles.includes('只在本项目踩的坑'), '项目内经验不属于 L7');
+    assert.ok(!titles.includes('本项目约定'), '项目约定包不属于 L7');
+
+    // 共享层跨项目：换个视角（不给 project_id）结果一致
+    assert.equal(listLayerItems(db, { layer: 'shared' }).total, shared.total);
   });
 });

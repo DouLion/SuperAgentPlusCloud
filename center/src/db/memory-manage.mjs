@@ -61,6 +61,9 @@ const LAYER_SOURCES = {
     unit: '条',
     sources: [{ table: 'experiences', label: '项目经验', time: 'created_at' }],
   },
+  // L7 跨项目共享：两个来源都不按 project_id 过滤（global）。
+  // 团队约定包本来就没有 project_id；experiences 里 scope 非 project 的
+  // （platform/team/industry）是跨项目共享的，也不该只算某个项目名下的。
   shared: {
     unit: '条',
     sources: [
@@ -69,6 +72,14 @@ const LAYER_SOURCES = {
         label: '团队约定包',
         where: "scope = 'team'",
         time: 'created_at',
+        global: true,
+      },
+      {
+        table: 'experiences',
+        label: '共享经验',
+        where: "scope != 'project' AND status != 'retired'",
+        time: 'updated_at',
+        global: true,
       },
     ],
   },
@@ -91,17 +102,22 @@ function doneWhenText(raw) {
   return doneWhenTexts(list).join('；').slice(0, 200);
 }
 
+/**
+ * 某个来源的存量与最后更新时间。
+ * source.global=true 表示这一层是跨项目的（L7），不按 project_id 过滤。
+ */
 function countSource(db, projectId, source) {
-  const projectColumn = source.projectColumn || 'project_id';
   const join = source.join ? ` ${source.join}` : '';
+  const scopeSql = source.global ? '1 = 1' : `${source.projectColumn || 'project_id'} = ?`;
+  const params = source.global ? [] : [projectId];
   const where = source.where ? ` AND ${source.where}` : '';
   const row = db
     .prepare(
       `SELECT COUNT(*) AS n, MAX(${source.time}) AS last_at
        FROM ${source.table}${join}
-       WHERE ${projectColumn} = ?${where}`,
+       WHERE ${scopeSql}${where}`,
     )
-    .get(projectId);
+    .get(...params);
   return { count: Number(row?.n ?? 0), last_at: row?.last_at ?? null };
 }
 
@@ -547,8 +563,8 @@ export function searchMemory(db, input = {}) {
     );
   }
 
-  // L5/L7 约定包
-  if (!layer || layer === 'authority' || layer === 'shared') {
+  // L5 约定包（L7 的团队约定在下面单独查，避免项目约定包混进共享层）
+  if (!layer || layer === 'authority') {
     push(
       db.prepare(
         `SELECT * FROM convention_packs
@@ -568,6 +584,52 @@ export function searchMemory(db, input = {}) {
         href: row.scope === 'team'
           ? '/sap-cloud/platform/consensus'
           : `/sap-cloud/project/design/contracts?project_id=${row.project_id}`,
+      }),
+    );
+  }
+
+  // L7 跨项目共享：团队约定包 + 共享经验（experiences 里 scope 非 project 的）。
+  // 两个来源都跨项目，不按 project_id 过滤。
+  if (layer === 'shared') {
+    push(
+      db.prepare(
+        `SELECT * FROM convention_packs
+         WHERE scope = 'team' AND (name LIKE ? OR description LIKE ? OR rules LIKE ?)
+         ORDER BY created_at DESC LIMIT ?`,
+      ).all(like, like, like, limit),
+      (row) => ({
+        layer: 'shared',
+        type: 'convention_pack',
+        type_label: '团队约定',
+        id: row.pack_id,
+        title: row.name,
+        snippet: String(row.description || row.rules || '').slice(0, 200),
+        status: row.status,
+        scope: row.scope,
+        project_id: row.project_id,
+        updated_at: row.created_at,
+        href: '/sap-cloud/platform/consensus',
+      }),
+    );
+    push(
+      db.prepare(
+        `SELECT * FROM experiences
+         WHERE (title LIKE ? OR lesson LIKE ? OR exploration LIKE ?)
+           AND scope != 'project' AND status NOT IN ('retired')
+         ORDER BY updated_at DESC LIMIT ?`,
+      ).all(like, like, like, limit),
+      (row) => ({
+        layer: 'shared',
+        type: 'experience',
+        type_label: EXPERIENCE_CATEGORY_TEXT[row.category] || row.category,
+        id: row.experience_id,
+        title: row.title,
+        snippet: String(row.lesson || row.exploration || '').slice(0, 200),
+        status: row.status,
+        scope: row.scope,
+        project_id: row.project_id,
+        updated_at: row.updated_at || row.created_at,
+        href: `/sap-cloud/project/memory/experience?project_id=${row.project_id}`,
       }),
     );
   }
@@ -595,6 +657,21 @@ export function buildPlatformMemoryOverview(db) {
     ...overview.totals,
   }));
   const layers = (readMemoryRegistry().layers || []).map((layer) => {
+    // 跨项目层（L7）：内容不随项目变，按项目累加会把同一批内容重复计数，只取一次
+    if (layer.cross_project) {
+      const row = overviews[0]?.overview.layers.find((one) => one.id === layer.id) ?? null;
+      const manageable = Boolean(row?.manageable);
+      const items = manageable ? (row.count ?? 0) : 0;
+      return {
+        id: layer.id,
+        label: layer.label,
+        storage: layer.storage,
+        retention: layer.retention,
+        items,
+        gaps: manageable ? (row.gaps ?? 0) : 0,
+        covered_projects: items > 0 ? projects.length : 0,
+      };
+    }
     let items = 0;
     let gaps = 0;
     let covered = 0;
@@ -780,17 +857,35 @@ export function listLayerItems(db, input = {}) {
   }
 
   if (layerId === 'shared') {
+    // L7 跨项目共享 = 团队约定包 + 共享经验（experiences 里 scope 非 project 的）。
+    // 两个来源都跨项目，不按 project_id 过滤：团队包本来就没有 project_id，
+    // 共享经验是别的/所有项目都适用的，只算当前项目会漏掉大部分。
     add(
       db.prepare(
-        // 团队约定是跨项目的：不按 project_id 过滤（团队包本来就没有 project_id）
         `SELECT * FROM convention_packs WHERE scope = 'team'
          ORDER BY created_at DESC LIMIT ?`,
       ).all(limit),
       (row) => ({
         type: 'convention_pack', type_label: '团队约定', id: row.pack_id, title: row.name,
         snippet: String(row.description || '').slice(0, 200), status: row.status,
-        project_id: row.project_id, updated_at: row.created_at,
+        scope: row.scope, project_id: row.project_id, updated_at: row.created_at,
         href: '/sap-cloud/platform/consensus',
+      }),
+    );
+    add(
+      db.prepare(
+        `SELECT * FROM experiences
+         WHERE scope != 'project' AND status NOT IN ('retired')
+         ORDER BY updated_at DESC LIMIT ?`,
+      ).all(limit),
+      (row) => ({
+        type: 'experience',
+        type_label: EXPERIENCE_CATEGORY_TEXT[row.category] || row.category,
+        id: row.experience_id, title: row.title,
+        snippet: String(row.lesson || '').slice(0, 200), status: row.status,
+        scope: row.scope, recall_count: row.recall_count ?? 0,
+        project_id: row.project_id, updated_at: row.updated_at || row.created_at,
+        href: `/sap-cloud/project/memory/experience?project_id=${row.project_id}`,
       }),
     );
   }
