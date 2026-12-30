@@ -142,8 +142,7 @@ services:
       - ./center:/app/center
       - ./client:/app/client
       - ./mcp-center:/app/mcp-center
-      - ./web/dist:/app/web/dist
-      # 本地 HTTPS 证书（mkcert 生成；不存在时 Center 自动只用 HTTP）
+      - ./web/dist:/app/web/dist      # 本地 HTTPS 证书（mkcert 生成；不存在时 Center 自动只用 HTTP）
       - ./certs:/app/certs:ro
       # 日志：与 models 容器共享，便于一起看
       - sap-logs:/sap/logs
