@@ -13,6 +13,15 @@ import { codedError, decodeJson, nowIso, pick } from './json.mjs';
 import { buildMemoryHealth, readMemoryRegistry } from './memory.mjs';
 import { getTrunkItem } from './trunk.mjs';
 
+/** L6 经验的类别 → 中文（页面标签用） */
+const EXPERIENCE_CATEGORY_TEXT = {
+  pitfall: '踩坑',
+  pattern: '可复用模式',
+  rejected: '被否方案',
+  discovery: '探查结论',
+  other: '其他',
+};
+
 /** 每层在 Center 里的落点；external 表示不落在 Center，只展示。 */
 const LAYER_SOURCES = {
   instruction: { external: 'Git：AGENTS.md 与目录约定，随代码版本' },
@@ -50,7 +59,7 @@ const LAYER_SOURCES = {
   },
   experience: {
     unit: '条',
-    sources: [{ table: 'feedback_items', label: '反馈', time: 'created_at' }],
+    sources: [{ table: 'experiences', label: '项目经验', time: 'created_at' }],
   },
   shared: {
     unit: '条',
@@ -143,7 +152,7 @@ function layerGaps(db, projectId, layerId, healthGaps) {
   if (layerId === 'authority') return healthGaps.length;
   if (layerId === 'experience') {
     const row = db
-      .prepare(`SELECT COUNT(*) AS n FROM feedback_items WHERE project_id = ? AND status = 'new'`)
+      .prepare(`SELECT COUNT(*) AS n FROM experiences WHERE project_id = ? AND status = 'active'`)
       .get(projectId);
     return Number(row?.n ?? 0);
   }
@@ -749,31 +758,23 @@ export function listLayerItems(db, input = {}) {
   }
 
   if (layerId === 'experience') {
+    // L6 项目经验：读 experiences 表（不是 trunk_items 的 granularity='experience'）
     add(
       db.prepare(
-        `SELECT * FROM trunk_items
-         WHERE granularity = 'experience' AND status NOT IN ('retired', 'superseded')${projectSql}
-         ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
-                  created_at DESC LIMIT ?`,
+        `SELECT * FROM experiences WHERE status NOT IN ('retired')${projectSql}
+         ORDER BY recall_count DESC, created_at DESC LIMIT ?`,
       ).all(...projectParams, limit),
       (row) => ({
-        type: 'trunk_item', type_label: '经验', id: row.item_id, title: row.statement,
-        snippet: String(row.rationale || '').slice(0, 200), status: row.status,
-        scope: row.scope, topic: row.topic, granularity: row.granularity,
-        project_id: row.project_id, updated_at: row.created_at,
-        href: `/sap-cloud/project/goals-consensus/trunk?project_id=${row.project_id}`,
-      }),
-    );
-    add(
-      db.prepare(
-        `SELECT * FROM feedback_items WHERE 1 = 1${projectSql}
-         ORDER BY created_at DESC LIMIT ?`,
-      ).all(...projectParams, limit),
-      (row) => ({
-        type: 'feedback', type_label: '反馈', id: row.feedback_id, title: row.title,
-        snippet: String(row.body || '').slice(0, 200), status: row.status,
-        project_id: row.project_id, updated_at: row.updated_at || row.created_at,
-        href: `/sap-cloud/feedback?project_id=${row.project_id}`,
+        type: 'experience', type_label: EXPERIENCE_CATEGORY_TEXT[row.category] || row.category,
+        id: row.experience_id,
+        title: row.title,
+        snippet: String(row.lesson || '').slice(0, 200),
+        status: row.is_stale ? 'stale' : row.status,
+        scope: row.scope,
+        recall_count: row.recall_count ?? 0,
+        project_id: row.project_id,
+        updated_at: row.updated_at || row.created_at,
+        href: `/sap-cloud/project/memory/experience?project_id=${row.project_id}`,
       }),
     );
   }
