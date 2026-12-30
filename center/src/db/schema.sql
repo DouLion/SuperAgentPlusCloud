@@ -1365,3 +1365,49 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_experiences_dedup
   ON experiences (project_id, dedup_key) WHERE dedup_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_experiences_recall
   ON experiences (recall_count DESC);
+
+-- L3 项目决策记忆：现在定下来了什么（结论 / 理由 / 被否方案 / 证据）。
+-- 跟 decisions 表分开：decisions 是需求级裁决（绑 requirement_id，结论是
+-- accepted/rejected/…），这里是项目级、跨需求的长期决定，不绑需求。
+-- 跟 L6 experiences 分开：L6 是「怎么摸清楚的」，L3 是「现在定下来了什么」。
+-- 跟 L5 trunk_items(kind='architecture_decision') 分开：L5 是权威记录，
+-- L3 是协作态决策记忆；迁移时只复制不删除。
+CREATE TABLE IF NOT EXISTS decision_memories (
+  decision_id   TEXT PRIMARY KEY,
+  project_id    TEXT NOT NULL REFERENCES projects (project_id),
+  title         TEXT NOT NULL,
+  -- 决定是什么（结论本身，一句话能说清）
+  decision      TEXT NOT NULL,
+  -- 为什么：理由与适用边界
+  rationale     TEXT NOT NULL,
+  -- 被否方案及原因
+  rejected      TEXT NOT NULL DEFAULT '[]',
+  -- 证据：文件、提交、任务、测试
+  evidence      TEXT NOT NULL DEFAULT '[]',
+  -- project：只属于当前项目 / team：至少 2 项目验证过
+  -- platform：平台侧资产 / industry：行业通用
+  scope         TEXT NOT NULL DEFAULT 'project'
+                CHECK (scope IN ('platform', 'team', 'industry', 'project')),
+  status        TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'superseded', 'retired')),
+  superseded_by TEXT,
+  -- 迁移来源（trunk_items.item_id），便于回溯与幂等导入
+  source_ref    TEXT,
+  created_by    TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  -- 记忆生命周期：引用计数 / 最后确认时间 / 过期天数 / 去重键
+  recall_count      INTEGER NOT NULL DEFAULT 0,
+  last_verified_at  TEXT,
+  stale_after_days  INTEGER NOT NULL DEFAULT 90,
+  dedup_key         TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_decision_memories_project
+  ON decision_memories (project_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_decision_memories_scope
+  ON decision_memories (scope, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_decision_memories_dedup
+  ON decision_memories (project_id, dedup_key) WHERE dedup_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_decision_memories_source
+  ON decision_memories (project_id, source_ref) WHERE source_ref IS NOT NULL;

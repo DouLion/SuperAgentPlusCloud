@@ -2399,6 +2399,141 @@ const TOOLS = [
     },
   },
   {
+    name: 'sap_create_decision',
+    description: [
+      '写一条项目决策（L3）：现在定下来了什么——结论、理由、被否方案、证据、适用范围。',
+      'L3 决策是「现在定下来了什么」，不是「怎么摸清楚的」；后者是 L6 经验，走 sap_create_experience。',
+      '每条决策至少写清四件事：决定是什么（decision）、为什么（rationale，含适用边界）、',
+      '否掉了什么（rejected，被否方案及原因）、证据是什么（evidence，文件/提交/任务/测试）。',
+      'scope：project 只属于当前项目（默认）/ platform 平台侧资产跨项目共享 / team 至少 2 项目验证过 / industry 行业通用。',
+      '写之前先 sap_search_decisions 查重，别写第二条一样的决定。',
+      '被新决定替代时：写新的一条，再把旧的用 sap_update_decision 改成 superseded 并填 superseded_by。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        title: { type: 'string', description: '一句话标题，必填' },
+        decision: { type: 'string', description: '决定是什么（结论本身），必填' },
+        rationale: { type: 'string', description: '为什么：理由与适用边界，必填' },
+        rejected: { type: 'array', items: { type: 'string' }, description: '被否方案及原因' },
+        evidence: { type: 'array', items: { type: 'string' }, description: '证据：文件、提交、任务、测试' },
+        scope: { type: 'string', description: 'project / platform / team / industry，默认 project' },
+      },
+      required: ['project_id', 'title', 'decision', 'rationale'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const projectId = requireString(args, 'project_id');
+      const title = requireString(args, 'title');
+      const decision = requireString(args, 'decision');
+      const rationale = requireString(args, 'rationale');
+      return postWrite(
+        ctx,
+        '/decision-memories',
+        {
+          project_id: projectId,
+          title,
+          decision,
+          rationale,
+          rejected: optionalStringArray(args, 'rejected'),
+          evidence: optionalStringArray(args, 'evidence'),
+          scope: optionalString(args, 'scope'),
+          created_by: actor,
+        },
+        args,
+      );
+    },
+  },
+  {
+    name: 'sap_search_decisions',
+    description: [
+      '检索项目决策（L3）：命中标题、决定、理由、被否方案、证据都算。',
+      '改相关文件或接新任务前先查这里，确认当前定下来了什么。只读。',
+      '默认只返回 active（当前有效）；要查历史加 include_superseded=true。',
+    ].join('\n'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: { type: 'string', description: '关键词；留空则按其他条件列出' },
+        project_id: { type: 'string', description: '限定项目；不填则跨平台搜' },
+        scope: { type: 'string', description: 'project / platform / team / industry' },
+        status: { type: 'string', description: 'active / superseded / retired；默认 active' },
+        include_superseded: { type: 'boolean', description: '连被替代的历史决策一起返回' },
+        limit: { type: 'integer', description: '返回条数上限，默认 20，最大 50' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const q = optionalString(args, 'q');
+      const projectId = optionalString(args, 'project_id');
+      const scope = optionalString(args, 'scope');
+      const status = optionalString(args, 'status');
+      const includeSuperseded = args.include_superseded;
+      const limit = optionalInt(args, 'limit') || 20;
+      const params = {};
+      if (q) params.q = q;
+      if (projectId) params.project_id = projectId;
+      if (scope) params.scope = scope;
+      if (status) params.status = status;
+      if (includeSuperseded === true) params.include_superseded = 'true';
+      params.limit = limit;
+      const payload = await centerData({
+        method: 'GET',
+        path: '/decision-memories',
+        query: params,
+        config: ctx.config,
+        fetchImpl: ctx.fetchImpl,
+      });
+      return capListPayload(payload, { limit, offset: 0 });
+    },
+  },
+  {
+    name: 'sap_update_decision',
+    description: [
+      '改一条项目决策：补理由、加证据、改状态（active/superseded/retired）。',
+      '被新决策替代时：写新的一条，把旧的 status 改成 superseded 并填 superseded_by 指向新决策 ID。',
+      '不要删历史：旧决策保留状态与事件，新结论写新行。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        decision_id: { type: 'string', description: '决策 ID（dmem_…），必填' },
+        title: { type: 'string' },
+        decision: { type: 'string' },
+        rationale: { type: 'string' },
+        scope: { type: 'string' },
+        rejected: { type: 'array', items: { type: 'string' } },
+        evidence: { type: 'array', items: { type: 'string' } },
+        status: { type: 'string', description: 'active / superseded / retired' },
+        superseded_by: { type: 'string', description: '替代它的新决策 ID' },
+      },
+      required: ['decision_id'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const id = requireString(args, 'decision_id');
+      const body = {};
+      for (const key of ['title', 'decision', 'rationale', 'scope', 'status', 'superseded_by']) {
+        const v = optionalString(args, key);
+        if (v !== undefined) body[key] = v;
+      }
+      for (const key of ['rejected', 'evidence']) {
+        const v = optionalStringArray(args, key);
+        if (v !== undefined) body[key] = v;
+      }
+      body.actor = actor;
+      return patchWrite(ctx, `/decision-memories/${encodeURIComponent(id)}`, body, args);
+    },
+  },
+  {
     name: 'server_run_script',
     description: [
       '写一段脚本（python / node / bash）保存成文件并运行，返回输出与脚本路径。',

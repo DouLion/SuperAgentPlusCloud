@@ -66,7 +66,7 @@ node mcp-center/server.mjs
 
 常见 `code`：`INVALID_ARGUMENT`(400)、`AUTH_REQUIRED`(401)、`HUMAN_ACTION_REQUIRED`(403)、`TRUNK_ITEM_NOT_FOUND`(404)、`TOOL_NOT_FOUND`(404)、`CENTER_UNREACHABLE`、`CENTER_TIMEOUT`(504)，以及 Center 原样透出的业务码（如 `PROJECT_NOT_FOUND`、`REPOSITORY_PATH_MISSING`、`TASK_NOT_LINKED`、`DONE_WHEN_UNCOVERED`）。
 
-## 工具清单（18 个：11 只读 + 7 写）
+## 工具清单（54 个：40 只读 + 14 写）
 
 ### 只读（不写 events / command_ledger，单次 ≤ 20 条，不返回 token 与 local_path）
 
@@ -83,6 +83,9 @@ node mcp-center/server.mjs
 | `sap_task_context` | `{ task_id }` | `GET /tasks/:id/context` |
 | `sap_health` | `{}` | `GET /healthz` |
 | `sap_list_feedback` | `{ project_id?, kind?, status?, severity?, actor_id?, q?, limit?, offset? }` | `GET /feedback`（最多 20 条，保留 `counts` 状态计数） |
+| `sap_search_experiences` | `{ q?, project_id?, scope?, category?, tag?, limit? }` | `GET /experiences`（L6 项目经验，命中标题/结论/探索过程/标签） |
+| `sap_list_stale_experiences` | `{ project_id?, limit? }` | `GET /experiences-stale`（超过 90 天没被确认的经验） |
+| `sap_search_decisions` | `{ q?, project_id?, scope?, status?, include_superseded?, limit? }` | `GET /decision-memories`（L3 决策记忆，命中标题/决定/理由/被否方案/证据） |
 
 ### 直连数据库（只读，不经过 Center 的 HTTP 接口）
 
@@ -116,6 +119,11 @@ node mcp-center/server.mjs
 | `sap_add_comment` | `{ submission_id, body, author_id?, command_id? }` | `POST /submissions/:id/comments`（正文 1–4000） |
 | `sap_quick_change` | `{ project_id, title, kind, done_when[], description?, actor_id?, serves_item_ids?, scope?, non_scope?, command_id? }` | `POST /quick-changes`（`kind` ∈ bug/optimization/feature/other） |
 | `sap_create_feedback` | `{ kind, title, project_id?, actor_id?, body?, expected?, actual?, steps?, page_url?, browser?, app_version?, severity?, source?, tags?, attachments?, command_id? }` | `POST /feedback`（`kind` ∈ bug/feature/improvement/question/praise；`source` 默认 `mcp`；标题 ≤200、正文 ≤8000、步骤 ≤4000） |
+| `sap_create_experience` | `{ project_id, title, lesson, exploration?, category?, scope?, rejected?, source_refs?, tags?, command_id? }` | `POST /experiences`（L6 项目经验：怎么摸清楚的） |
+| `sap_update_experience` | `{ experience_id, title?, lesson?, exploration?, scope?, category?, rejected?, source_refs?, tags?, status?, superseded_by?, command_id? }` | `PATCH /experiences/:id` |
+| `sap_verify_experience` | `{ experience_id, command_id? }` | `POST /experiences/:id/verify`（刷新计时，不再算 stale） |
+| `sap_create_decision` | `{ project_id, title, decision, rationale, rejected?, evidence?, scope?, command_id? }` | `POST /decision-memories`（L3 决策记忆：现在定下来了什么） |
+| `sap_update_decision` | `{ decision_id, title?, decision?, rationale?, scope?, rejected?, evidence?, status?, superseded_by?, command_id? }` | `PATCH /decision-memories/:id` |
 
 写工具成功返回：
 
@@ -124,6 +132,20 @@ node mcp-center/server.mjs
 ```
 
 `sap_create_feedback` 是例外：`actor_id` 可空（Center 允许匿名反馈），但仍必须有 `SAP_AUTH_TOKEN`；有 `SAP_ACTOR_ID` 时自动带入。
+
+### L3 决策记忆与 L6 项目经验的分工
+
+两者都来自 EntireContext，但回答的问题不同，**不能互相替代**：
+
+| | 存什么 | 什么时候写 | 工具 |
+|---|---|---|---|
+| L3 决策记忆 | **现在定下来了什么**：决定、理由与适用边界、被否方案、证据 | 决定形成或被推翻时 | `sap_create_decision` / `sap_search_decisions` / `sap_update_decision` |
+| L6 项目经验 | **怎么摸清楚的**：试过什么、碰了什么壁、为什么否掉 | 复盘、问题关闭、阶段结束时 | `sap_create_experience` / `sap_search_experiences` / `sap_update_experience` |
+
+L3 每条决策至少写清四件事：决定是什么（`decision`）、为什么（`rationale`，含适用边界）、否掉了什么（`rejected`）、证据是什么（`evidence`）。
+写之前先 `sap_search_decisions` 查重；被新决定替代时写新的一条，再把旧的 `status` 改成 `superseded` 并填 `superseded_by`，**不要删历史**。
+
+数据落在 `decision_memories` 表（`center/src/db/schema.sql`），**不是** `decisions` 表——后者绑 `requirement_id`，是需求级裁决。`trunk_items(kind='architecture_decision')` 是 L5 权威记录，可用 `POST /decision-memories/import-from-trunk` 复制过来，只复制不删除。
 
 ### `sap_review` 的人类专属保护
 

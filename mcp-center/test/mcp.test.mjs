@@ -73,6 +73,22 @@ const FIXTURES = {
   ],
   tasks: [{ task_id: TASK_ID, project_id: PROJECT_ID, status: 'open', purpose: '修登录跳转', requirement_id: 'req_1' }],
   'convention-packs': [{ pack_id: 'pack_1', project_id: PROJECT_ID, name: '后端约定', scope: 'project', status: 'active' }],
+  'decision-memories': {
+    items: [
+      {
+        decision_id: 'dmem_1',
+        project_id: PROJECT_ID,
+        title: 'Center 单进程同时吃 HTTP 与 HTTPS',
+        decision: '一个端口按首字节分流。',
+        rationale: '少一份防火墙配置。',
+        rejected: ['双端口'],
+        evidence: ['center/src/http/connection-server.mjs'],
+        scope: 'project',
+        status: 'active',
+        created_at: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+  },
   'memory/layers': MEMORY_REGISTRY,
   'memory/health': {
     project_id: PROJECT_ID,
@@ -391,6 +407,31 @@ function createMockCenter() {
         send(201, { feedback_id: 'fb_new', status: 'new', ...body });
         return;
       }
+
+      // 决策记忆（L3）。
+      if (req.method === 'POST' && apiPath === '/decision-memories') {
+        send(201, {
+          decision_id: 'dmem_new',
+          project_id: PROJECT_ID,
+          status: 'active',
+          ...body,
+        });
+        return;
+      }
+      if (req.method === 'GET' && apiPath === '/decision-memories') {
+        send(200, { items: FIXTURES['decision-memories'].items, total: 1 });
+        return;
+      }
+      const decisionMatch = /^\/decision-memories\/([^/]+)$/.exec(apiPath);
+      if (decisionMatch) {
+        const decisionId = decodeURIComponent(decisionMatch[1]);
+        if (req.method === 'PATCH') {
+          send(200, { decision_id: decisionId, project_id: PROJECT_ID, ...body });
+        } else {
+          send(404, { ok: false, error: `mock 未实现：${req.method} ${apiPath}` });
+        }
+        return;
+      }
       // 反馈分页用例：单页 25 条，超过只读上限 20。
       if (req.method === 'GET' && apiPath === '/feedback' && url.searchParams.get('project_id') === 'prj_many_feedback') {
         const items = Array.from({ length: 25 }, (_, index) => ({
@@ -627,7 +668,7 @@ test('notifications/initialized 不产生响应', async () => {
   assert.equal(client.pendingCount(), 0, '通知不应产生任何响应');
 });
 
-test('tools/list 暴露 45 个工具（含身份、开工包、约定与领域知识、术语与模型、任务流、收件箱、能力目录）', async () => {
+test('tools/list 暴露 54 个工具（含身份、开工包、约定与领域知识、术语与模型、任务流、决策记忆、收件箱、能力目录）', async () => {
   const response = await request('tools/list');
   const tools = response.result.tools;
   assert.deepEqual(tools.map((tool) => tool.name), [
@@ -681,9 +722,12 @@ test('tools/list 暴露 45 个工具（含身份、开工包、约定与领域�
     'sap_update_experience',
     'sap_verify_experience',
     'sap_list_stale_experiences',
+    'sap_create_decision',
+    'sap_search_decisions',
+    'sap_update_decision',
     'server_run_script',
   ]);
-  assert.equal(tools.length, 51);
+  assert.equal(tools.length, 54);
   for (const tool of tools) {
     assert.equal(tool.inputSchema?.type, 'object', `${tool.name} 必须有 object 入参 schema`);
     assert.equal(tool.outputSchema?.type, 'object', `${tool.name} 必须有 outputSchema`);
@@ -899,6 +943,102 @@ test('sap_my_tasks 传 assignee_id 与 page/page_size', async () => {
   assert.equal(call.query.assignee_id, ACTOR_ID);
   assert.equal(call.query.page, '1');
   assert.equal(call.query.page_size, '5');
+});
+
+test('sap_create_decision 带 Bearer 与 command_id 打到 POST /decision-memories', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_create_decision', {
+    project_id: PROJECT_ID,
+    title: 'Center 单进程同时吃 HTTP 与 HTTPS',
+    decision: '一个端口按首字节分流。',
+    rationale: '少一份防火墙配置。',
+    rejected: ['双端口'],
+    evidence: ['center/src/http/connection-server.mjs'],
+    command_id: 'cmd_decision_1',
+  }));
+  assert.equal(payload.tool, 'sap_create_decision');
+  assert.equal(payload.http_status, 201);
+  assert.equal(payload.result.decision_id, 'dmem_new');
+  assert.equal(payload.result.created_by, ACTOR_ID);
+  const call = mock.requests.slice(before)
+    .find((item) => item.path === '/sap-cloud/api/decision-memories');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/decision-memories 请求');
+  assert.equal(call.method, 'POST');
+  assert.equal(call.headers.authorization, `Bearer ${TOKEN}`);
+  assert.equal(call.headers['x-sap-command-id'], 'cmd_decision_1');
+  assert.deepEqual(call.body.rejected, ['双端口']);
+  assert.deepEqual(call.body.evidence, ['center/src/http/connection-server.mjs']);
+});
+
+test('sap_create_decision 缺 decision / rationale 报参数错误且不访问 Center', async () => {
+  const before = mock.requests.length;
+  const payload = assertFailure(await callTool('sap_create_decision', {
+    project_id: PROJECT_ID,
+    title: '只给标题',
+  }), { code: 'INVALID_ARGUMENT', httpStatus: 400 });
+  assert.match(payload.error, /decision/);
+  assert.equal(mock.requests.length, before, '缺必填参数时不得请求 Center');
+});
+
+test('sap_search_decisions 走 GET /decision-memories 且不带幂等键', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_search_decisions', {
+    q: '首字节',
+    project_id: PROJECT_ID,
+    limit: 5,
+  }));
+  assert.equal(payload.items.length, 1);
+  assert.equal(payload.items[0].decision_id, 'dmem_1');
+  const call = mock.requests.slice(before)
+    .find((item) => item.path === '/sap-cloud/api/decision-memories');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/decision-memories 请求');
+  assert.equal(call.method, 'GET');
+  assert.equal(call.query.q, '首字节');
+  assert.equal(call.query.project_id, PROJECT_ID);
+  assert.equal(call.query.limit, '5');
+  assert.equal(call.headers['x-sap-command-id'], undefined, '只读工具不得带幂等键');
+});
+
+test('sap_search_decisions 的 include_superseded 透成字符串 true', async () => {
+  const before = mock.requests.length;
+  await callTool('sap_search_decisions', { project_id: PROJECT_ID, include_superseded: true });
+  const call = mock.requests.slice(before)
+    .find((item) => item.path === '/sap-cloud/api/decision-memories');
+  assert.ok(call);
+  assert.equal(call.query.include_superseded, 'true');
+});
+
+test('sap_update_decision 走 PATCH /decision-memories/:id 并带 superseded_by', async () => {
+  const before = mock.requests.length;
+  const payload = toolJson(await callTool('sap_update_decision', {
+    decision_id: 'dmem_old',
+    status: 'superseded',
+    superseded_by: 'dmem_new',
+    evidence: ['docs/迁移记录.md'],
+    command_id: 'cmd_decision_2',
+  }));
+  assert.equal(payload.tool, 'sap_update_decision');
+  assert.equal(payload.http_status, 200);
+  assert.equal(payload.result.decision_id, 'dmem_old');
+  const call = mock.requests.slice(before)
+    .find((item) => item.path === '/sap-cloud/api/decision-memories/dmem_old');
+  assert.ok(call, 'Center 必须收到 /sap-cloud/api/decision-memories/dmem_old 请求');
+  assert.equal(call.method, 'PATCH');
+  assert.equal(call.headers['x-sap-command-id'], 'cmd_decision_2');
+  assert.equal(call.body.status, 'superseded');
+  assert.equal(call.body.superseded_by, 'dmem_new');
+  assert.deepEqual(call.body.evidence, ['docs/迁移记录.md']);
+  assert.equal(call.body.actor, ACTOR_ID);
+});
+
+test('sap_update_decision 缺 decision_id 报参数错误', async () => {
+  const before = mock.requests.length;
+  const payload = assertFailure(await callTool('sap_update_decision', {}), {
+    code: 'INVALID_ARGUMENT',
+    httpStatus: 400,
+  });
+  assert.match(payload.error, /decision_id/);
+  assert.equal(mock.requests.length, before, '缺必填参数时不得请求 Center');
 });
 
 test('sap_claim 带 Bearer 与 command_id 打到 /tasks/:id/claim', async () => {
