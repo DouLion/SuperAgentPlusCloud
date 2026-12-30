@@ -140,6 +140,7 @@ export function createExperience(db, input = {}) {
 
   // 去重：同项目下标题归一化后相同就算重复。
   // 不直接拒，返回已有那条的 ID，让调用方决定是补内容还是放弃。
+  // 强制新建时（allow_duplicate=true）把 dedup_key 置 NULL，否则会撞唯一索引。
   const dedupKey = makeDedupKey(title);
   const existing = db.prepare(
     'SELECT experience_id, title, lesson FROM experiences WHERE project_id = ? AND dedup_key = ? LIMIT 1',
@@ -151,6 +152,7 @@ export function createExperience(db, input = {}) {
       duplicate_note: '同项目下已有标题相同的经验。要补充内容请用 sap_update_experience，或传 allow_duplicate=true 强制新建。',
     };
   }
+  const storedDedupKey = input.allow_duplicate ? null : dedupKey;
 
   const experienceId = input.experience_id || newId('exp');
   const now = new Date().toISOString();
@@ -174,7 +176,7 @@ export function createExperience(db, input = {}) {
     now,
     now,
     now,
-    dedupKey,
+    storedDedupKey,
   );
   return getExperience(db, experienceId);
 }

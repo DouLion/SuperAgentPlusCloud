@@ -87,8 +87,8 @@ function failureText(value) {
 
 /** 范围：project 项目内（权重最高）/ team 团队共享 / industry 行业标准 */
 function scopeLabel(value) {
-  const map = { project: '项目内', team: '团队', industry: '行业' };
-  return map[value] || '项目内';
+  const map = { platform: '平台', team: '团队', industry: '行业', project: '项目内' };
+  return map[value] || value || '—';
 }
 
 async function load() {
