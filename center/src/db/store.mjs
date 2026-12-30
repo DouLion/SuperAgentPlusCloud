@@ -102,7 +102,7 @@ function ensureColumn(db, table, column, definition) {
   }
 }
 
-/** 补齐旧库缺失的列（异步版本：PostgreSQL / MySQL）。 */
+/** 补齐旧库缺失的列（异步版本：PostgreSQL）。 */
 async function ensureColumnAsync(db, table, column, definition) {
   const columns = await db.listColumns(table);
   if (!columns.includes(column)) {
@@ -132,7 +132,7 @@ function renameColumnIfNeeded(db, table, from, to) {
   db.migrationLog?.push(`${table}.${from} → ${to}（避开 MySQL 保留字）`);
 }
 
-/** 列改名（异步版本：PostgreSQL / MySQL）。 */
+/** 列改名（异步版本：PostgreSQL）。 */
 async function renameColumnIfNeededAsync(db, table, from, to) {
   if (!(await db.listTables()).includes(table)) return;
   const columns = await db.listColumns(table);
@@ -147,7 +147,7 @@ const COLUMN_RENAMES = [
   ['actor_capabilities', 'key', 'capability_key'],
 ];
 
-/** 改 CHECK 约束取值（异步版本：PostgreSQL / MySQL）。 */
+/** 改 CHECK 约束取值（异步版本：PostgreSQL）。 */
 async function ensureCheckValuesAsync(db, table, column, values, label) {
   if (await db.checkConstraintHas(table, column, values)) return;
   const existing = await db.findCheckConstraint(table, column);
@@ -156,7 +156,7 @@ async function ensureCheckValuesAsync(db, table, column, values, label) {
   if (label) db.migrationLog?.push(`${label}：重建 ${table}.${column} 的 CHECK 约束`);
 }
 
-/** claims 角色/租约字段（异步版本：PostgreSQL / MySQL）。 */
+/** claims 角色/租约字段（异步版本：PostgreSQL）。 */
 async function ensureClaimLeaseColumnsAsync(db) {
   const columns = await db.listColumns('claims');
   const additions = [
@@ -183,10 +183,6 @@ async function ensureClaimLeaseColumnsAsync(db) {
       WHERE task_id = ? AND status = 'active' AND role = 'owner' AND claim_id != ?`)
       .run(new Date().toISOString(), row.task_id, keep.claim_id);
   }
-  if (db.type === 'mysql') {
-    await db.defineIndex('CREATE INDEX idx_claims_active_owner ON claims (task_id, status, role)');
-    return;
-  }
   await db.defineIndex(`CREATE UNIQUE INDEX uq_claims_active_owner
     ON claims (task_id) WHERE status = 'active' AND role = 'owner'`);
 }
@@ -198,7 +194,7 @@ function ensureCheckValues(db, table, column, values, label) {
     db.replaceCheckConstraint(table, column, values);
     return;
   }
-  // PG / MySQL：先删旧约束再加新的。
+  // PG：先删旧约束再加新的。
   const existing = db.findCheckConstraint(table, column);
   if (existing) db.dropCheckConstraint(table, existing);
   db.addCheckConstraint(table, column, values);
@@ -255,7 +251,7 @@ const ACTOR_TYPE_COLUMNS = [
 /**
  * impact_items 并入契约来源：change_id 允许为空，并新增 source_type/source_id。
  *
- * SQLite 无法直接放宽 NOT NULL，只能重建表；PostgreSQL / MySQL 用 ALTER TABLE 就够。
+ * SQLite 无法直接放宽 NOT NULL，只能重建表；PostgreSQL 用 ALTER TABLE 就够。
  * 注意：重建必须保留 target_id——漏掉它会让登记影响项直接报错，且历史数据不可恢复。
  */
 function ensureImpactSourceColumns(db) {
@@ -297,7 +293,7 @@ function ensureImpactSourceColumns(db) {
   db.replaceTable('impact_items', rebuild, columns, { source_type: sourceExpr, source_id: sourceIdExpr });
 }
 
-/** impact_items 结构扩展（异步版本：PostgreSQL / MySQL）。 */
+/** impact_items 结构扩展（异步版本：PostgreSQL）。 */
 async function ensureImpactSourceColumnsAsync(db) {
   const columns = await db.listColumns('impact_items');
   const hasSource = columns.includes('source_type') && columns.includes('source_id');
@@ -308,7 +304,7 @@ async function ensureImpactSourceColumnsAsync(db) {
     return;
   }
 
-  // PG / MySQL：放宽 change_id 的 NOT NULL，并补 source_type/source_id。
+  // PG：放宽 change_id 的 NOT NULL，并补 source_type/source_id。
   if (db.type === 'postgres') {
     await db.exec('ALTER TABLE impact_items ALTER COLUMN change_id DROP NOT NULL');
   } else {
@@ -357,7 +353,7 @@ function ensureCredentialIdPrefix(db) {
   });
 }
 
-/** 授权码内部 ID 统一前缀（异步版本：PostgreSQL / MySQL）。 */
+/** 授权码内部 ID 统一前缀（异步版本：PostgreSQL）。 */
 async function ensureCredentialIdPrefixAsync(db) {
   const tables = await db.listTables();
   if (!tables.includes('actor_credentials')) return;
@@ -416,11 +412,6 @@ function ensureClaimLeaseColumns(db) {
   }
 
   // 唯一索引：SQLite / PG 支持部分索引；MySQL 不支持，靠 db/claims.mjs 在事务里兜唯一性。
-  if (db.type === 'mysql') {
-    db.defineIndex(`CREATE INDEX idx_claims_active_owner
-      ON claims (task_id, status, role)`);
-    return;
-  }
   db.defineIndex(`CREATE UNIQUE INDEX uq_claims_active_owner
     ON claims (task_id) WHERE status = 'active' AND role = 'owner'`);
 }
@@ -525,12 +516,7 @@ export function migrateSync(db) {
   ensureColumn(handle, 'actors', 'org', 'TEXT');
   // 授权码明文：管理员需要随时查看并复制给成员（内网自用）。
   ensureColumn(handle, 'actor_credentials', 'token_plain', 'TEXT');
-  if (handle.type === 'mysql') {
-    // MySQL 不支持部分唯一索引（WHERE username IS NOT NULL）；唯一性由 db/actors.mjs 保证。
-    handle.defineIndex('CREATE INDEX idx_actors_username ON actors (username)');
-  } else {
-    handle.defineIndex('CREATE UNIQUE INDEX uq_actors_username ON actors (username) WHERE username IS NOT NULL');
-  }
+  handle.defineIndex('CREATE UNIQUE INDEX uq_actors_username ON actors (username) WHERE username IS NOT NULL');
   // LLM 多模型（P16）：建表语句在 schema.sql 里（唯一建表来源）。
   // 旧库没有这张表时，上面的 schema 迁移已经建好了；这里只补索引。
   handle.defineIndex('CREATE INDEX idx_llm_models_default ON llm_models (is_default)');
@@ -569,13 +555,13 @@ export function migrateSync(db) {
 
 /**
  * 执行建表迁移；可重复执行（IF NOT EXISTS）。
- * SQLite 走同步路径（openStore 能保持同步）；PostgreSQL / MySQL 走异步路径。
+ * SQLite 走同步路径（openStore 能保持同步）；PostgreSQL 走异步路径。
  * @param {object} db 方言实例（openStore / openStoreAsync 返回的那个）
  * @returns {Promise<object>} 同一个 db
  */
 export async function migrate(db = null) {
   const handle = db ?? (await openStoreAsync());
-  // SQLite 与「同步桥接」的 PG/MySQL 都走同步路径：
+  // SQLite 与「同步桥接」的 PG 都走同步路径：
   // 桥接实例的 prepare/get/all/run 与 listColumns 都是同步的，和 SQLite 形状一致。
   if (handle.type === 'sqlite' || handle.bridged) {
     migrateSync(handle);
@@ -621,7 +607,7 @@ export async function migrate(db = null) {
   await ensure('trunk_changes', 'policy_ref', 'TEXT');
   for (const [table, column] of ACTOR_TYPE_COLUMNS) await ensure(table, column, 'TEXT');
 
-  // 约束扩展（PG / MySQL 用 ALTER TABLE，不重建表）。
+  // 约束扩展（PG 用 ALTER TABLE，不重建表）。
   await ensureCheckValuesAsync(handle, 'ai_suggestions', 'kind',
     ['judgment_split', 'memory_brief', 'memory_lookup', 'memory_chat', 'agent_draft']);
   await ensureCheckValuesAsync(handle, 'project_data_sources', 'kind',
@@ -655,11 +641,7 @@ export async function migrate(db = null) {
   await ensure('actors', 'password_hash', 'TEXT');
   await ensure('actors', 'org', 'TEXT');
   await ensure('actor_credentials', 'token_plain', 'TEXT');
-  if (handle.type === 'mysql') {
-    await handle.defineIndex('CREATE INDEX idx_actors_username ON actors (username)');
-  } else {
-    await handle.defineIndex('CREATE UNIQUE INDEX uq_actors_username ON actors (username) WHERE username IS NOT NULL');
-  }
+  await handle.defineIndex('CREATE UNIQUE INDEX uq_actors_username ON actors (username) WHERE username IS NOT NULL');
   // LLM 多模型：建表语句在 schema.sql 里（唯一建表来源），这里只补索引。
   await handle.defineIndex('CREATE INDEX idx_llm_models_default ON llm_models (is_default)');
   await ensure('submissions', 'external_fact_ids', "TEXT NOT NULL DEFAULT '[]'");
@@ -695,7 +677,7 @@ export async function migrate(db = null) {
 
 /**
  * 打开数据库（同步）。
- * 只有 SQLite 能同步打开；PostgreSQL / MySQL 请用 openStoreAsync。
+ * 只有 SQLite 能同步打开；PostgreSQL 请用 openStoreAsync。
  *
  * 返回方言外观对象：向上暴露 prepare / exec / close / type / dialect / raw / transaction，
  * 因此现有 db/*.mjs 的调用方式不需要改动。
@@ -719,7 +701,7 @@ export function openStore(dbPath = DEFAULT_DB_PATH, options = {}) {
 
 /**
  * 打开数据库（异步，推荐）。
- * PostgreSQL / MySQL 需要异步加载驱动与连接，服务启动一律走这里。
+ * PostgreSQL 需要异步加载驱动与连接，服务启动一律走这里。
  * 迁移在返回前完成，因此拿到实例就可以直接查询。
  *
  * @param {string} [dbPath] 文件路径或连接串

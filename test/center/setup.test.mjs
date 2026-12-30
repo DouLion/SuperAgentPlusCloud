@@ -135,7 +135,7 @@ test('校验：非法值抛 400 + code', async () => {
   }
 });
 
-test('方言：postgres / mysql 可保存；同步 openStore 只放行 sqlite', async () => {
+test('方言：postgres 可保存；同步 openStore 只放行 sqlite', async () => {
   // 类型可以保存（配置层不限制），实际连接由 openStoreAsync 负责。
   const status = initSetup({ db: { type: 'postgres', path: 'pg-placeholder' } }, process.env, db);
   assert.equal(status.db_type, 'sqlite');

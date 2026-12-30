@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// 数据库方言冒烟：在 sqlite / postgres / mysql 上跑同一套业务操作。
+// 数据库方言冒烟：在 sqlite / postgres 上跑同一套业务操作。
 //
 // 用法：
 //   node test/center/db-smoke.mjs          # 只测 SQLite（默认，不需要外部服务）
-//   node test/center/db-smoke.mjs all      # 三库都测（需要 PG/MySQL 容器已启动）
+//   node test/center/db-smoke.mjs all      # 三库都测（需要 PG 容器已启动）
 //   npm run db:smoke                       # 同上（SQLite）
 //   npm run db:smoke -- all                # 三库
 //

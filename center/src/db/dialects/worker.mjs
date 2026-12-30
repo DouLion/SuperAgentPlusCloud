@@ -2,7 +2,7 @@
 //
 // 为什么需要这一层：
 //   center/src/db/*.mjs 里有几百处 `db.prepare(sql).get(...)` / `.all(...)` 是同步写法。
-//   SQLite 的 node:sqlite 本身就是同步 API，所以一直没问题；PostgreSQL / MySQL 的驱动是异步的，
+//   SQLite 的 node:sqlite 本身就是同步 API，所以一直没问题；PostgreSQL 的驱动是异步的，
 //   如果要求业务层全部改成 async，等于把整个数据访问层翻一遍（几百个调用点，回归风险高）。
 //
 //   所以这里用「工作线程 + SharedArrayBuffer + Atomics.wait」把异步驱动桥接成同步调用：

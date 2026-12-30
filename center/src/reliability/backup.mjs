@@ -100,10 +100,10 @@ export function verifyBackup(filePath) {
 /**
  * 运行健康：完整性、关键表行数、outbox 积压、过期未回收租约。
  * 「过期未回收」不等于数据损坏，但意味着读路径还没触发回收。
- * 异步：PostgreSQL / MySQL 的语句是 Promise，SQLite 是同步值，await 两者都成立。
+ * 异步：PostgreSQL 的语句是 Promise，SQLite 是同步值，await 两者都成立。
  */
 export async function healthReport(db, now = new Date().toISOString()) {
-  // 完整性检查走方言接口：SQLite 是 PRAGMA integrity_check，PG/MySQL 是各自的探测查询。
+  // 完整性检查走方言接口：SQLite 是 PRAGMA integrity_check，PG 是各自的探测查询。
   const integrity = await db.checkIntegrity();
   const tables = {};
   for (const table of HEALTH_TABLES) {

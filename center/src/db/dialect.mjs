@@ -159,8 +159,6 @@ export function parseDbConfig(value, options = {}) {
     } else if (sslmode === 'disable') {
       config.ssl = false;
     }
-  } else if (type === 'mysql') {
-    config.charset = url.searchParams.get('charset') || 'utf8mb4';
   }
 
   return config;
@@ -174,7 +172,7 @@ export function isRunnableDbType(type) {
 /**
  * 按类型创建方言实例（同步）。
  * 只有 SQLite 能同步创建：它的驱动是 Node 内置、同步 API。
- * PostgreSQL / MySQL 要动态 import 第三方驱动，请用 createDialectAsync()。
+ * PostgreSQL 要动态 import 第三方驱动，请用 createDialectAsync()。
  *
  * @param {object} options parseDbConfig() 的返回值，或直接给 { type, database }
  * @returns {object} 方言实例
@@ -194,7 +192,7 @@ export function createDialect(options = {}) {
   if (PLANNED_DB_TYPES.includes(type)) {
     throw codedError(
       'UNSUPPORTED_DB_TYPE',
-      `尚未实现 ${type} 方言：请新增 db/dialects/${type}.mjs。当前支持 sqlite / postgres / mysql。`,
+      `尚未实现 ${type} 方言：请新增 db/dialects/${type}.mjs。当前支持 sqlite / postgres。`,
       501,
     );
   }
@@ -216,7 +214,7 @@ export async function createDialectAsync(options = {}) {
   if (PLANNED_DB_TYPES.includes(type)) {
     throw codedError(
       'UNSUPPORTED_DB_TYPE',
-      `尚未实现 ${type} 方言：请新增 db/dialects/${type}.mjs。当前支持 sqlite / postgres / mysql。`,
+      `尚未实现 ${type} 方言：请新增 db/dialects/${type}.mjs。当前支持 sqlite / postgres。`,
       501,
     );
   }
@@ -240,7 +238,7 @@ export async function createDialectAsync(options = {}) {
 /**
  * 按类型创建「同步外观」的方言实例。
  *
- * SQLite 直接返回同步实现；PostgreSQL / MySQL 通过工作线程桥接
+ * SQLite 直接返回同步实现；PostgreSQL 通过工作线程桥接
  * （见 dialects/sync-bridge.mjs），让 db/*.mjs 的同步写法在三种库上都能用。
  *
  * 与 createDialectAsync 的区别：

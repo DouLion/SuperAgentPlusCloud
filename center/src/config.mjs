@@ -88,7 +88,7 @@ function normalizePort(value) {
 }
 
 /**
- * 解析数据库配置：文件路径（SQLite）或连接串（PostgreSQL / MySQL）。
+ * 解析数据库配置：文件路径（SQLite）或连接串（PostgreSQL）。
  *
  * 支持三种写法：
  *   · `/data/center.db`、`center/data/center.db`           SQLite 文件

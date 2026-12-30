@@ -172,21 +172,13 @@ test('SQL 重写：占位符 / UPSERT / 日期算术 / 函数名', () => {
     rewriteSql("SELECT * FROM t WHERE a LIKE '%?%' AND b = ? AND c = ?", 'postgres'),
     "SELECT * FROM t WHERE a LIKE '%?%' AND b = $1 AND c = $2",
   );
-  // ON CONFLICT：PG 保留语法只统一 EXCLUDED；MySQL 换 ON DUPLICATE KEY UPDATE。
+  // ON CONFLICT：PG 保留语法，只统一 excluded 的大小写。
   const upsert = 'INSERT INTO t (a, b) VALUES (?, ?) ON CONFLICT (a) DO UPDATE SET b = excluded.b';
   assert.equal(
     rewriteSql(upsert, 'postgres'),
     'INSERT INTO t (a, b) VALUES ($1, $2) ON CONFLICT (a) DO UPDATE SET b = EXCLUDED.b',
   );
-  assert.equal(
-    rewriteSql(upsert, 'mysql'),
-    'INSERT INTO t (a, b) VALUES (?, ?) ON DUPLICATE KEY UPDATE b = VALUES(b)',
-  );
   // INSERT OR IGNORE。
-  assert.equal(
-    rewriteSql('INSERT OR IGNORE INTO t (a) VALUES (?)', 'mysql'),
-    'INSERT IGNORE INTO t (a) VALUES (?)',
-  );
   assert.equal(
     rewriteSql('INSERT OR IGNORE INTO t (a) VALUES (?)', 'postgres'),
     'INSERT INTO t (a) VALUES ($1) ON CONFLICT DO NOTHING',
@@ -196,10 +188,6 @@ test('SQL 重写：占位符 / UPSERT / 日期算术 / 函数名', () => {
     rewriteSql("SELECT datetime(s.t, '+' || (48) || ' hours') FROM s", 'postgres'),
     // 时间列在本项目里是 TEXT 存 ISO 字符串，PG 里必须显式转 timestamptz。
     "SELECT CAST(s.t AS timestamptz) + interval '48 hours' FROM s",
-  );
-  assert.equal(
-    rewriteSql("SELECT datetime(s.t, '-2 hours') FROM s", 'mysql'),
-    'SELECT DATE_ADD(CAST(s.t AS DATETIME), INTERVAL -2 HOUR) FROM s',
   );
   // 动态小时数（SLA 来自项目配置）：不能内联，要按列值计算。
   assert.equal(
@@ -215,11 +203,7 @@ test('SQL 重写：占位符 / UPSERT / 日期算术 / 函数名', () => {
     rewriteSql('SELECT instr(a, ?) FROM t', 'postgres'),
     'SELECT strpos(a, $1) FROM t',
   );
-  assert.equal(
-    rewriteSql('SELECT length(a) FROM t', 'mysql'),
-    'SELECT CHAR_LENGTH(a) FROM t',
-  );
-  // 标量 MAX(a, b)：SQLite 是多参数标量函数，PG/MySQL 只有聚合语义，要换成 GREATEST。
+  // 标量 MAX(a, b)：SQLite 是多参数标量函数，PG 只有聚合语义，要换成 GREATEST。
   assert.equal(
     rewriteSql('SELECT MAX(0, COUNT(*)) FROM t', 'postgres'),
     'SELECT GREATEST(0, COUNT(*)) FROM t',
@@ -235,7 +219,11 @@ test('SQL 重写：占位符 / UPSERT / 日期算术 / 函数名', () => {
 
 test('SQL 重写：字符串与注释里的关键字不被改动', () => {
   const sql = "SELECT 'ON CONFLICT (a) DO UPDATE' AS note, a FROM t -- ON CONFLICT\nWHERE b = ?";
-  assert.equal(rewriteSql(sql, 'mysql'), "SELECT 'ON CONFLICT (a) DO UPDATE' AS note, a FROM t -- ON CONFLICT\nWHERE b = ?");
+  // 字面量与注释里的 ON CONFLICT 不能被改写。
+  assert.equal(
+    rewriteSql(sql, 'postgres'),
+    "SELECT 'ON CONFLICT (a) DO UPDATE' AS note, a FROM t -- ON CONFLICT\nWHERE b = $1",
+  );
   // splitSql 往返一致。
   assert.equal(splitSql(sql).map((part) => part.text).join(''), sql);
   // 未覆盖的 SQLite 专有写法能被检测出来。
@@ -243,41 +231,28 @@ test('SQL 重写：字符串与注释里的关键字不被改动', () => {
   assert.deepEqual(findUnrewritten('INSERT OR REPLACE INTO t VALUES (?)'), ['INSERT OR <非 IGNORE>', 'REPLACE INTO']);
 });
 
-test('schema 翻译：三库 DDL 差异', () => {
+test('schema 翻译：PostgreSQL DDL', () => {
   const schema = fs.readFileSync(new URL('../../center/src/db/schema.sql', import.meta.url), 'utf8');
 
   const pg = translateSchema(schema, 'postgres');
-  const my = translateSchema(schema, 'mysql');
-  assert.equal(pg.statements.length, my.statements.length);
 
   // PostgreSQL：TEXT 保留，布尔默认值转成 true/false。
   const pgProjects = pg.statements.find((one) => one.includes('CREATE TABLE IF NOT EXISTS projects'));
   assert.match(pgProjects, /project_id\s+TEXT PRIMARY KEY/);
   assert.doesNotMatch(pgProjects, /DEFAULT 1/);
-
-  // MySQL：TEXT → MEDIUMTEXT；被索引的列 → VARCHAR(255)；TEXT 不带 DEFAULT；部分索引去掉 WHERE。
-  const myProjects = my.statements.find((one) => one.includes('CREATE TABLE IF NOT EXISTS projects'));
-  assert.match(myProjects, /project_id\s+VARCHAR\(255\) PRIMARY KEY/);
-  assert.match(myProjects, /name\s+MEDIUMTEXT NOT NULL/);
-  assert.doesNotMatch(myProjects, /MEDIUMTEXT[^,;]*DEFAULT/);
-
-  const myClaims = my.statements.find((one) => one.includes('CREATE UNIQUE INDEX') && one.includes('claims'));
-  assert.equal(myClaims, undefined, 'MySQL 不应保留部分唯一索引');
-
-  // MySQL：TEXT 不能直接进索引，被索引的 status 必须提升为 VARCHAR。
-  assert.match(myProjects, /status\s+VARCHAR\(255\) NOT NULL/);
-  // 布尔列在 PG 里是 BOOLEAN，在 MySQL 里保持 INTEGER（项目约定布尔存 0/1）。
+  // 布尔列在 PG 里是 BOOLEAN；数值列保持 INTEGER。
   const pgTasks = pg.statements.find((one) => one.includes('CREATE TABLE IF NOT EXISTS tasks'));
-  const myTasks = my.statements.find((one) => one.includes('CREATE TABLE IF NOT EXISTS tasks'));
   assert.match(pgTasks, /is_simple\s+BOOLEAN NOT NULL DEFAULT false/);
   assert.match(pgTasks, /revision\s+INTEGER NOT NULL DEFAULT 1/, '数值列不能被当成布尔');
-  assert.match(myTasks, /is_simple\s+INTEGER NOT NULL DEFAULT 0/);
-  // MySQL 不支持 CREATE INDEX IF NOT EXISTS，幂等由方言的 defineIndex 负责。
-  assert.equal(my.statements.some((one) => /CREATE INDEX IF NOT EXISTS/i.test(one)), false);
+  // 部分索引在 PG 里是支持的，不能丢 WHERE。
+  assert.equal(
+    pg.statements.some((one) => /CREATE\s+(UNIQUE\s+)?INDEX[^;]*\bWHERE\b/i.test(one)),
+    true,
+    'PG 支持部分索引，翻译时应保留 WHERE',
+  );
 
-  // 保留字自检：当前 schema 不撞 PG/MySQL 保留字。
+  // 保留字自检：当前 schema 不撞 PG 保留字。
   assert.deepEqual(findReservedWords(schema, 'postgres'), []);
-  assert.deepEqual(findReservedWords(schema, 'mysql'), []);
 });
 
 test('openStoreAsync：SQLite 路径与 openStore 一致', async () => {
