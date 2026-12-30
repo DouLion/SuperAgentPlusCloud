@@ -103,16 +103,17 @@ test('transaction：async 回调也能正确提交/回滚', async () => {
   }
 });
 
-test('方言选择：同步入口只放行 sqlite，异步入口覆盖三种类型', async () => {
-  // 同步入口：sqlite 正常，postgres/mysql 给出「请用异步」的明确指引。
+test('方言选择：同步入口只放行 sqlite，异步入口覆盖两种类型', async () => {
+  // 同步入口：sqlite 正常，postgres 给出「请用异步」的明确指引。
   assert.equal(createDialect({ type: 'sqlite', database: tmpFile('sync-sqlite') }).type, 'sqlite');
   assert.throws(
     () => createDialect({ type: 'postgres', database: 'ignored' }),
     (error) => error.code === 'DB_DIALECT_ASYNC_REQUIRED',
   );
+  // 已下线的方言（mysql）与未实现的类型一样明确拒绝，不再有隐藏的第三条路径。
   assert.throws(
     () => createDialect({ type: 'mysql', database: 'ignored' }),
-    (error) => error.code === 'DB_DIALECT_ASYNC_REQUIRED',
+    (error) => error.code === 'UNSUPPORTED_DB_TYPE',
   );
   // 未实现的类型仍然明确拒绝。
   assert.throws(
@@ -132,7 +133,7 @@ test('方言选择：同步入口只放行 sqlite，异步入口覆盖三种类�
   }
 });
 
-test('连接串解析：文件路径 / postgres / mysql', () => {
+test('连接串解析：文件路径 / postgres', () => {
   assert.equal(parseDbConfig('/data/center.db').type, 'sqlite');
   assert.equal(parseDbConfig('center/data/center.db').database, 'center/data/center.db');
 
@@ -145,10 +146,15 @@ test('连接串解析：文件路径 / postgres / mysql', () => {
   assert.equal(pg.password, 'secret');
   assert.deepEqual(pg.ssl, { rejectUnauthorized: false });
 
-  const my = parseDbConfig('mysql://bob@db.local/sap');
-  assert.equal(my.type, 'mysql');
-  assert.equal(my.port, undefined);
-  assert.equal(my.charset, 'utf8mb4');
+  // 已下线的协议不再当文件路径：必须明确报错，否则会建出名为 `mysql:` 的文件。
+  assert.throws(
+    () => parseDbConfig('mysql://bob@db.local/sap'),
+    (error) => error.code === 'DB_CONFIG_INVALID' && /无法识别的连接串协议/.test(error.message),
+  );
+  assert.throws(
+    () => parseDbConfig('mariadb://bob@db.local/sap'),
+    (error) => error.code === 'DB_CONFIG_INVALID',
+  );
 
   assert.equal(detectDbType('postgresql://x'), 'postgres');
   assert.equal(detectDbType('/tmp/a.db'), null);

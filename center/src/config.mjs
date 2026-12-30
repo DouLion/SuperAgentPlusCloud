@@ -24,8 +24,8 @@ export const CONFIG_FILE_NAME = 'config.json';
 /** 前端构建产物默认目录：center/../web/dist。 */
 const DEFAULT_WEB_DIST = path.resolve(CENTER_DIR, '..', 'web', 'dist');
 
-/** 支持的数据库类型：sqlite（默认）/ postgres / mysql。 */
-export const DB_TYPES = ['sqlite', 'postgres', 'mysql'];
+/** 支持的数据库类型：sqlite（默认）/ postgres。业务数据源另行登记，不受此限。 */
+export const DB_TYPES = ['sqlite', 'postgres'];
 
 /** 默认配置骨架（同时作为旧配置文件的模板）。 */
 export const DEFAULT_CONFIG = Object.freeze({

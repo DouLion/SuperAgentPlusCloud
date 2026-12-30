@@ -30,14 +30,12 @@ import { setSetting, getSetting, readSettings } from '../../center/src/db/settin
 import { healthReport } from '../../center/src/reliability/backup.mjs';
 import { reserveCommand, finishCommand, findCommand } from '../../center/src/protocol/idempotency.mjs';
 
-const PG_URL = process.env.SAP_SMOKE_PG_URL ?? 'postgres://sap:sap@127.0.0.1:5433/sap_smoke';
-const MYSQL_URL = process.env.SAP_SMOKE_MYSQL_URL ?? 'mysql://sap:sap@127.0.0.1:3307/sap_smoke';
+const PG_URL = process.env.SAP_SMOKE_PG_URL ?? 'postgres://sap:sap@127.0.0.1:5433/sap_test';
 
 const targets = process.argv[2] === 'all'
   ? [
       { name: 'sqlite', config: { type: 'sqlite', database: path.join(os.tmpdir(), `smoke-${process.pid}.db`) } },
       { name: 'postgres', config: { type: 'postgres', connectionString: PG_URL } },
-      { name: 'mysql', config: { type: 'mysql', connectionString: MYSQL_URL } },
     ]
   : [{ name: 'sqlite', config: { type: 'sqlite', database: path.join(os.tmpdir(), `smoke-${process.pid}.db`) } }];
 

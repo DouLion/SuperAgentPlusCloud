@@ -310,6 +310,52 @@ export function create(options = {}) {
     return normalizeResult(result);
   }
 
+  /**
+   * 找某列上的 CHECK 约束名。
+   *
+   * 不能直接用 `pg_get_constraintdef LIKE '%<列名>%'`：别的约束的枚举值里可能
+   * 恰好含同名字符串（trunk_items.kind 的取值里就有 'scope'），会把 kind 的约束
+   * 当成 scope 的，于是误判「约束缺失」并重复 ADD，报
+   * `constraint "trunk_items_scope_check" already exists` —— 空库首次迁移必现。
+   *
+   * 改为：先按约定名（`<table>_<column>_check`）精确匹配；再退回「约束定义以该列开头」
+   * 的前缀匹配，兼容历史库自定义过约束名的情况。
+   */
+  async function findCheckConstraint(table, column) {
+    const byName = await run(`SELECT con.conname AS name
+      FROM pg_constraint con
+      JOIN pg_class rel ON rel.oid = con.conrelid
+      JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+      WHERE nsp.nspname = current_schema()
+        AND rel.relname = $1 AND con.contype = 'c' AND con.conname = $2
+      LIMIT 1`, [String(table), checkName(table, column)]);
+    if (byName.rows[0]) return byName.rows[0].name;
+
+    const byPrefix = await run(`SELECT con.conname AS name
+      FROM pg_constraint con
+      JOIN pg_class rel ON rel.oid = con.conrelid
+      JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+      WHERE nsp.nspname = current_schema()
+        AND rel.relname = $1 AND con.contype = 'c'
+        AND (pg_get_constraintdef(con.oid) LIKE $2
+          OR pg_get_constraintdef(con.oid) LIKE $3)
+      LIMIT 1`, [String(table), `CHECK ((${column} %`, `CHECK (((${column})%`]);
+    return byPrefix.rows[0]?.name ?? null;
+  }
+
+  /** 约束里是否已经包含全部给定取值（用于幂等迁移判断）。 */
+  async function checkConstraintHas(table, column, values) {
+    const name = await findCheckConstraint(table, column);
+    if (!name) return false;
+    const result = await run(`SELECT pg_get_constraintdef(con.oid) AS def
+      FROM pg_constraint con
+      WHERE con.conname = $1 AND con.contype = 'c'
+      LIMIT 1`, [name]);
+    const def = result.rows[0]?.def;
+    if (!def) return false;
+    return values.every((value) => def.includes(`'${value}'`));
+  }
+
   const facade = {
     type: 'postgres',
     dialect: null,
@@ -428,32 +474,20 @@ export function create(options = {}) {
      * 取某列上的 CHECK 约束名（没有则 null）。
      * 只用于「旧库要不要补约束」的判断，不用于重建表。
      */
-    async findCheckConstraint(table, column) {
-      const result = await run(`SELECT con.conname AS name
-        FROM pg_constraint con
-        JOIN pg_class rel ON rel.oid = con.conrelid
-        JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-        WHERE nsp.nspname = current_schema()
-          AND rel.relname = $1 AND con.contype = 'c'
-          AND pg_get_constraintdef(con.oid) LIKE $2
-        LIMIT 1`, [String(table), `%${column}%`]);
-      return result.rows[0]?.name ?? null;
-    },
-
-    /** 约束里是否已经包含全部给定取值（用于幂等迁移判断）。 */
-    async checkConstraintHas(table, column, values) {
-      const result = await run(`SELECT pg_get_constraintdef(con.oid) AS def
-        FROM pg_constraint con
-        JOIN pg_class rel ON rel.oid = con.conrelid
-        JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
-        WHERE nsp.nspname = current_schema()
-          AND rel.relname = $1 AND con.contype = 'c'
-          AND pg_get_constraintdef(con.oid) LIKE $2
-        LIMIT 1`, [String(table), `%${column}%`]);
-      const def = result.rows[0]?.def;
-      if (!def) return false;
-      return values.every((value) => def.includes(`'${value}'`));
-    },
+    /**
+     * 找某列上的 CHECK 约束名。
+     *
+     * 不能直接用 `pg_get_constraintdef LIKE '%<列名>%'`：别的约束的枚举值里可能
+     * 恰好含同名字符串（trunk_items.kind 的取值里就有 'scope'），会把 kind 的
+     * 约束当成 scope 的，于是判断「约束缺失」并重复 ADD，报
+     * `constraint "trunk_items_scope_check" already exists`（空库首次迁移必现）。
+     *
+     * 改为：先按约定名（`<table>_<column>_check`）精确匹配，再退回「定义以该列开头」
+     * 的前缀匹配，兼容历史库自定义过约束名的情况。
+     */
+    // 约束查询见 create 作用域内的 findCheckConstraint / checkConstraintHas。
+    findCheckConstraint,
+    checkConstraintHas,
 
     /** 删除 CHECK 约束。 */
     async dropCheckConstraint(table, name) {

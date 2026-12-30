@@ -21,11 +21,10 @@ import * as sqlite from './dialects/sqlite.mjs';
 /** 方言实现模块的延迟加载表：只有真正选到该方言时才 import 对应驱动。 */
 const DIALECT_MODULES = {
   postgres: () => import('./dialects/postgres.mjs'),
-  mysql: () => import('./dialects/mysql.mjs'),
 };
 
-/** 已实现的方言。 */
-export const SUPPORTED_DB_TYPES = ['sqlite', 'postgres', 'postgresql', 'mysql'];
+/** 已实现的方言。只用 PostgreSQL（PG 能支撑后续 RAG 向量检索）。 */
+export const SUPPORTED_DB_TYPES = ['sqlite', 'postgres', 'postgresql'];
 /** 已声明、尚未实现的方言（国产库预留）。 */
 export const PLANNED_DB_TYPES = ['dm', 'dameng', 'kingbase', 'goldendb', 'opengauss', 'oscar', 'tidb'];
 
@@ -36,8 +35,6 @@ const DB_TYPE_ALIASES = {
   postgres: 'postgres',
   postgresql: 'postgres',
   pg: 'postgres',
-  mysql: 'mysql',
-  mariadb: 'mysql',
   dm: 'dm',
   dameng: 'dm',
   kingbase: 'kingbase',
@@ -54,9 +51,6 @@ const URI_SCHEMES = {
   postgres: 'postgres',
   postgresql: 'postgres',
   'postgres+ssl': 'postgres',
-  mysql: 'mysql',
-  'mysql2': 'mysql',
-  mariadb: 'mysql',
 };
 
 /**
@@ -120,6 +114,17 @@ export function parseDbConfig(value, options = {}) {
   const detected = detectDbType(raw);
   const type = explicitType ?? detected ?? 'sqlite';
 
+  // 形如 `scheme://` 但协议不认识时，必须报错而不是当成本地文件路径：
+  // 否则 `mysql://...` 会静默变成 SQLite，在项目目录下建出一个名为 `mysql:` 的文件。
+  if (!explicitType && !detected && /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    const scheme = raw.slice(0, raw.indexOf(':'));
+    throw codedError(
+      'DB_CONFIG_INVALID',
+      `无法识别的连接串协议「${scheme}://」：支持 postgres:// 与 sqlite 文件路径`,
+      400,
+    );
+  }
+
   if (type === 'sqlite') {
     // SQLite 的 database 是文件路径；连接串形式（sqlite:///abs/path）也接受。
     const filePath = detected === 'sqlite' && /^[a-z0-9+.-]+:\/\//i.test(raw)
@@ -128,7 +133,7 @@ export function parseDbConfig(value, options = {}) {
     return { type, database: filePath || undefined };
   }
 
-  if (!/^postgres(ql)?:\/\//i.test(raw) && !/^mysql2?:\/\//i.test(raw) && !/^mariadb:\/\//i.test(raw)) {
+  if (!/^postgres(ql)?:\/\//i.test(raw)) {
     throw codedError(
       'DB_CONFIG_INVALID',
       `${type} 需要连接串，例如 postgres://user:pass@host:5432/dbname；收到：${raw || '(空)'}`,
@@ -226,7 +231,7 @@ export async function createDialectAsync(options = {}) {
     if (error?.code === 'DB_CONFIG_REQUIRED' || error?.code === 'DB_CONFIG_INVALID') throw error;
     throw codedError(
       'DB_DRIVER_MISSING',
-      `加载 ${type} 方言失败：请确认已安装驱动（npm install pg mysql2）并使用带驱动的镜像。${error.message}`,
+      `加载 ${type} 方言失败：请确认已安装驱动（npm install pg）并使用带驱动的镜像。${error.message}`,
       500,
     );
   }

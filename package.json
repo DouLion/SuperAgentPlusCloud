@@ -24,7 +24,6 @@
     "memory:check": "node tools/memory-policy.mjs check"
   },
   "dependencies": {
-    "mysql2": "~3.14.1",
     "pg": "~8.16.3"
   },
   "engines": {
