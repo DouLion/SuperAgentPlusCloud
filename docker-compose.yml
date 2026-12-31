@@ -130,6 +130,9 @@ services:
       # ASR 服务在另一个容器：用 service 名
       SAP_ASR_BASE_URL: http://models:8000
       SAP_VLLM_LOG: /sap/logs/models/Qwen3-ASR-1.7B.log
+      # MCP 内部共享密钥（直连数据库工具用）：值放宿主 .env（不进版本库），
+      # PM2 下的 mcp-center 继承这个环境变量。取自 Center settings 的 mcp.secret。
+      SAP_MCP_SECRET: ${SAP_MCP_SECRET:-}
       # TzxProject 根目录（数据/服务/网页都在这下面），agent 靠它找工作区
       SAP_TZXPROJECT_ROOT: /TzxProject
       # 需要限制访问来源时打开（默认 optional：无 token 走 legacy）。

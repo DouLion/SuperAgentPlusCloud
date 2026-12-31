@@ -32,3 +32,6 @@ certs/
 
 # ¡Ÿ ±»’÷æ
 .comfy.log
+
+# local secrets (SAP_MCP_SECRET etc.)
+.env

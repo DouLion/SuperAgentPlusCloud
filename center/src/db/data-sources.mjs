@@ -164,9 +164,13 @@ export function createDataSource(db, input = {}) {
 export function updateDataSource(db, sourceId, patch = {}) {
   const row = getDataSource(db, sourceId);
   if (!row) throw codedError('DATA_SOURCE_NOT_FOUND', `数据源不存在：${sourceId}`, 404);
+  const isDb = ['sqlite', 'mysql', 'sqlserver', 'dm'].includes(row.kind);
   const next = {
     name: pick(patch, 'name') ?? row.name,
-    base_url: patch.base_url || patch.baseUrl ? validateBaseUrl(pick(patch, 'base_url', 'baseUrl')) : row.base_url,
+    // 数据库源（尤其 sqlite）的 base_url 是路径/连接串，不是 http URL，不能过 validateBaseUrl
+    base_url: patch.base_url || patch.baseUrl
+      ? (isDb ? String(pick(patch, 'base_url', 'baseUrl')).trim() : validateBaseUrl(pick(patch, 'base_url', 'baseUrl')))
+      : row.base_url,
     auth_mode: pick(patch, 'auth_mode', 'authMode') ?? row.auth_mode,
     description: pick(patch, 'description') ?? row.description,
     enabled: pick(patch, 'enabled') === undefined ? row.enabled : (pick(patch, 'enabled') ? 1 : 0),
