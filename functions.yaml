@@ -78,3 +78,18 @@ functions:
   - mcp-center/server.mjs
   changelog:
   - 2026-12-31 新增：此前改工具定义必须重开 MCP 客户端
+- name: MCP 入口独立（mcp-center HTTP 8788）+ PM2 管进程
+  type: feature
+  status: active
+  summary: mcp-center 自带 HTTP 传输（8788）；容器由 PM2 管 sap-center/mcp-center，改代码 pm2 reload
+  entry: docker/ecosystem.config.cjs
+  endpoints:
+  - POST /mcp
+  - GET /healthz
+  - GET /tools
+  design:
+  - 依赖单向：mcp-center → Center；Center 不再 import/spawn mcp-center
+  files:
+  - mcp-center/server.mjs
+  changelog:
+  - 2026-12-31 从 Center 内置 /mcp 迁到 mcp-center；容器 PM2 化
