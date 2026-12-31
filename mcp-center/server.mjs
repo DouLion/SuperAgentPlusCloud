@@ -3648,7 +3648,7 @@ async function resolveActorFromToken(config, fetchImpl) {
   if (!token) return '';
   if (actorCache.has(token)) return actorCache.get(token);
   try {
-    const response = await fetchImpl(`${config.centerUrl}${API_PREFIX}/me`, {
+    const response = await fetchImpl(`${config.centerUrl}${API_PREFIX}/auth/me`, {
       headers: {
         accept: 'application/json',
         authorization: `Bearer ${token}`,
