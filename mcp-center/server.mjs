@@ -3108,11 +3108,14 @@ let activeTools = TOOLS;
 
 /** 工具清单（MCP tools/list 用）。 */
 export function listTools() {
-  return activeTools.map(({ name, description, inputSchema, outputSchema }) => ({
+  return activeTools.map(({ name, description, inputSchema, outputSchema, write }) => ({
     name,
     description,
     inputSchema,
     outputSchema,
+    // MCP Tool annotations：让客户端据此判断只读/写，不必再维护手写白名单。
+    // 写工具（write: true）→ readOnlyHint: false；其余一律只读。
+    annotations: { readOnlyHint: write !== true },
   }));
 }
 

@@ -108,17 +108,19 @@ const MCP_SUBMISSION_TOOLS = new Set([
   'sap_list_comments',
 ]);
 
-/** 平台侧（没选项目）也能用的工具：执行类，不依赖项目；领域知识（L4 行业标准）跨项目只读可查。 */
-const PLATFORM_TOOL_NAMES = new Set([
-  'server_exec',
-  'server_run_script',
-  'fs_list',
-  'fs_read',
-  'fs_write',
-  'fs_grep',
-  // 行业通用知识（SL323 表结构、术语、业务规则）是跨项目只读的，平台侧没有项目也该能查
-  'sap_search_domain_knowledge',
-]);
+/**
+ * 只读判定：优先用 MCP 工具自带的 annotations.readOnlyHint（协议标准字段），
+ * 没有 annotations 的旧工具才回落到手写名单。
+ *
+ * 为什么不再用手写白名单当唯一门槛：白名单是先设的限制，新加的只读工具会被误挡
+ * （sap_search_domain_knowledge 就这样被挡过）。改为「工具自述只读 → 放行」，
+ * 写工具由 write:true → readOnlyHint:false 自动被拒。
+ */
+function isReadOnlyTool(tool) {
+  const hint = tool?.annotations?.readOnlyHint;
+  if (typeof hint === 'boolean') return hint;
+  return MCP_READ_ONLY_TOOL_NAMES.has(tool?.name);
+}
 
 /** 能跑好几分钟的工具：MCP 客户端超时要放宽到 10.5 分钟（工具自身还会再限时）。 */
 const LONG_RUNNING_TOOLS = new Set(['server_exec', 'server_run_script']);
@@ -196,6 +198,7 @@ export async function createToolRuntime(options = {}) {
   const notes = [];
   const definitions = [];
   let mcp = null;
+  const allowed = new Set();
   const mcpSecretValue = mcpSecret();
 
   try {
@@ -211,10 +214,11 @@ export async function createToolRuntime(options = {}) {
     await mcp.connect();
     const listed = await mcp.listTools();
     for (const tool of listed) {
-      if (!MCP_READ_ONLY_TOOL_NAMES.has(tool.name)) continue;
+      if (!isReadOnlyTool(tool)) continue;
       // 执行类工具只给系统管理员，避免普通成员借 shell 绕过项目权限
       if (!isAdmin && MCP_EXECUTION_TOOL_NAMES.has(tool.name)) continue;
       if (!tool.inputSchema) continue;
+      allowed.add(tool.name);
       definitions.push(toOpenAiTool(tool));
     }
   } catch (error) {
@@ -254,7 +258,7 @@ export async function createToolRuntime(options = {}) {
           const data = await executeDataQuery(db, projectId, args.endpoint, args.params || {});
           return data.ok ? { ok: true, data } : { ok: false, error: data.error, code: data.code };
         }
-        if (!mcp || !MCP_READ_ONLY_TOOL_NAMES.has(name)) {
+        if (!mcp || !allowed.has(name)) {
           return { ok: false, error: `工具不可用：${name}` };
         }
         const scoped = scopeMcpArguments(db, projectId, actorId, name, args);
@@ -291,6 +295,7 @@ export async function createPlatformToolRuntime(options = {}) {
   const notes = [];
   const definitions = [];
   let mcp = null;
+  const allowed = new Set();
 
   try {
     const env = {
@@ -304,8 +309,11 @@ export async function createPlatformToolRuntime(options = {}) {
     await mcp.connect();
     const listed = await mcp.listTools();
     for (const tool of listed) {
-      if (!PLATFORM_TOOL_NAMES.has(tool.name)) continue;
+      // 平台侧：所有只读工具都可用（工具自述 readOnlyHint）。
+      // 不再用手写白名单——那会把跨项目可读的行业知识（sap_search_domain_knowledge）也挡在外面。
+      if (!isReadOnlyTool(tool)) continue;
       if (!tool.inputSchema) continue;
+      allowed.add(tool.name);
       definitions.push(toOpenAiTool(tool));
     }
   } catch (error) {
@@ -323,7 +331,7 @@ export async function createPlatformToolRuntime(options = {}) {
     notes,
     async execute(name, args = {}) {
       try {
-        if (!mcp || !PLATFORM_TOOL_NAMES.has(name)) {
+        if (!mcp || !allowed.has(name)) {
           return { ok: false, error: `工具不可用：${name}` };
         }
         const data = await mcp.callTool(name, args,
