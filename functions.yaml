@@ -38,3 +38,18 @@ functions:
   - center/src/db/domain-knowledge.mjs
   changelog:
   - 2026-12-31 从 project_id 强制隔离改为按 scope 决定可见性，并迁移存量
+- name: 平台侧资产跨项目可见
+  type: feature
+  status: active
+  summary: documents/data_assets/environments 列表并入平台/团队/行业级共享记录
+  entry: center/src/db/platform-project.mjs
+  endpoints:
+  - GET /sap-cloud/api/documents
+  - GET /sap-cloud/api/data-assets
+  - GET /sap-cloud/api/environments
+  design:
+  - project_id 只作归属，可见性由 scope 决定；SHARED_ASSET_SCOPE_FILTER 统一口径
+  files:
+  - center/src/db/documents.mjs
+  changelog:
+  - 2026-12-31 从 project_id 强制过滤改为本项目 ∪ 共享记录
