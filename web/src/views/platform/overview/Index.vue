@@ -10,7 +10,8 @@ import PageShell from '../../../components/PageShell.vue';
 import { formatTime } from '../../../status.js';
 
 const STATUS_TEXT = { active: '进行中', paused: '已暂停', archived: '已废弃' };
-const STATUS_TYPE = { active: 'success', paused: 'warning', archived: 'info' };
+/** 状态只留一个圆点加墨色文字：三种状态一个色相，不做成三块彩色标签。 */
+const STATUS_CLASS = { active: 'is-running', paused: 'is-paused', archived: 'is-archived' };
 
 const router = useRouter();
 const projects = ref([]);
@@ -229,7 +230,7 @@ onMounted(load);
       {{ group === 'others' ? '暂时没有其他人的项目。' : '这里还没有项目，点右上角「新建项目」开始。' }}
     </div>
 
-    <div v-else class="project-grid">
+    <div v-else class="project-list">
       <article
         v-for="project in shown"
         :key="project.project_id"
@@ -237,52 +238,52 @@ onMounted(load);
         :class="{ 'is-archived': project.status === 'archived' }"
         @click="openProject(project)"
       >
-        <header class="project-card__head">
-          <h3 class="project-card__name">{{ project.name }}</h3>
-          <div class="project-card__tags">
-            <el-tag size="small" effect="plain" :type="STATUS_TYPE[project.status]">
-              {{ STATUS_TEXT[project.status] }}
-            </el-tag>
-            <el-tag v-if="project.owner_kind === 'company'" size="small" effect="plain" type="warning">
-              公司项目
-            </el-tag>
-            <el-tag
-              size="small"
-              effect="plain"
-              :type="project.visibility === 'private' ? 'warning' : 'info'"
+        <div class="project-card__head">
+          <h3 class="project-card__title">
+            <router-link
+              class="project-card__name"
+              :to="{ name: 'dashboard', query: { project_id: project.project_id } }"
+              @click.stop
             >
-              {{ project.visibility === 'private' ? '不公开' : '公开' }}
-            </el-tag>
-          </div>
-        </header>
+              {{ project.name }}
+            </router-link>
+          </h3>
+          <span class="project-card__status" :class="STATUS_CLASS[project.status]">
+            {{ STATUS_TEXT[project.status] }}
+          </span>
+          <span v-if="project.owner_kind === 'company'" class="project-card__flag">公司项目</span>
+          <span class="project-card__flag">
+            {{ project.visibility === 'private' ? '不公开' : '公开' }}
+          </span>
+        </div>
 
         <p class="project-card__purpose">{{ project.purpose || '暂无用途说明' }}</p>
 
-        <footer class="project-card__foot">
-          <span>创建于 {{ formatTime(project.created_at) }}</span>
-          <div class="project-card__ops" @click.stop>
-            <template v-if="project.is_owner">
-              <el-button link size="small" @click="toggleVisibility(project)">
-                {{ project.visibility === 'private' ? '设为公开' : '设为不公开' }}
-              </el-button>
-              <el-button
-                v-if="project.status === 'archived'"
-                link
-                size="small"
-                @click="setState(project, 'active')"
-              >
-                恢复
-              </el-button>
-              <el-button v-else link size="small" @click="setState(project, 'archived')">
-                废弃
-              </el-button>
-              <el-button link size="small" type="danger" @click="removeProject(project)">
-                删除
-              </el-button>
-            </template>
-            <span v-else-if="project.visibility === 'private'" class="project-card__hint">仅成员可见</span>
+        <div class="project-card__foot">
+          <span class="project-card__date">创建于 {{ formatTime(project.created_at) }}</span>
+          <span v-if="!project.is_owner && project.visibility === 'private'" class="project-card__hint">
+            仅成员可见
+          </span>
+          <div v-if="project.is_owner" class="project-card__ops" @click.stop>
+            <el-button link size="small" @click="toggleVisibility(project)">
+              {{ project.visibility === 'private' ? '设为公开' : '设为不公开' }}
+            </el-button>
+            <el-button
+              v-if="project.status === 'archived'"
+              link
+              size="small"
+              @click="setState(project, 'active')"
+            >
+              恢复
+            </el-button>
+            <el-button v-else link size="small" @click="setState(project, 'archived')">
+              废弃
+            </el-button>
+            <el-button link size="small" type="danger" @click="removeProject(project)">
+              删除
+            </el-button>
           </div>
-        </footer>
+        </div>
       </article>
     </div>
 
@@ -330,9 +331,10 @@ onMounted(load);
   flex-wrap: wrap;
 }
 
-.project-grid {
+.project-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  /* min() 兜住窄窗口：轨道不会比容器还宽，小屏自动退成单列 */
+  grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr));
   gap: var(--sap-gap);
 }
 
@@ -348,65 +350,124 @@ onMounted(load);
   display: flex;
   flex-direction: column;
   gap: var(--sap-gap);
-  padding: var(--sap-pad);
+  padding: 12px var(--sap-pad);
   background: var(--sap-bg-card);
   border-radius: var(--sap-radius);
   cursor: pointer;
   transition: background 0.15s ease;
 }
 
-.project-card:hover {
+.project-card:hover,
+.project-card:focus-within {
   background: var(--sap-bg-hover);
 }
 
 .project-card.is-archived {
-  opacity: 0.72;
+  opacity: 0.6;
 }
 
 .project-card__head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  align-items: center;
   gap: var(--sap-gap);
+  min-width: 0;
+}
+
+.project-card__title {
+  margin: 0;
+  min-width: 0;
+  font-size: inherit;
+  font-weight: inherit;
 }
 
 .project-card__name {
-  margin: 0;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--sap-font-lg);
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--sap-text);
+  text-decoration: none;
 }
 
-.project-card__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+.project-card__name:hover {
+  color: var(--sap-primary);
+}
+
+.project-card__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: var(--sap-font-xs);
+  color: var(--sap-text-2);
+  white-space: nowrap;
+}
+
+.project-card__status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sap-text-4);
+}
+
+.project-card__status.is-running::before {
+  background: var(--sap-success);
+}
+
+.project-card__status.is-paused::before {
+  background: var(--sap-warning);
+}
+
+.project-card__flag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--sap-radius-sm);
+  background: var(--sap-bg-soft);
+  color: var(--sap-text-2);
+  font-size: var(--sap-font-xs);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.project-card__date {
+  flex: none;
+  font-size: var(--sap-font-xs);
+  color: var(--sap-text-2);
+  white-space: nowrap;
 }
 
 .project-card__purpose {
   margin: 0;
   font-size: var(--sap-font-sm);
   line-height: 1.5;
-  color: var(--sap-text-secondary);
+  color: var(--sap-text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .project-card__foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--sap-gap);
-  font-size: var(--sap-font-xs);
-  color: var(--sap-muted);
+  min-height: 20px;
 }
 
 .project-card__ops {
   display: flex;
   align-items: center;
   gap: 4px;
+  margin-left: auto;
 }
 
 .project-card__hint {
-  color: var(--sap-muted);
+  font-size: var(--sap-font-xs);
+  color: var(--sap-text-2);
 }
 
 .project-dialog__error {

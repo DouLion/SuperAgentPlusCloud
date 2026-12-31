@@ -58,6 +58,13 @@
   --sap-pad: 16px;
   --sap-pad-lg: 24px;
 
+  /* 字号五档：全站 127 处 var(--sap-font-*) 依赖它们，缺一份字号就整片失效 */
+  --sap-font-xs: 12px;
+  --sap-font-sm: 13px;
+  --sap-font-md: 14px;
+  --sap-font-lg: 16px;
+  --sap-font-xl: 20px;
+
   --sap-content-max: 1600px;
   --sap-aside-width: 232px;
   --sap-header-height: 56px;

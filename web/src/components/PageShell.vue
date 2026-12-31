@@ -10,7 +10,7 @@ defineProps({
   <div class="page-shell">
     <header class="page-shell__head">
       <div class="page-shell__heading">
-        <h2 class="page-shell__title">{{ title }}</h2>
+        <h1 class="page-shell__title">{{ title }}</h1>
         <p v-if="subtitle" class="page-shell__sub">{{ subtitle }}</p>
       </div>
       <div v-if="$slots.actions" class="page-shell__actions">
