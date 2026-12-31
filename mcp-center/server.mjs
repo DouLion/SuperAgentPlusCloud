@@ -2732,17 +2732,19 @@ const TOOLS = [
     name: 'sap_check_overlap',
     description: [
       '冲突检查（MPAC check_overlap）：给定文件列表，看同一工作区里有没有别人在改同样的文件。',
-      '开工前必调。返回 overlaps 数组，每条含对方的 goal 和重叠文件。',
-      'overlaps 为空表示没有冲突，可以直接开工。',
+      '开工前必调。返回 overlaps（对方 goal 与重叠文件）与 workspace（工作区事实）。',
+      'workspace.unclaimed 是「工作区里有改动、但没有任何活跃意图认领」的文件 ——',
+      '有人没公告就动手时，这里会冒出来；overlaps 为空只说明没人公告，不代表工作区干净。',
+      'file_scope 可以不传：只传 workspace_dir 就是「先看看这地方有没有人在动」。',
     ].join('\n'),
     inputSchema: {
       type: 'object',
       properties: {
         workspace_dir: { type: 'string', description: '工作区绝对路径，必填' },
-        file_scope: { type: 'array', items: { type: 'string' }, description: '要改的文件列表，必填' },
+        file_scope: { type: 'array', items: { type: 'string' }, description: '要改的文件列表（可空，空则只看工作区事实）' },
         exclude_intent: { type: 'string', description: '排除自己的意图 ID（begin_task 返回的）' },
       },
-      required: ['workspace_dir', 'file_scope'],
+      required: ['workspace_dir'],
       additionalProperties: false,
     },
     outputSchema: TOOL_OUTPUT_SCHEMA,
@@ -2762,7 +2764,66 @@ const TOOLS = [
         token: ctx.config.token,
         actorId: ctx.config.actorId,
       });
-      return { overlaps: payload.overlaps || [], checked: payload.checked ?? 0, has_conflict: (payload.overlaps || []).length > 0 };
+      return {
+        overlaps: payload.overlaps || [],
+        checked: payload.checked ?? 0,
+        has_conflict: (payload.overlaps || []).length > 0,
+        workspace: payload.workspace ?? null,
+      };
+    },
+  },
+  {
+    name: 'sap_workspace_report',
+    description: [
+      '上报工作区事实快照（MPAC workspace）：把 git 的分支 / HEAD / 未提交文件报给 Center。',
+      '',
+      '为什么需要：sap_check_overlap 只能看见「主动公告过」的意图，不公告的人 Invisible；',
+      '这里报的是 git 的既成事实，Center 用它算出「被改了但没人认领」的文件（workspace.unclaimed）。',
+      '',
+      '采集方法（在客户端跑，再按输出填 dirty_files）：',
+      '  git rev-parse --abbrev-ref HEAD        → branch',
+      '  git rev-parse HEAD                     → head',
+      '  git status --porcelain=v1              → 每行 "XY 路径"，XY 是状态、路径是文件',
+      '',
+      '建议开工前报一次、收尾前再报一次。快照超过 10 分钟，中心侧会标 stale=true。',
+    ].join('\n'),
+    write: true,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspace_dir: { type: 'string', description: '工作区绝对路径（与 sap_begin_task 保持一致），必填' },
+        project_id: { type: 'string', description: '项目 ID（可选，便于按项目检索）' },
+        branch: { type: 'string', description: '当前分支名' },
+        head: { type: 'string', description: '当前 HEAD 的 commit hash' },
+        dirty_files: {
+          type: 'array',
+          description: '未提交文件：元素可以是 "路径" 或 {path, status}',
+          items: {
+            anyOf: [
+              { type: 'string' },
+              { type: 'object', properties: { path: { type: 'string' }, status: { type: 'string' } } },
+            ],
+          },
+        },
+      },
+      required: ['workspace_dir'],
+      additionalProperties: false,
+    },
+    outputSchema: TOOL_OUTPUT_SCHEMA,
+    handler: async (args, ctx) => {
+      const actor = requireWriteAuth(ctx.config, args);
+      const body = {
+        workspace_dir: requireString(args, 'workspace_dir'),
+        captured_by: actor,
+      };
+      const projectId = optionalString(args, 'project_id');
+      if (projectId) body.project_id = projectId;
+      const branch = optionalString(args, 'branch');
+      if (branch) body.branch = branch;
+      const head = optionalString(args, 'head');
+      if (head) body.head = head;
+      if (Array.isArray(args?.dirty_files)) body.dirty_files = args.dirty_files;
+      return postWrite(ctx, '/mpac/workspace-snapshot', body, args);
     },
   },
   {

@@ -9,8 +9,10 @@ import {
   getTaskIntent,
   heartbeatTaskIntent,
   listTaskIntents,
+  workspaceState,
   yieldTaskIntent,
 } from '../../db/mpac.mjs';
+import { saveWorkspaceSnapshot } from '../../db/workspace-snapshots.mjs';
 
 export const mpacRoutes = [
   {
@@ -36,10 +38,28 @@ export const mpacRoutes = [
     handler: ({ db, body }) => ({ status: 201, body: beginTaskIntent(db, body ?? {}) }),
   },
   {
-    // 冲突检查：给定文件列表，返回同一 workspace 下其他人的重叠
+    // 冲突检查：给定文件列表，返回同一 workspace 下其他人的重叠 + 工作区事实
     method: 'POST',
     pattern: '/mpac/check-overlap',
     handler: ({ db, body }) => ({ status: 200, body: checkOverlap(db, body ?? {}) }),
+  },
+  {
+    // 工作区事实上报：客户端把 git status / branch / head 报上来
+    method: 'POST',
+    pattern: '/mpac/workspace-snapshot',
+    handler: ({ db, body }) => ({ status: 201, body: saveWorkspaceSnapshot(db, body ?? {}) }),
+  },
+  {
+    // 只看工作区事实，不查重叠
+    method: 'GET',
+    pattern: '/mpac/workspace-state',
+    handler: ({ db, url }) => {
+      const workspaceDir = url.searchParams.get('workspace_dir');
+      if (!workspaceDir) {
+        return { status: 400, body: { ok: false, code: 'INVALID_ARGUMENT', error: '缺少必填参数：workspace_dir' } };
+      }
+      return { status: 200, body: workspaceState(db, workspaceDir) };
+    },
   },
   {
     method: 'GET',

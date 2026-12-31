@@ -1480,6 +1480,29 @@ CREATE INDEX IF NOT EXISTS idx_task_intents_actor
 CREATE INDEX IF NOT EXISTS idx_task_intents_workspace
   ON task_intents (workspace_dir, status);
 
+-- 工作区事实快照：客户端上报的 git 状态（分支 / HEAD / 未提交文件）。
+--
+-- 为什么需要它：task_intents 记的是「谁声明打算改什么」，那是声明；不公告的人 Invisible。
+-- 本表存的是「这个工作区当时实际处于什么状态」，那是事实（git status 的输出）。
+-- 两者合起来才能回答「有没有人动了文件却没公告」—— check_overlap 返回的
+-- workspace.unclaimed 就是「被改了、但没有任何活跃意图覆盖」的文件。
+--
+-- 由能跑 git 的客户端采集上报（Center 部署在容器里，通常看不到宿主的工作树），
+-- 所以这是「客户端报事实」，不是「客户端自己判断」。
+CREATE TABLE IF NOT EXISTS workspace_snapshots (
+  snapshot_id   TEXT PRIMARY KEY,
+  project_id    TEXT REFERENCES projects (project_id),
+  workspace_dir TEXT NOT NULL,
+  captured_by   TEXT,
+  branch        TEXT,
+  head          TEXT,
+  dirty_files   TEXT NOT NULL DEFAULT '[]',
+  captured_at   TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_snapshots_dir
+  ON workspace_snapshots (workspace_dir, captured_at);
+
 -- 能力包：声明「这个活儿怎么做」，由客户端或服务端执行。
 -- execution 区分两种：
 --   server —— 服务端执行（操作 Center 数据，实际对应现有的 sap_* 工具）

@@ -7,6 +7,7 @@
 //   L6 是「做完之后记住怎么做的」
 //   L2 是「现在谁在做什、占了哪些文件」
 import { codedError, newId, notFound } from './json.mjs';
+import { isSnapshotStale, latestWorkspaceSnapshot, splitDirtyByClaims } from './workspace-snapshots.mjs';
 
 /** 租约默认 30 分钟，跟 claims 表保持一致。 */
 const DEFAULT_LEASE_MS = 30 * 60 * 1000;
@@ -136,8 +137,54 @@ export function beginTaskIntent(db, input = {}) {
 }
 
 /**
+ * 工作区事实：最近一次上报的 git 快照 + 活跃意图覆盖情况。
+ *
+ * 回答的是「不公告就改文件」这类问题：`unclaimed` 里是工作区里有改动、
+ * 但没有任何活跃意图覆盖的文件 —— 要么是别人偷偷改的，要么是历史遗留。
+ */
+export function workspaceState(db, workspaceDir) {
+  const dir = String(workspaceDir ?? '').trim();
+  if (!dir) return null;
+
+  const snapshot = latestWorkspaceSnapshot(db, dir);
+  const intents = db.prepare(
+    `SELECT intent_id, actor_id, file_scope FROM task_intents
+     WHERE workspace_dir = ? AND status = 'active'`,
+  ).all(dir).map((row) => ({
+    intent_id: row.intent_id,
+    actor_id: row.actor_id,
+    file_scope: parseArray(row.file_scope),
+  }));
+
+  const dirty = snapshot?.dirty_files ?? [];
+  const { unclaimed, claimed } = splitDirtyByClaims(dirty, intents);
+  const ageMs = snapshot ? Date.now() - Date.parse(snapshot.captured_at) : null;
+
+  return {
+    workspace_dir: dir,
+    has_snapshot: Boolean(snapshot),
+    captured_at: snapshot?.captured_at ?? null,
+    captured_by: snapshot?.captured_by ?? null,
+    branch: snapshot?.branch ?? null,
+    head: snapshot?.head ?? null,
+    age_seconds: Number.isFinite(ageMs) ? Math.max(0, Math.round(ageMs / 1000)) : null,
+    stale: isSnapshotStale(snapshot),
+    dirty_count: dirty.length,
+    unclaimed_count: unclaimed.length,
+    unclaimed,
+    claimed_count: claimed.length,
+    active_intents: intents.length,
+  };
+}
+
+/**
  * 检查文件范围冲突（MPAC check_overlap）。
- * 返回同一 workspace 下其他 active 意图里，跟给定文件列表有交集的。
+ *
+ * 返回同一 workspace 下其他 active 意图里跟给定文件列表有交集的，
+ * 并附带工作区事实（快照 + 未被任何意图认领的脏文件）。
+ *
+ * file_scope 可以为空 —— 为空时只返回工作区事实，
+ * 这正是「先看看这地方有没有人在动」的用法。
  */
 export function checkOverlap(db, input = {}) {
   const workspaceDir = String(input.workspace_dir ?? '').trim();
@@ -146,7 +193,6 @@ export function checkOverlap(db, input = {}) {
   const files = Array.isArray(input.file_scope)
     ? input.file_scope.map((one) => String(one).trim()).filter(Boolean)
     : [];
-  if (files.length === 0) return { overlaps: [], checked: 0 };
 
   const excludeIntent = String(input.exclude_intent ?? '').trim();
   const rows = db.prepare(
@@ -157,6 +203,7 @@ export function checkOverlap(db, input = {}) {
 
   const overlaps = [];
   for (const row of rows) {
+    if (files.length === 0) break;
     const hit = row.file_scope.filter((one) => files.includes(one));
     if (hit.length > 0) {
       overlaps.push({
@@ -168,7 +215,7 @@ export function checkOverlap(db, input = {}) {
       });
     }
   }
-  return { overlaps, checked: rows.length };
+  return { overlaps, checked: rows.length, workspace: workspaceState(db, workspaceDir) };
 }
 
 /** 续租（心跳）。 */
