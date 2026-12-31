@@ -34,23 +34,30 @@ export const ROUTES = [
   {
     method: 'GET',
     pattern: '/domain-knowledge-objects',
-    handler: ({ url, db }) => {
+    handler: async ({ url, db }) => {
       const projectId = url.searchParams.get('project_id');
       if (!projectId) {
         return { status: 400, body: { ok: false, code: 'INVALID_ARGUMENT', error: '缺少必填参数：project_id' } };
       }
       const limit = Math.min(positiveInt(url.searchParams.get('limit'), MAX_LIMIT), MAX_LIMIT);
 
+      const q = url.searchParams.get('q');
       // 多取一条判断截断，避免额外 COUNT。
-      const rows = url.searchParams.get('q')
-        ? searchDomainKnowledge(db, {
-          q: url.searchParams.get('q'),
+      let rows;
+      if (q) {
+        // 查询向量由 bge-m3 算（embedding.mjs）；服务不可用时为 null，
+        // searchDomainKnowledge 自动退化为纯关键词。
+        const queryVector = await embedText(q);
+        rows = searchDomainKnowledge(db, {
+          q,
+          query_vector: queryVector ?? undefined,
           project_id: projectId,
           scope: url.searchParams.get('scope') || undefined,
           kind: url.searchParams.get('kind') || undefined,
           limit,
-        })
-        : listDomainKnowledge(db, {
+        });
+      } else {
+        rows = listDomainKnowledge(db, {
           project_id: projectId,
           kind: url.searchParams.get('kind') || undefined,
           scope: url.searchParams.get('scope') || undefined,
@@ -58,6 +65,7 @@ export const ROUTES = [
           status: url.searchParams.get('status') || undefined,
           limit,
         });
+      }
       // 只回知识条目需要的字段，不把治理字段带进上下文。
       const items = rows.slice(0, limit).map((row) => ({
         knowledge_id: row.knowledge_id,
@@ -67,6 +75,8 @@ export const ROUTES = [
         rationale: row.rationale,
         scope: row.scope,
         status: row.status,
+        // 语义召回的条目带相似度（0–1）；纯关键词命中的没有
+        ...(row.similarity !== undefined ? { similarity: Number(row.similarity.toFixed(4)) } : {}),
       }));
       return { status: 200, body: { items, truncated: rows.length > items.length, limit } };
     },

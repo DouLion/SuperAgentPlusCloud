@@ -78,6 +78,8 @@ function parseRow(row) {
     created_by: row.created_by ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
+    // 只有语义召回那一路会带 similarity（余弦相似度，1 - 距离）；关键词查询没有这个字段
+    ...(row.similarity !== undefined ? { similarity: Number(row.similarity) } : {}),
   };
 }
 
@@ -331,26 +333,13 @@ export function listStaleDomainKnowledge(db, query = {}) {
   return db.prepare(sql).all(...params).map(parseRow);
 }
 
-/** 关键词检索：命中主题、内容、依据都算；可见范围同列表（项目内 ∪ 跨项目团队/行业）。 */
-export function searchDomainKnowledge(db, query = {}) {
-  const q = String(pick(query, 'q') ?? '').trim();
-  const projectId = pick(query, 'project_id', 'projectId');
-  const limit = Math.min(Number(pick(query, 'limit')) || 20, 50);
-  if (!q) return listDomainKnowledge(db, { ...query, limit });
-
-  // 多词查询：按空白拆词，每个词都要命中（AND）。
-  // 中文用户习惯一次敲几个词（「data 目录契约 时间后缀」），整串 LIKE 会把它们
-  // 拼成一个不存在的长串，永远搜不到——这是实测踩过的坑。
-  const terms = q.split(/\s+/).filter(Boolean).slice(0, 8);
+/** 构造 scope / kind 过滤（关键词与向量两路共用，口径必须一致）。 */
+function buildSearchFilters(query) {
+  const clauses = [];
   const params = [];
-  let sql = `SELECT ${KNOWLEDGE_COLS} FROM domain_knowledge WHERE status = 'active'`;
-  for (const term of terms) {
-    const like = `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-    sql += ` AND (topic LIKE ? ESCAPE '\\' OR statement LIKE ? ESCAPE '\\' OR rationale LIKE ? ESCAPE '\\')`;
-    params.push(like, like, like);
-  }
+  const projectId = pick(query, 'project_id', 'projectId');
   if (projectId) {
-    sql += ` AND (project_id = ? OR ${SHARED_SCOPE_FILTER})`;
+    clauses.push(`(project_id = ? OR ${SHARED_SCOPE_FILTER})`);
     params.push(projectId);
   }
   const scope = pick(query, 'scope');
@@ -358,7 +347,7 @@ export function searchDomainKnowledge(db, query = {}) {
     if (!SCOPES.includes(scope)) {
       throw codedError('DOMAIN_KNOWLEDGE_SCOPE_INVALID', `范围只能是 ${SCOPES.join(' / ')}`, 400);
     }
-    sql += ' AND scope = ?';
+    clauses.push('scope = ?');
     params.push(scope);
   }
   const kind = pick(query, 'kind');
@@ -369,14 +358,102 @@ export function searchDomainKnowledge(db, query = {}) {
       throw codedError('DOMAIN_KNOWLEDGE_KIND_INVALID', `非法的领域知识类型：${invalid.join(',')}`, 400);
     }
     if (kinds.length > 0) {
-      sql += ` AND kind IN (${kinds.map(() => '?').join(', ')})`;
+      clauses.push(`kind IN (${kinds.map(() => '?').join(', ')})`);
       params.push(...kinds);
     }
   }
+  return { clauses, params };
+}
+
+/** 关键词一路：按空白拆词，每个词都要命中（LIKE，AND）。 */
+function keywordSearchRows(db, q, query, limit) {
+  const terms = q.split(/\s+/).filter(Boolean).slice(0, 8);
+  const { clauses, params: filterParams } = buildSearchFilters(query);
+  const params = [];
+  let sql = `SELECT ${KNOWLEDGE_COLS} FROM domain_knowledge WHERE status = 'active'`;
+  for (const term of terms) {
+    const like = `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    sql += ` AND (topic LIKE ? ESCAPE '\\' OR statement LIKE ? ESCAPE '\\' OR rationale LIKE ? ESCAPE '\\')`;
+    params.push(like, like, like);
+  }
+  for (const clause of clauses) sql += ` AND ${clause}`;
+  // 占位符顺序：先 LIKE 的三个词，再过滤条件，最后 LIMIT——参数必须按同一顺序压入
+  params.push(...filterParams);
   sql += ` ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
                    created_at DESC LIMIT ?`;
   params.push(limit);
   return db.prepare(sql).all(...params).map(parseRow);
+}
+
+/** 语义一路：query 向量与各条 embedding 的余弦距离排序（pgvector HNSW 索引加速）。 */
+function semanticSearchRows(db, vector, query, limit) {
+  const { clauses, params } = buildSearchFilters(query);
+  const vectorText = JSON.stringify(vector);
+  let sql = `SELECT ${KNOWLEDGE_COLS}, 1 - (embedding <=> ?::vector) AS similarity
+    FROM domain_knowledge
+    WHERE status = 'active' AND embedding IS NOT NULL`;
+  for (const clause of clauses) sql += ` AND ${clause}`;
+  sql += ` ORDER BY embedding <=> ?::vector LIMIT ?`;
+  const rows = db.prepare(sql).all(vectorText, ...params, vectorText, limit);
+  return rows.map(parseRow);
+}
+
+/** RRF 融合（Reciprocal Rank Fusion）：只看名次不看原始分数，两路尺度不同也能合并。 */
+function fuseByRrf(lists, limit) {
+  const K = 60;
+  const scores = new Map();
+  const rows = new Map();
+  for (const list of lists) {
+    list.forEach((row, index) => {
+      const id = row.knowledge_id;
+      if (!rows.has(id)) rows.set(id, row);
+      scores.set(id, (scores.get(id) ?? 0) + 1 / (K + index + 1));
+    });
+  }
+  return [...scores.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([id]) => rows.get(id));
+}
+
+function normalizeQueryVector(value) {
+  if (value === undefined || value === null) return null;
+  let arr = value;
+  if (typeof value === 'string') {
+    try {
+      arr = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(arr) || arr.length === 0) return null;
+  const nums = arr.map(Number);
+  return nums.every(Number.isFinite) ? nums : null;
+}
+
+/**
+ * 混合检索：关键词（LIKE，拆词 AND）+ 语义（query_vector 的向量近邻），RRF 融合。
+ *
+ * 向量是原文的派生表示：只负责把语义相近的条目召回，返回的仍是 statement/rationale 原文。
+ * 没有 query_vector（embedding 服务不可用 / 调用方没传）或库里还没有向量时，
+ * 自动退化为纯关键词——和加向量之前的行为一致。
+ *
+ * @param {object} query
+ * @param {string} [query.q]
+ * @param {number[]} [query.query_vector] 查询向量（由调用方用 embedding.mjs 算好传入）
+ */
+export function searchDomainKnowledge(db, query = {}) {
+  const q = String(pick(query, 'q') ?? '').trim();
+  const limit = Math.min(Number(pick(query, 'limit')) || 20, 50);
+  if (!q) return listDomainKnowledge(db, { ...query, limit });
+
+  const keywordRows = keywordSearchRows(db, q, query, 50);
+  const vector = normalizeQueryVector(pick(query, 'query_vector', 'queryVector'));
+  if (!vector) return keywordRows.slice(0, limit);
+
+  const semanticRows = semanticSearchRows(db, vector, query, 50);
+  if (semanticRows.length === 0) return keywordRows.slice(0, limit);
+  return fuseByRrf([keywordRows, semanticRows], limit);
 }
 
 /* ── 向量化（回填与统计） ───────────────────────────────────────────── */
