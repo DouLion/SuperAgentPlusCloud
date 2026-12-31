@@ -1494,7 +1494,7 @@ const repositories = projectId
         role: 'user',
         content: [
           scope === 'platform'
-            ? `【本次问题】\n${question}\n\n（当前是平台侧，没有选中具体项目。要装软件、跑命令、查环境、读写文件就直接用执行类工具做；行业通用知识——领域知识 L4 里的行业标准、术语、业务规则、典型流程——用 sap_search_domain_knowledge 查（project_id 传平台项目 prj_platform 即可跨项目检索 industry/team 范围），查到就直接回答并引用；只有问某个具体项目的数据/需求/任务/代码时，才先说明需要选中项目。）`
+            ? `【本次问题】\n${question}\n\n（当前是平台侧，没有选中具体项目。你是全能助手：装软件、跑命令、查环境、读写文件直接用执行类工具做；行业通用知识（领域知识 L4 的标准/术语/规则/流程）用 sap_search_domain_knowledge 查（project_id 传 prj_platform），查到就直接回答并引用。只有用户问的是某个具体项目的数据/需求/任务/代码时，才说明需要先选中项目；其它问题直接答，不要附带项目边界声明。）`
             : memoryAgentUserContent(question, items),
           pageContextNote(input.page_context),
         ].filter(Boolean).join('\n\n'),
