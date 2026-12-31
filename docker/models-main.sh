@@ -38,6 +38,9 @@ start_model() {
   port="$2"
   util="$3"
   dir="$4"
+  # 第 5 个参数可选：该模型自己的上下文上限（默认用全局 MAX_MODEL_LEN）。
+  # bge 系列 max_position_embeddings=8192，传 16384 会被 vLLM 直接拒。
+  max_len="${5:-$MAX_MODEL_LEN}"
   path="$MODELS_DIR/$dir"
 
   if [ ! -d "$path" ]; then
@@ -45,12 +48,12 @@ start_model() {
     return 0
   fi
 
-  echo "[models] 启动 $name（端口 $port，显存占比 $util，上下文 $MAX_MODEL_LEN）"
+  echo "[models] 启动 $name（端口 $port，显存占比 $util，上下文 $max_len）"
   "$VLLM_BIN" serve "$path" \
     --served-model-name "$name" \
     --host 0.0.0.0 --port "$port" \
     --gpu-memory-utilization "$util" \
-    --max-model-len "$MAX_MODEL_LEN" \
+    --max-model-len "$max_len" \
     --trust-remote-code \
     > "$LOG_DIR/$name.log" 2>&1 &
   pid=$!
@@ -59,8 +62,8 @@ start_model() {
 
 # ── 模型清单：要加模型就在这里追加 ─────────────────────────────────────
 start_model "Qwen3-ASR-1.7B" 8000 0.40 "Qwen3-ASR-1.7B"
-# start_model "bge-m3"        8001 0.05 "bge-m3"
-# start_model "bge-reranker"  8002 0.03 "bge-reranker-v2-m3"
+start_model "bge-m3"        8001 0.05 "bge-m3" 8192
+start_model "bge-reranker"  8002 0.03 "bge-reranker-v2-m3" 8192
 
 # 至少得起来一个，否则这个容器没有存在意义。
 # 刚 fork 出来的进程需要几毫秒才出现在 ps 里，等一下再数，避免误报。
