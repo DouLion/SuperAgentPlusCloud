@@ -11,7 +11,8 @@
 #
 # 数据都在命名卷里（WSL2 ext4，性能接近原生）：
 #   sap-pgdata       PostgreSQL 数据
-#   sap-models       模型权重
+#   sap-models       模型权重 —— 已改为宿主机目录 D:\TzxProject\Dats\Models（bind mount），
+#                    卷名保留只是历史兼容，不再使用
 #   sap-vllm-cache   vLLM 编译缓存（不持久化的话每次重建都要重跑 torch.compile）
 #   sap-logs         PG / 模型日志（宿主机可读）
 #
@@ -84,7 +85,8 @@ services:
       # vLLM 编译缓存目录（跟着卷走，重建容器后不用重跑 torch.compile）
       VLLM_CACHE_ROOT: /root/.cache/vllm
     volumes:
-      - sap-models:/models
+      # 模型统一放宿主机 D:\TzxProject\Dats\Models（Windows 可见，好备份、好拷贝、换机器不丢）
+      - ${SAP_TZXPROJECT_ROOT:-D:/TzxProject}/Dats/Models:/models
       - sap-vllm-cache:/root/.cache/vllm
       - sap-logs:/sap/logs
       # vLLM 的 Python 环境在 data/qwen3asr-venv 里（镜像本身没装 vllm）
