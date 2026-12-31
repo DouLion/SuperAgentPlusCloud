@@ -53,7 +53,49 @@ function matchBalanced(text, start) {
 }
 
 /**
+ * 模型经常在 JSON 字符串里直接写换行（Markdown 多段），那样 JSON.parse 会失败。
+ * 这里只把「字符串内部」的裸控制字符转义，结构外的换行原样保留。
+ */
+function escapeControlCharsInStrings(text) {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) { out += ch; escaped = false; continue; }
+      if (ch === '\\') { out += ch; escaped = true; continue; }
+      if (ch === '"') { out += ch; inString = false; continue; }
+      if (ch === '\n') { out += '\\n'; continue; }
+      if (ch === '\r') { out += '\\r'; continue; }
+      if (ch === '\t') { out += '\\t'; continue; }
+      out += ch;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    out += ch;
+  }
+  return out;
+}
+
+function tryJsonParse(text) {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    // 再试一次：转义字符串内的裸换行
+  }
+  try {
+    const repaired = escapeControlCharsInStrings(text);
+    if (repaired !== text) return { ok: true, value: JSON.parse(repaired) };
+  } catch {
+    // 仍然不是合法 JSON
+  }
+  return { ok: false, value: null };
+}
+
+/**
  * 容错提取 JSON：先整体解析，再去代码块围栏，最后尝试第一个配平的 {…} / […]。
+ * 解析前会先把字符串内部的裸换行转义（模型写 Markdown 多段时常见）。
  * @returns {any|null} 解析结果；无法提取返回 null
  */
 export function extractJson(text) {
@@ -61,35 +103,26 @@ export function extractJson(text) {
   const trimmed = text.trim();
   if (!trimmed) return null;
 
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    // 继续尝试容错提取
-  }
+  const whole = tryJsonParse(trimmed);
+  if (whole.ok) return whole.value;
 
   const unfenced = stripFence(trimmed);
   if (unfenced !== trimmed) {
-    try {
-      return JSON.parse(unfenced);
-    } catch {
-      // 继续尝试配平截取
-    }
+    const fencedTry = tryJsonParse(unfenced);
+    if (fencedTry.ok) return fencedTry.value;
   }
 
-  const first = unfenced.search(/[[{]/);
-  if (first === -1) return null;
+  const firstIndex = unfenced.search(/[[{]/);
+  if (firstIndex === -1) return null;
 
-  const candidate = unfenced.slice(first);
+  const candidate = unfenced.slice(firstIndex);
   for (let start = 0; start < candidate.length; start += 1) {
     const ch = candidate[start];
     if (ch !== '{' && ch !== '[') continue;
     const end = matchBalanced(candidate, start);
     if (end === -1) continue;
-    try {
-      return JSON.parse(candidate.slice(start, end + 1));
-    } catch {
-      // 尝试下一个起始位置
-    }
+    const parsed = tryJsonParse(candidate.slice(start, end + 1));
+    if (parsed.ok) return parsed.value;
   }
   return null;
 }

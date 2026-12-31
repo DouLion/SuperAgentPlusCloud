@@ -35,7 +35,8 @@ const STATUSES = ['active', 'superseded', 'retired'];
 const SHARED_SCOPE_FILTER = "scope IN ('team', 'industry')";
 
 // 清单查询显式列字段：不读 embedding（1024 维向量文本，清单/关键词检索用不到，读出来纯浪费）。
-const KNOWLEDGE_COLS = 'knowledge_id, project_id, topic, kind, statement, rationale, scope, source_refs, status, superseded_by, created_by, created_at, updated_at';
+// export 出去给 memory-assist / memory-manage 复用，避免它们再写 SELECT * 把向量读出来。
+export const KNOWLEDGE_COLS = 'knowledge_id, project_id, topic, kind, statement, rationale, scope, source_refs, status, superseded_by, created_by, created_at, updated_at';
 
 function requireField(source, ...keys) {
   const value = pick(source, ...keys);

@@ -10,6 +10,7 @@
 
 import { codedError, notFound } from '../db/json.mjs';
 import { getRequirement } from '../db/requirements.mjs';
+import { KNOWLEDGE_COLS } from '../db/domain-knowledge.mjs';
 import { listTasks } from '../db/tasks.mjs';
 import { createAiSuggestion } from '../db/ai.mjs';
 import { aiConfigured, llmConfig } from '../config.mjs';
@@ -516,7 +517,7 @@ function addKeywordMemory(db, projectId, tokens, add, seen) {
   // L4 领域知识：行业标准、术语、业务规则、典型流程、硬约束。
   // 检索口径同读取：本项目 + 跨项目 team / industry 行业知识（dmem_ec91c2f9）。
   const knowledgeRows = db.prepare(
-    `SELECT * FROM domain_knowledge
+    `SELECT ${KNOWLEDGE_COLS} FROM domain_knowledge
      WHERE (project_id = ? OR scope IN ('team', 'industry'))
        AND status NOT IN ('retired', 'superseded')
      ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,

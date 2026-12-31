@@ -12,6 +12,7 @@ import { doneWhenTexts } from './checklist.mjs';
 import { codedError, decodeJson, nowIso, pick } from './json.mjs';
 import { buildMemoryHealth, readMemoryRegistry } from './memory.mjs';
 import { getTrunkItem } from './trunk.mjs';
+import { KNOWLEDGE_COLS } from './domain-knowledge.mjs';
 
 /** L6 经验的类别 → 中文（页面标签用） */
 const EXPERIENCE_CATEGORY_TEXT = {
@@ -365,7 +366,7 @@ export function exportMemory(db, projectId) {
            WHERE project_id = ? AND kind IN ('business_rule', 'capability')`,
           projectId,
         ),
-        domain_knowledge: all('SELECT * FROM domain_knowledge WHERE project_id = ?', projectId),
+        domain_knowledge: all(`SELECT ${KNOWLEDGE_COLS} FROM domain_knowledge WHERE project_id = ?`, projectId),
       },
       authority: {
         trunk_items: all('SELECT * FROM trunk_items WHERE project_id = ?', projectId),
@@ -507,7 +508,7 @@ export function searchMemory(db, input = {}) {
     // L4 领域知识：行业标准、术语、业务规则、典型流程、硬约束
     push(
       db.prepare(
-        `SELECT * FROM domain_knowledge
+        `SELECT ${KNOWLEDGE_COLS} FROM domain_knowledge
          WHERE (topic LIKE ? OR statement LIKE ? OR rationale LIKE ?)
            AND status = 'active'${domainScopeSql}${topicSql}${scopeSql}
          ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
@@ -811,7 +812,7 @@ export function listLayerItems(db, input = {}) {
     // L4 领域知识：行业标准、术语、业务规则、典型流程、硬约束（独立于 L5 主干）
     add(
       db.prepare(
-        `SELECT * FROM domain_knowledge
+        `SELECT ${KNOWLEDGE_COLS} FROM domain_knowledge
          WHERE status NOT IN ('retired', 'superseded')${domainScopeSql}
          ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
                   created_at DESC LIMIT ?`,
