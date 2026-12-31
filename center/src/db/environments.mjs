@@ -12,7 +12,7 @@ import { appendEvent } from './events.mjs';
 import { assertProjectExists } from './projects.mjs';
 import { codedError, newId, nowIso, pick, required } from './json.mjs';
 import { credentialHint, maskSecret, openSecret, sealSecret } from './secrets.mjs';
-import { resolveAssetProjectId } from './platform-project.mjs';
+import { SHARED_ASSET_SCOPE_FILTER, resolveAssetProjectId } from './platform-project.mjs';
 
 export const ENVIRONMENT_SCOPES = ['platform', 'team', 'industry', 'project'];
 export const ENVIRONMENT_AUTH_MODES = ['none', 'password', 'key', 'sso'];
@@ -76,7 +76,11 @@ export function listEnvironments(db, query = {}) {
     params.push(scope);
   }
   const projectId = pick(query, 'project_id', 'projectId');
-  if (projectId) { where.push('project_id = ?'); params.push(String(projectId)); }
+  if (projectId) {
+    // 归属之外还要看得到平台/团队/行业级共享环境（dmem_ec91c2f9）。
+    where.push(`(project_id = ? OR ${SHARED_ASSET_SCOPE_FILTER})`);
+    params.push(String(projectId));
+  }
   if (pick(query, 'is_current') !== undefined) {
     where.push('is_current = ?');
     params.push(pick(query, 'is_current') ? 1 : 0);

@@ -16,6 +16,16 @@ export const PLATFORM_PROJECT_ID = 'prj_platform';
 export const PLATFORM_PROJECT_NAME = '平台资产';
 
 /**
+ * 跨项目只读的 scope 范围（平台 / 团队 / 行业级资产）。
+ *
+ * project_id 只是归属（谁维护、记账落在哪），可见性由 scope 决定：
+ * 列表与检索传 project_id 时，除本项目记录外还要并入这些共享记录。
+ * L4 领域知识（只有 project/team/industry 三档）用 domain-knowledge.mjs 里的同义常量。
+ * 依据 dmem_ec91c2f9bb6342ea87078edf5c8db676。
+ */
+export const SHARED_ASSET_SCOPE_FILTER = "scope IN ('platform', 'team', 'industry')";
+
+/**
  * 确保平台系统项目存在。迁移时调用一次。
  * @param {object} db
  */

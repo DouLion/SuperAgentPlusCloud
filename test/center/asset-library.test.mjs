@@ -91,7 +91,18 @@ test('文档：平台侧可以不挂项目，项目侧必须挂', async () => {
     // 按 scope 过滤
     assert.equal(listDocuments(db, { scope: 'platform' }).length, 1);
     assert.equal(listDocuments(db, { scope: 'project' }).length, 1);
-    assert.equal(listDocuments(db, { project_id: project.project_id }).length, 1);
+
+    // project_id 只是归属，可见性由 scope 决定：项目自己的 + 平台级共享一起返回（dmem_ec91c2f9）。
+    const inProject = listDocuments(db, { project_id: project.project_id });
+    assert.equal(inProject.length, 2);
+    assert.ok(inProject.some((one) => one.document_id === projectDoc.document_id));
+    assert.ok(inProject.some((one) => one.document_id === platformDoc.document_id), '平台级文档必须跨项目可见');
+
+    // 换一个项目：同样看得到平台级文档，看不到别的项目文档。
+    const other = seedProject(db, '另一个项目');
+    const fromOther = listDocuments(db, { project_id: other.project_id });
+    assert.equal(fromOther.length, 1);
+    assert.equal(fromOther[0].document_id, platformDoc.document_id);
   } finally {
     await ctx.cleanup();
   }
@@ -218,7 +229,10 @@ test('数据资产：大数据只记位置，四种位置类型都支持', async
     assert.equal(rs.project_id, PLATFORM_PROJECT_ID);
 
     assert.equal(listDataAssets(db, { kind: 'dem' }).length, 1);
-    assert.equal(listDataAssets(db, { project_id: project.project_id }).length, 1);
+    // project_id 只是归属：项目自己的 + 平台级共享数据一起返回（dmem_ec91c2f9）。
+    const visibleAssets = listDataAssets(db, { project_id: project.project_id });
+    assert.equal(visibleAssets.length, 2);
+    assert.ok(visibleAssets.some((one) => one.asset_id === rs.asset_id), '平台级数据资产必须跨项目可见');
     assert.equal(listDataAssets(db, { scope: 'platform' }).length, 1);
 
     assert.throws(

@@ -1326,12 +1326,14 @@ const TOOLS = [
     name: 'sap_documents',
     description:
       '文档库检索：平台侧（国家规范/通用经验）与项目侧（实施方案/原型/论文/手册/录屏）的文档元数据。'
+      + '传 project_id 时除该项目自己的文档外，一并返回平台/团队/行业级共享文档'
+      + '（project_id 只是归属，可见性由 scope 决定）。'
       + `只返回路径与摘要，不返回文件内容。${READ_ONLY_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
         scope: { type: 'string', enum: ['platform', 'team', 'industry', 'project'], description: '归属范围' },
-        project_id: { type: 'string', description: '项目 ID（scope=project 时常用）' },
+        project_id: { type: 'string', description: '项目 ID（会一并返回平台/团队/行业级共享文档）' },
         category: {
           type: 'string',
           enum: ['guidance', 'implementation', 'prototype', 'diagram', 'paper', 'manual', 'demo_video', 'schema', 'other'],
@@ -1368,12 +1370,13 @@ const TOOLS = [
     name: 'sap_data_assets',
     description:
       '数据资产登记：DEM / 遥感 / 模型数据 / 图纸这类大文件「在哪、多大、什么坐标系、找谁要」。'
+      + '传 project_id 时一并返回平台/团队/行业级共享登记（project_id 只是归属）。'
       + `只登记位置，不存文件本体。${READ_ONLY_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
         scope: { type: 'string', enum: ['platform', 'team', 'industry', 'project'], description: '归属范围' },
-        project_id: { type: 'string', description: '项目 ID' },
+        project_id: { type: 'string', description: '项目 ID（会一并返回平台/团队/行业级共享登记）' },
         kind: {
           type: 'string',
           enum: ['dem', 'remote_sensing', 'model', 'drawing', 'database', 'dataset', 'other'],
@@ -1404,12 +1407,13 @@ const TOOLS = [
     name: 'sap_environments',
     description:
       '部署环境：客户服务器地址、认证方式、远程方式（向日葵/VPN/RDP/SSH）。'
+      + '传 project_id 时一并返回平台/团队/行业级共享环境（project_id 只是归属）。'
       + `凭据加密存储，这里只返回脱敏提示（如 "admin / Su******23"），拿不到真密码。${READ_ONLY_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
         scope: { type: 'string', enum: ['platform', 'team', 'industry', 'project'], description: '归属范围' },
-        project_id: { type: 'string', description: '项目 ID' },
+        project_id: { type: 'string', description: '项目 ID（会一并返回平台/团队/行业级共享环境）' },
         is_current: { type: 'boolean', description: '只看当前生效的环境' },
       },
       additionalProperties: false,
