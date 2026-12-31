@@ -1493,7 +1493,7 @@ const repositories = projectId
         role: 'user',
         content: [
           scope === 'platform'
-            ? `【本次问题】\n${question}\n\n（当前是平台侧，没有选中具体项目。要装软件、跑命令、查环境、读写文件就直接用执行类工具做；问某个项目的数据/需求/任务/代码时，先说明需要选中项目。）`
+            ? `【本次问题】\n${question}\n\n（当前是平台侧，没有选中具体项目。要装软件、跑命令、查环境、读写文件就直接用执行类工具做；行业通用知识——领域知识 L4 里的行业标准、术语、业务规则、典型流程——用 sap_search_domain_knowledge 查（project_id 传平台项目 prj_platform 即可跨项目检索 industry/team 范围），查到就直接回答并引用；只有问某个具体项目的数据/需求/任务/代码时，才先说明需要选中项目。）`
             : memoryAgentUserContent(question, items),
           pageContextNote(input.page_context),
         ].filter(Boolean).join('\n\n'),

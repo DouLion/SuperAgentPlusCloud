@@ -108,7 +108,7 @@ const MCP_SUBMISSION_TOOLS = new Set([
   'sap_list_comments',
 ]);
 
-/** 平台侧（没选项目）也能用的工具：执行类，不依赖项目。 */
+/** 平台侧（没选项目）也能用的工具：执行类，不依赖项目；领域知识（L4 行业标准）跨项目只读可查。 */
 const PLATFORM_TOOL_NAMES = new Set([
   'server_exec',
   'server_run_script',
@@ -116,6 +116,8 @@ const PLATFORM_TOOL_NAMES = new Set([
   'fs_read',
   'fs_write',
   'fs_grep',
+  // 行业通用知识（SL323 表结构、术语、业务规则）是跨项目只读的，平台侧没有项目也该能查
+  'sap_search_domain_knowledge',
 ]);
 
 /** 能跑好几分钟的工具：MCP 客户端超时要放宽到 10.5 分钟（工具自身还会再限时）。 */

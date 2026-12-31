@@ -179,7 +179,7 @@ export class McpHttpClient {
       options.url
       || options.mcpUrl
       || process.env.MCP_CENTER_URL
-      || 'http://127.0.0.1:8788/mcp',
+      || 'http://127.0.0.1:8788/sap-cloud/mcp',
     ).trim();
     this.token = String(options.token || options.env?.SAP_AUTH_TOKEN || '').trim();
     this.actorId = String(options.actorId || options.env?.SAP_ACTOR_ID || '').trim();
