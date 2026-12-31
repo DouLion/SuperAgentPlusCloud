@@ -47,14 +47,31 @@ node mcp-center/server.mjs
 
 | 消息 | 行为 |
 |---|---|
-| `initialize` | 返回 `{ protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "sap-center", version: "0.1.0" } }` |
+| `initialize` | 返回 `{ protocolVersion: "2025-11-25", capabilities: { tools: { listChanged: true } }, serverInfo: { name: "sap-center", version: "0.1.0" } }` |
 | `notifications/initialized` | 无响应 |
 | `tools/list` | 返回工具清单（每项含 `inputSchema` 与 `outputSchema`） |
 | `tools/call` | 调用 Center HTTP API；单连接**串行**处理 |
+| `tools/reload` | 非标准扩展：手动触发工具清单热重载，回执 `{ reloaded, count, source, seq }` |
 | `ping` | 返回 `{}`（连通性探针） |
 | 其他 `notifications/*` | 无响应 |
 | 未知方法 | JSON-RPC 错误 `-32601` |
 | 非法 JSON | JSON-RPC 错误 `-32700` |
+
+**服务端主动通知**：`notifications/tools/list_changed` —— 工具清单热重载成功后发出，客户端（如 `dsh-mcp-client`）收到会重新 `tools/list`，不需要重连或重开会话。`initialize` 里的 `capabilities.tools.listChanged: true` 是它的前提，缺了客户端不会订阅。
+
+## 工具清单热重载
+
+改完 `server.mjs` 存盘即生效，不用重开 MCP 客户端：
+
+1. `fs.watch` 监听 `mcp-center/` 下的 `.mjs`（250ms 防抖）；
+2. `reloadToolset()` 用带 query 的 `import()` 重新求值本模块，拿到新的 `TOOLS`；
+   **带 query 时 `import.meta.url` 与 `process.argv[1]` 不相等**，所以模块底部的入口判断不会重跑 `startServer`，只有工具定义被重新求值；
+3. 校验清单（非空、名称唯一、有 handler、两个 schema 齐全）；**不合法就保留旧清单**并往 stderr 写诊断；
+4. 换掉 `activeTools` 后发 `notifications/tools/list_changed`。
+
+`tools/list` 与 `tools/call` 都读 `activeTools`，所以重载后立即生效。需要手动触发时发一条 `tools/reload`。
+
+关不掉的场合：`startServer({ watchTools: false })` 可关闭监听（测试用）。
 
 成功：`{ content: [{ type: "text", text }], structuredContent?: {...} }`（对象负载同时给机器可读的 `structuredContent`）。
 
@@ -66,7 +83,7 @@ node mcp-center/server.mjs
 
 常见 `code`：`INVALID_ARGUMENT`(400)、`AUTH_REQUIRED`(401)、`HUMAN_ACTION_REQUIRED`(403)、`TRUNK_ITEM_NOT_FOUND`(404)、`TOOL_NOT_FOUND`(404)、`CENTER_UNREACHABLE`、`CENTER_TIMEOUT`(504)，以及 Center 原样透出的业务码（如 `PROJECT_NOT_FOUND`、`REPOSITORY_PATH_MISSING`、`TASK_NOT_LINKED`、`DONE_WHEN_UNCOVERED`）。
 
-## 工具清单（54 个：40 只读 + 14 写）
+## 工具清单（65 个：44 只读 + 21 写）
 
 ### 只读（不写 events / command_ledger，单次 ≤ 20 条，不返回 token 与 local_path）
 

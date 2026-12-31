@@ -67,3 +67,14 @@ functions:
   changelog:
   - 2026-12-31 新增：解决「不公告就改文件」发现不了
   - 2026-12-31 加 behind/ahead 与 needs_pull：开工前先拉代码
+- name: MCP 工具清单热重载
+  type: feature
+  status: active
+  summary: 改完 mcp-center 代码存盘即生效：重新求值模块 + 发 tools/list_changed
+  entry: mcp-center/server.mjs
+  design:
+  - activeTools 与 TOOLS 分离；带 query 的 import 绕过缓存且不重跑 startServer
+  files:
+  - mcp-center/server.mjs
+  changelog:
+  - 2026-12-31 新增：此前改工具定义必须重开 MCP 客户端
