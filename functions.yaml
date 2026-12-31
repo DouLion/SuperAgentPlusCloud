@@ -53,3 +53,17 @@ functions:
   - center/src/db/documents.mjs
   changelog:
   - 2026-12-31 从 project_id 强制过滤改为本项目 ∪ 共享记录
+- name: 工作区事实核查（MPAC workspace）
+  type: feature
+  status: active
+  summary: check_overlap 返回工作区快照与「被改了但没人认领」的文件
+  entry: center/src/db/workspace-snapshots.mjs
+  endpoints:
+  - POST /sap-cloud/api/mpac/workspace-snapshot
+  - GET /sap-cloud/api/mpac/workspace-state
+  design:
+  - 意图是声明、快照是事实；unclaimed = 脏文件 - 所有活跃意图的 file_scope
+  files:
+  - center/src/db/mpac.mjs
+  changelog:
+  - 2026-12-31 新增：解决「不公告就改文件」发现不了
