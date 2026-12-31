@@ -117,7 +117,8 @@ function isGroupCurrent(group) {
   /** 域标题点击：单页域（有 route）直接跳转，分组域展开/折叠。 */
   function onGroupClick(group) {
     if (group.route) {
-      router.push({ name: group.route });
+      // 项目侧单页域要带 project_id，否则目标页拿不到当前项目（团队页会报「项目不存在或已归档」）
+      go(router, group.route, { id: navProjectId.value });
       return;
     }
     // 收起状态点域：先把侧栏展开并打开这个域，否则点了看不到子域
