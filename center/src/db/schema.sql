@@ -1444,13 +1444,18 @@ CREATE TABLE IF NOT EXISTS domain_knowledge (
   superseded_by TEXT,
   created_by    TEXT,
   created_at    TEXT NOT NULL,
-  updated_at    TEXT NOT NULL
+  updated_at    TEXT NOT NULL,
+  -- 语义检索用向量（bge-m3，1024 维，pgvector）。NULL = 还没向量化。
+  embedding     vector(1024)
 );
 
 CREATE INDEX IF NOT EXISTS idx_domain_knowledge_topic
   ON domain_knowledge (project_id, topic, status);
 CREATE INDEX IF NOT EXISTS idx_domain_knowledge_scope
   ON domain_knowledge (project_id, scope, status);
+-- 向量索引：语义召回（cosine 距离）。见 center/src/ai/embedding.mjs
+CREATE INDEX IF NOT EXISTS idx_domain_knowledge_embedding
+  ON domain_knowledge USING hnsw (embedding vector_cosine_ops);
 
 -- L2 协作记忆（MPAC）：任务意图、文件范围、冲突检测、当前参与者。
 -- 解决的问题：两个人同时改一个文件，谁都不知道对方在改。

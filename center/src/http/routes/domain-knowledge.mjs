@@ -20,6 +20,7 @@ import {
   searchDomainKnowledge,
   updateDomainKnowledge,
 } from '../../db/domain-knowledge.mjs';
+import { embedText, knowledgeEmbeddingText } from '../../ai/embedding.mjs';
 
 const MAX_LIMIT = 20;
 
@@ -73,7 +74,14 @@ export const ROUTES = [
   {
     method: 'POST',
     pattern: '/domain-knowledge-objects',
-    handler: ({ db, body }) => ({ status: 201, body: createDomainKnowledge(db, body ?? {}) }),
+    // 写入时算向量（bge-m3）：服务不可用时 embedText 返回 null，记录照写，
+    // 之后由回填脚本补齐——向量是增强，不能阻塞写入。
+    handler: async ({ db, body }) => {
+      const input = { ...(body ?? {}) };
+      const embedding = await embedText(knowledgeEmbeddingText(input));
+      if (embedding) input.embedding = embedding;
+      return { status: 201, body: createDomainKnowledge(db, input) };
+    },
   },
   {
     method: 'GET',
@@ -83,10 +91,21 @@ export const ROUTES = [
   {
     method: 'PATCH',
     pattern: '/domain-knowledge-objects/:id',
-    handler: ({ db, params, body }) => ({
-      status: 200,
-      body: updateDomainKnowledge(db, params.id, body ?? {}),
-    }),
+    // 改了 topic / statement / rationale 就重算向量；只改状态/范围等不动向量。
+    handler: async ({ db, params, body }) => {
+      const patch = { ...(body ?? {}) };
+      const touchesText = ['topic', 'statement', 'rationale'].some((key) => patch[key] !== undefined);
+      if (touchesText) {
+        const existing = getDomainKnowledge(db, params.id);
+        const next = { ...existing, ...patch };
+        const embedding = await embedText(knowledgeEmbeddingText(next));
+        if (embedding) patch.embedding = embedding;
+      }
+      return {
+        status: 200,
+        body: updateDomainKnowledge(db, params.id, patch),
+      };
+    },
   },
   {
     // 列出可能过时的领域知识（超过 stale_after_days 没被确认的）。

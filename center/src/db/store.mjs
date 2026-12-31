@@ -484,6 +484,13 @@ export function migrateSync(db, options = {}) {
   // 0) 旧库列改名：必须在建表之前，否则 schema.sql 里依赖新列名的索引会失败。
   for (const [table, from, to] of COLUMN_RENAMES) renameColumnIfNeeded(handle, table, from, to);
 
+  // 0.5) 旧库安全阀：domain_knowledge.embedding（pgvector）也要在 schema 的 hnsw
+  //      索引之前补上——旧表已存在，CREATE TABLE IF NOT EXISTS 不会加列，
+  //      而 schema.sql 里的向量索引引用了它（新库由 CREATE TABLE 自己带）。
+  if (handle.listTables().includes('domain_knowledge')) {
+    ensureColumn(handle, 'domain_knowledge', 'embedding', 'vector(1024)');
+  }
+
   // 1) 建表：schema.sql 翻译成目标库 DDL 后逐条执行（逐条执行才能定位到具体哪条失败）。
   for (const statement of schemaStatements(schema, handle.type)) {
     // 索引走 defineIndex：MySQL 没有 CREATE INDEX IF NOT EXISTS，由方言先查再建。
@@ -636,6 +643,11 @@ export async function migrate(db = null, options = {}) {
     await renameColumnIfNeededAsync(handle, table, from, to);
   }
 
+  // 旧库安全阀：domain_knowledge.embedding 要在 hnsw 向量索引之前补上（同 migrateSync）。
+  if ((await handle.listTables()).includes('domain_knowledge')) {
+    await ensureColumnAsync(handle, 'domain_knowledge', 'embedding', 'vector(1024)');
+  }
+
   for (const statement of schemaStatements(schema, handle.type)) {
     if (/^\s*CREATE\s+(UNIQUE\s+)?INDEX\b/i.test(statement)) await handle.defineIndex(statement);
     else await handle.exec(statement);
@@ -766,7 +778,9 @@ async function openTestSchema(target) {
   await admin.close();
 
   // search_path 走连接参数，业务 SQL 里的 current_schema() 等查询也跟着落到该 schema。
-  const url = `${base}?options=${encodeURIComponent(`-c search_path=${schema}`)}`;
+  // 带上 public 是为了解析装在 public 的扩展类型（pgvector 的 vector）——
+  // 隔离 schema 里建的表仍落在第一个 schema（该测试自己的隔离区）。
+  const url = `${base}?options=${encodeURIComponent(`-c search_path=${schema},public`)}`;
   const dialect = await createSyncDialect({ type: 'postgres', connectionString: url });
   dialect.dialect = dialect;
   dialect.migrationLog = [];

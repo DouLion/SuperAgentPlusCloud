@@ -9,6 +9,8 @@ import { setSettingsProvider } from '../../center/src/config.mjs';
 // openStoreAsync 收到 os.tmpdir() 下的路径时，会把它映射成该库里的隔离 schema。
 // 想连别的库：$env:SAP_TEST_PG_URL = "postgres://…"；想复用现成的库，直接改这个默认值。
 process.env.SAP_TEST_PG_URL ??= 'postgres://sap:sap@127.0.0.1:5433/sap_test';
+// 测试默认不连外部 embedding 服务：向量是增强，服务不可用时应降级为「无向量」而非等待超时。
+process.env.SAP_EMBEDDING_BASE_URL ??= '';
 
 /** 测试用的配置对象；测试直接改它，改完立即生效。 */
 export const testSettings = {

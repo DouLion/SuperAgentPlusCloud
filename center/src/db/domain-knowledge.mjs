@@ -34,6 +34,9 @@ const STATUSES = ['active', 'superseded', 'retired'];
 // 跨项目只读的可见范围：team / industry 的记录对任何项目可读，project 的只在本项目内。
 const SHARED_SCOPE_FILTER = "scope IN ('team', 'industry')";
 
+// 清单查询显式列字段：不读 embedding（1024 维向量文本，清单/关键词检索用不到，读出来纯浪费）。
+const KNOWLEDGE_COLS = 'knowledge_id, project_id, topic, kind, statement, rationale, scope, source_refs, status, superseded_by, created_by, created_at, updated_at';
+
 function requireField(source, ...keys) {
   const value = pick(source, ...keys);
   if (value === undefined || String(value).trim() === '') {
@@ -140,7 +143,7 @@ export function listDomainKnowledge(db, query = {}) {
   const limit = Math.min(Number(pick(query, 'limit')) || 50, 200);
   const rows = db
     .prepare(
-      `SELECT * FROM domain_knowledge WHERE ${clauses.join(' AND ')}
+      `SELECT ${KNOWLEDGE_COLS} FROM domain_knowledge WHERE ${clauses.join(' AND ')}
        ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
                 created_at DESC LIMIT ?`,
     )
@@ -150,7 +153,7 @@ export function listDomainKnowledge(db, query = {}) {
 
 export function getDomainKnowledge(db, knowledgeId) {
   const row = db
-    .prepare('SELECT * FROM domain_knowledge WHERE knowledge_id = ?')
+    .prepare(`SELECT ${KNOWLEDGE_COLS} FROM domain_knowledge WHERE knowledge_id = ?`)
     .get(String(knowledgeId));
   if (!row) {
     throw codedError('DOMAIN_KNOWLEDGE_NOT_FOUND', `领域知识不存在：${knowledgeId}`, 404);
@@ -184,12 +187,16 @@ export function createDomainKnowledge(db, input = {}) {
 
   const knowledgeId = pick(input, 'knowledge_id', 'knowledgeId') ?? newId('dk');
   const now = pick(input, 'created_at', 'createdAt') ?? nowIso();
+  // 向量由调用方算好传入（center/src/ai/embedding.mjs）；没有就留 NULL，之后由回填补齐。
+  const embeddingParam = Array.isArray(input.embedding) && input.embedding.length > 0
+    ? JSON.stringify(input.embedding)
+    : null;
 
   db.prepare(
     `INSERT INTO domain_knowledge (
        knowledge_id, project_id, topic, kind, statement, rationale, scope, source_refs,
-       status, superseded_by, created_by, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       status, superseded_by, created_by, created_at, updated_at, embedding
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     knowledgeId,
     projectId,
@@ -204,6 +211,7 @@ export function createDomainKnowledge(db, input = {}) {
     pick(input, 'created_by', 'createdBy') ?? null,
     now,
     now,
+    embeddingParam,
   );
 
   appendEvent(db, {
@@ -257,6 +265,11 @@ export function updateDomainKnowledge(db, knowledgeId, patch = {}) {
     sets.push('source_refs = ?');
     params.push(encodeJson(normalizeRefs(pick(patch, 'source_refs', 'sourceRefs'), 'source_refs')));
   }
+  // 向量重算后传入；不传 = 保持旧向量
+  if (Array.isArray(patch.embedding) && patch.embedding.length > 0) {
+    sets.push('embedding = ?');
+    params.push(JSON.stringify(patch.embedding));
+  }
 
   let superseded = false;
   if (pick(patch, 'status') !== undefined) {
@@ -306,7 +319,7 @@ export function listStaleDomainKnowledge(db, query = {}) {
   const limit = Math.min(Number(pick(query, 'limit')) || 50, 100);
   const cutoff = new Date(Date.now() - staleDays * 86400000).toISOString();
 
-  let sql = `SELECT * FROM domain_knowledge
+  let sql = `SELECT ${KNOWLEDGE_COLS} FROM domain_knowledge
     WHERE status = 'active' AND updated_at < ?`;
   const params = [cutoff];
   if (projectId) {
@@ -330,7 +343,7 @@ export function searchDomainKnowledge(db, query = {}) {
   // 拼成一个不存在的长串，永远搜不到——这是实测踩过的坑。
   const terms = q.split(/\s+/).filter(Boolean).slice(0, 8);
   const params = [];
-  let sql = `SELECT * FROM domain_knowledge WHERE status = 'active'`;
+  let sql = `SELECT ${KNOWLEDGE_COLS} FROM domain_knowledge WHERE status = 'active'`;
   for (const term of terms) {
     const like = `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
     sql += ` AND (topic LIKE ? ESCAPE '\\' OR statement LIKE ? ESCAPE '\\' OR rationale LIKE ? ESCAPE '\\')`;
@@ -364,4 +377,35 @@ export function searchDomainKnowledge(db, query = {}) {
                    created_at DESC LIMIT ?`;
   params.push(limit);
   return db.prepare(sql).all(...params).map(parseRow);
+}
+
+/* ── 向量化（回填与统计） ───────────────────────────────────────────── */
+
+/**
+ * 列出还没有向量的领域知识（回填用，按创建时间升序）。
+ * 只取三列文本，够算 embedding 了。
+ */
+export function listMissingEmbedding(db, limit = 50) {
+  const n = Math.min(Number(limit) || 50, 500);
+  return db.prepare(
+    `SELECT knowledge_id, topic, statement, rationale FROM domain_knowledge
+     WHERE embedding IS NULL ORDER BY created_at ASC LIMIT ?`,
+  ).all(n);
+}
+
+/** 回填：给单条记录写入向量（JSON 数组文本，pgvector 的 vector 直接接受）。 */
+export function updateEmbedding(db, knowledgeId, vector) {
+  if (!Array.isArray(vector) || vector.length === 0) return;
+  db.prepare('UPDATE domain_knowledge SET embedding = ? WHERE knowledge_id = ?')
+    .run(JSON.stringify(vector), knowledgeId);
+}
+
+/** 向量化覆盖情况：总条数 / 已有向量 / 仍缺。 */
+export function embeddingStats(db) {
+  const row = db.prepare(
+    `SELECT COUNT(*) AS total, COUNT(embedding) AS embedded FROM domain_knowledge`,
+  ).get();
+  const total = Number(row?.total ?? 0);
+  const embedded = Number(row?.embedded ?? 0);
+  return { total, embedded, missing: total - embedded };
 }
