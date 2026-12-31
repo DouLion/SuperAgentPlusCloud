@@ -7,22 +7,36 @@
 // 安全：这个路由不校验 token，所以**不能返回任何敏感信息**
 // （token 本身、数据库连接串、内部路径的明文）。只给「怎么接」和「有什么」。
 
-import { listToolMeta } from '../../../../mcp-center/server.mjs';
+const GUIDE_VERSION = '2026-12-31';
 
-const GUIDE_VERSION = '2026-12-30';
+/** mcp-center 的 HTTP 端点：独立端口 8788，不走 Center 的 8787。 */
+function mcpEndpoint(baseUrl) {
+  try {
+    const url = new URL(baseUrl);
+    return `http://${url.hostname}:8788/mcp`;
+  } catch {
+    return 'http://<host>:8788/mcp';
+  }
+}
+
+/** mcp-center 的内网地址：工具清单走 HTTP 拉，不 import 它的代码（依赖方向单向）。 */
+function mcpInternalBase() {
+  return String(process.env.MCP_CENTER_URL || 'http://127.0.0.1:8788').replace(/\/+$/, '');
+}
 
 /** 给 AI 客户端的接入信息（一个 URL 就够，不用装 node、不用源码）。 */
 function clientGuide(baseUrl) {
+  const mcpUrl = mcpEndpoint(baseUrl);
   return {
     title: '给 AI 客户端（MCP 接入）',
     summary: '这是一个 MCP over HTTP 端点。只要一个 URL，不用装 node、不用源码、不用在本地跑进程。',
     server: {
       type: 'http',
-      url: `${baseUrl}/sap-cloud/api/mcp`,
+      url: mcpUrl,
       headers: {
         Authorization: 'Bearer <token>',
       },
-      note: '把 url 和 headers 原样填进客户端的 MCP 配置。不支持 HTTP 传输的老客户端才需要 stdio 方式（要 node 和源码，不推荐）。',
+      note: 'mcp-center 自己的端口是 8788（不是 Center 的 8787）。把 url 和 headers 原样填进客户端的 MCP 配置。不支持 HTTP 传输的老客户端才需要 stdio 方式（要 node 和源码，不推荐）。',
     },
     token: {
       title: 'token 从哪来',
@@ -41,19 +55,19 @@ function clientGuide(baseUrl) {
     clients: [
       {
         name: 'DeepSeek Harness',
-        config: 'profile 的 cordis.patch.yml 里加 mcp-client：transport=http、url=http://192.168.0.7:8787/sap-cloud/api/mcp、headers.Authorization=Bearer <token>',
+        config: `连接器 → 连接方式 URL → 名称 sap_center、URL 填 ${mcpUrl} → 认证 Bearer 令牌 → 填授权码`,
       },
       {
         name: 'Hermes Agent',
-        config: '「02 配置」→「MCP /mcp」→「添加服务」→ 传输方式选「HTTP / SSE（远程服务）」→ 名称 sap_center、URL 填 http://192.168.0.7:8787/sap-cloud/api/mcp → 认证方式填 Bearer + token',
+        config: `「02 配置」→「MCP /mcp」→「添加服务」→ 传输方式选「HTTP / SSE（远程服务）」→ 名称 sap_center、URL 填 ${mcpUrl} → 认证方式填 Bearer + token`,
       },
       {
         name: 'Trae CN',
-        config: 'Ctrl+, → 左下角「MCP」→ 右上角「+ 添加」→「手动配置」，粘贴 JSON：{"mcpServers":{"sap_center":{"type":"http","url":"http://192.168.0.7:8787/sap-cloud/api/mcp","headers":{"Authorization":"Bearer <token>"}}}}',
+        config: `Ctrl+, → 左下角「MCP」→ 右上角「+ 添加」→「手动配置」，粘贴 JSON：{"mcpServers":{"sap_center":{"type":"http","url":"${mcpUrl}","headers":{"Authorization":"Bearer <token>"}}}}`,
       },
       {
         name: 'Alma',
-        config: '左下角「…」→「设置」→「MCP 服务器」→「+ 添加服务器」→ 选 Remote → 名称 sap_center、URL 填 http://192.168.0.7:8787/sap-cloud/api/mcp',
+        config: `左下角「…」→「设置」→「MCP 服务器」→「+ 添加服务器」→ 选 Remote → 名称 sap_center、URL 填 ${mcpUrl}`,
       },
     ],
     first_step: '接完后先调 sap_me 验证身份。返回真人（actor_id + display_name）说明凭据通了；返回 401 AUTH_REQUIRED 说明 token 没带上或已失效。',
@@ -97,11 +111,19 @@ function humanGuide() {
 }
 
 /** 工具清单（按用途分组，只给名字和一句话）。 */
-/** 工具清单：从 mcp-center 的 listTools() 动态取，保证和实际能力一致。 */
-function toolGuide() {
+/** 工具清单：走 HTTP 问 mcp-center 的 /tools，保证和实际能力一致（不 import 它的代码）。 */
+async function toolGuide() {
   let tools = [];
   try {
-    tools = listToolMeta();
+    const response = await fetch(`${mcpInternalBase()}/tools`, {
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+        ? AbortSignal.timeout(3000)
+        : undefined,
+    });
+    if (response.ok) {
+      const payload = await response.json();
+      tools = Array.isArray(payload?.tools) ? payload.tools : [];
+    }
   } catch {
     tools = [];
   }
@@ -151,11 +173,11 @@ function toolGuide() {
     total: items.length,
     write_count: items.filter((one) => one.write).length,
     groups,
-    note: '这份清单是实时的（从 mcp-center 的 listTools() 读），新增工具后自动出现。调 sap_capabilities 也能拿完整字段。',
+    note: '这份清单是实时的（HTTP 问 mcp-center 的 /tools），新增工具后自动出现。调 sap_capabilities 也能拿完整字段。',
   };
 }
 
-export function guideHandler({ req } = {}) {
+export async function guideHandler({ req } = {}) {
   const host = req?.headers?.host || '192.168.0.7:8787';
   const baseUrl = `http://${host}`;
   return {
@@ -166,7 +188,7 @@ export function guideHandler({ req } = {}) {
       tagline: '让项目像一棵树生长：生出枝桠，长成粗干，再生出更多枝叶。',
       client: clientGuide(baseUrl),
       human: humanGuide(),
-      tools: toolGuide(),
+      tools: await toolGuide(),
       security: {
         note: '这个页面无需授权，只给「怎么接」和「有什么」。token 本身、数据库连接串、内部路径不会出现在这里。',
         token_location: 'AI 客户端的凭据放在 ~/.sap/token（Windows: %USERPROFILE%\\.sap\\token），一行一个 token。',

@@ -4,7 +4,7 @@
 import { codedError } from '../db/json.mjs';
 import { getActor } from '../db/actors.mjs';
 import { PORT, mcpSecret } from '../config.mjs';
-import { McpStdioClient } from './mcp-client.mjs';
+import { McpHttpClient } from './mcp-client.mjs';
 import { gitToolDefinitions, runGitTool, GIT_TOOL_NAMES } from './git-tools.mjs';
 import { AGENT_DRAFT_TOOL_NAMES, agentToolDefinitions, runAgentTool } from './agent-tools.mjs';
 import { describeDataEndpoints, executeDataQuery } from './data-query.mjs';
@@ -204,7 +204,8 @@ export async function createToolRuntime(options = {}) {
     };
     if (token) env.SAP_AUTH_TOKEN = token;
     if (actorId && actorId !== 'legacy') env.SAP_ACTOR_ID = actorId;
-    mcp = new McpStdioClient({ env });
+    // 走 HTTP 连常驻的 mcp-center（8788），不 spawn 它——依赖方向只有 mcp-center → Center
+    mcp = new McpHttpClient({ env });
     await mcp.connect();
     const listed = await mcp.listTools();
     for (const tool of listed) {
@@ -297,7 +298,7 @@ export async function createPlatformToolRuntime(options = {}) {
     };
     if (options.token) env.SAP_AUTH_TOKEN = options.token;
     if (options.actorId && options.actorId !== 'legacy') env.SAP_ACTOR_ID = options.actorId;
-    mcp = new McpStdioClient({ env });
+    mcp = new McpHttpClient({ env });
     await mcp.connect();
     const listed = await mcp.listTools();
     for (const tool of listed) {

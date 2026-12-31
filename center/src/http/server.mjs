@@ -69,7 +69,6 @@ import { experienceRoutes } from './routes/experiences.mjs';
 import { mpacRoutes } from './routes/mpac.mjs';
 import { capabilityPackRoutes } from './routes/capability-packs.mjs';
 import { guideHandler } from './routes/guide.mjs';
-import { mcpInfoHandler, mcpPostHandler } from './routes/mcp.mjs';
 import { ROUTES as DECISION_MEMORY_ROUTES } from './routes/decision-memories.mjs';
 import {
   CURRENT_PROTOCOL_VERSION,
@@ -153,9 +152,8 @@ export const ROUTES = [
     pattern: '/guide',
     handler: ({ req }) => guideHandler({ req }),
   },
-  // MCP over HTTP：远程客户端只填一个 URL 就能接，不用装 node、不用源码。
-  { method: 'GET', pattern: '/mcp', handler: ({ req }) => mcpInfoHandler({ req }) },
-  { method: 'POST', pattern: '/mcp', handler: ({ req, body }) => mcpPostHandler({ req, body }) },
+  // MCP 入口不在这里：它由独立的 mcp-center 进程提供（自己的端口），
+  // 依赖方向是 mcp-center → Center，Center 不认识 mcp-center。
   ...behaviorRoutes,
   ...experienceRoutes,
   ...mpacRoutes,

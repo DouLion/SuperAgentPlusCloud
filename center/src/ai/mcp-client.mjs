@@ -166,6 +166,113 @@ export class McpStdioClient {
   }
 }
 
+/**
+ * MCP over HTTP 客户端：直连 mcp-center 的 HTTP 端点（默认 8788）。
+ *
+ * 为什么不 spawn stdio：Center 不该反向依赖 mcp-center 的进程——
+ * 依赖方向只有一条：mcp-center → Center（ADR 0006 的 "nothing imports app.mcp"）。
+ * mcp-center 现在是常驻服务（PM2 管），Center 只认 URL。
+ */
+export class McpHttpClient {
+  constructor(options = {}) {
+    this.url = String(
+      options.url
+      || options.mcpUrl
+      || process.env.MCP_CENTER_URL
+      || 'http://127.0.0.1:8788/mcp',
+    ).trim();
+    this.token = String(options.token || options.env?.SAP_AUTH_TOKEN || '').trim();
+    this.actorId = String(options.actorId || options.env?.SAP_ACTOR_ID || '').trim();
+    this.timeoutMs = Number(options.timeoutMs || options.timeout_ms) || 35000;
+    this.nextId = 1;
+    this.closed = false;
+  }
+
+  headers() {
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    };
+    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    if (this.actorId) headers['x-sap-actor'] = this.actorId;
+    return headers;
+  }
+
+  async post(message, timeoutMs) {
+    if (this.closed) throw new Error('MCP 连接已关闭');
+    const response = await fetch(this.url, {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify(message),
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+        ? AbortSignal.timeout(timeoutMs || this.timeoutMs)
+        : undefined,
+    });
+    if (response.status === 202) return null;
+    if (!response.ok) throw new Error(`MCP HTTP ${response.status}`);
+    return await response.json();
+  }
+
+  async connect() {
+    await this.post({
+      jsonrpc: '2.0',
+      id: this.nextId++,
+      method: 'initialize',
+      params: {
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: 'superagentplus-ai', version: '0.1.0' },
+      },
+    });
+    try {
+      await this.post({ jsonrpc: '2.0', method: 'notifications/initialized', params: {} });
+    } catch {
+      // 通知失败不影响后续调用
+    }
+    return this;
+  }
+
+  async request(method, params = {}, options = {}) {
+    const id = this.nextId++;
+    const payload = await this.post({ jsonrpc: '2.0', id, method, params }, options?.timeoutMs);
+    if (!payload) throw new Error(`MCP 请求无响应：${method}`);
+    const message = Array.isArray(payload) ? payload.find((one) => one.id === id) : payload;
+    if (message?.error) throw new Error(message.error.message || 'MCP 调用失败');
+    return message?.result ?? {};
+  }
+
+  notify(method, params = {}) {
+    this.post({ jsonrpc: '2.0', method, params }).catch(() => {});
+  }
+
+  async listTools() {
+    const result = await this.request('tools/list', {});
+    return Array.isArray(result.tools) ? result.tools : [];
+  }
+
+  async callTool(name, args = {}, options = {}) {
+    const result = await this.request('tools/call', { name, arguments: args }, options);
+    const text = (result.content || [])
+      .filter((item) => item.type === 'text')
+      .map((item) => item.text)
+      .join('\n');
+    if (result.isError) {
+      throw new Error(text || `MCP 工具失败：${name}`);
+    }
+    if (result.structuredContent !== undefined) return result.structuredContent;
+    if (text === '') return {};
+    try {
+      return JSON.parse(text);
+    } catch {
+      return { text };
+    }
+  }
+
+  close() {
+    this.closed = true;
+  }
+}
+
 export async function connectMcpClient(options = {}) {
   const client = new McpStdioClient(options);
   await client.connect();

@@ -83,17 +83,23 @@ RUN pip3 install --no-cache-dir --break-system-packages \
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
+# PM2：容器是常驻底座，业务进程由它管。
+# 用 pm2-runtime（PM2 的容器模式）：前台运行、日志直接进 docker logs、信号能传到子进程，
+# 不需要额外的 supervise 脚本。
+RUN npm install -g pm2@5.4.3 --no-audit --no-fund
+
 # 代码与数据由 docker-compose 挂载，镜像里不留副本。
 # 需要 root：agent 要在容器里装客户端、改配置（内网部署；要收紧就改回 node 用户 + 预置全部客户端）。
 USER root
 
 # 入口脚本：把只读挂载的 SSH 密钥复制到可写位置并修正权限（挂进来是 0777，ssh 会拒绝）
-# 启动脚本：三个容器各一份主进程（postgres / models / center）
+# 启动脚本：postgres / models 各一份主进程；center 容器由 PM2 托管 sap-center + mcp-center
 COPY docker/entrypoint.sh /usr/local/bin/sap-entrypoint.sh
 COPY docker/start-postgres.sh /usr/local/bin/sap-start-postgres.sh
 COPY docker/start-vllm.sh /usr/local/bin/sap-start-vllm.sh
 COPY docker/models-main.sh /usr/local/bin/sap-models-main.sh
 COPY docker/center-main.sh /usr/local/bin/sap-center-main.sh
+COPY docker/ecosystem.config.cjs /app/docker/ecosystem.config.cjs
 RUN chmod +x /usr/local/bin/sap-entrypoint.sh \
              /usr/local/bin/sap-start-postgres.sh \
              /usr/local/bin/sap-start-vllm.sh \
@@ -101,6 +107,7 @@ RUN chmod +x /usr/local/bin/sap-entrypoint.sh \
              /usr/local/bin/sap-center-main.sh
 
 EXPOSE 8787
+EXPOSE 8788
 EXPOSE 5432
 EXPOSE 8000
 

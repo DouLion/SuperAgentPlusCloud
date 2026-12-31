@@ -17,6 +17,7 @@
 import { randomUUID } from 'node:crypto';
 import { exec, execFile } from 'node:child_process';
 import fs from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -3633,11 +3634,206 @@ export function startServer(options = {}) {
   };
 }
 
+/**
+ * 从 Center 的 /me 反解令牌对应的人。
+ *
+ * 为什么需要：HTTP 模式下客户端通常只带 Bearer，不带 actor_id；写工具要 actor。
+ * 与其让每个客户端各配一个（多主体时会串味），不如由服务端按令牌解析。
+ * 缓存按令牌存，避免每次调用都打一次 /me。
+ */
+const actorCache = new Map();
+
+async function resolveActorFromToken(config, fetchImpl) {
+  const token = String(config.token || '').trim();
+  if (!token) return '';
+  if (actorCache.has(token)) return actorCache.get(token);
+  try {
+    const response = await fetchImpl(`${config.centerUrl}${API_PREFIX}/me`, {
+      headers: {
+        accept: 'application/json',
+        authorization: `Bearer ${token}`,
+        [PROTOCOL_VERSION_HEADER]: CENTER_PROTOCOL_VERSION,
+      },
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+        ? AbortSignal.timeout(config.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+        : undefined,
+    });
+    if (!response.ok) return '';
+    const payload = await response.json();
+    const actorId = String(payload?.actor?.actor_id ?? '').trim();
+    if (actorId) {
+      if (actorCache.size > 100) actorCache.clear();
+      actorCache.set(token, actorId);
+    }
+    return actorId;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 启动 MCP over HTTP 服务（Streamable HTTP）。
+ *
+ * 为什么独立端口：MCP 入口是独立部署单元（和 Center 一样由 PM2 管），
+ * 不和 Center 共用 8787 —— 共用就得有个转发层，Center 又要认识 mcp-center，
+ * 依赖方向就反了（正确方向是 mcp-center → Center）。
+ *
+ *   POST /mcp      JSON-RPC（单条或 batch）；Bearer 令牌透传给 Center 调用
+ *   GET  /mcp      服务信息，浏览器直接看
+ *   GET  /healthz  存活探针 + 当前工具数
+ */
+export function startHttp(options = {}) {
+  const port = Number(options.port ?? process.env.MCP_PORT ?? 8788);
+  const host = String(options.host ?? process.env.MCP_HOST ?? '0.0.0.0');
+  const stderr = options.stderr ?? process.stderr;
+  const baseConfig = options.config ?? resolveConfig(options.env ?? process.env);
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+
+  const sendJson = (res, status, payload) => {
+    const body = JSON.stringify(payload);
+    res.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'content-length': Buffer.byteLength(body),
+    });
+    res.end(body);
+  };
+
+  const server = createHttpServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+
+    if (req.method === 'GET' && url.pathname === '/healthz') {
+      sendJson(res, 200, {
+        ok: true,
+        transport: 'http',
+        tools: activeTools.length,
+        center: baseConfig.centerUrl,
+      });
+      return;
+    }
+
+    // 工具元信息（含 write 标记与一句话摘要）：给 Center 的接入指引页用。
+    // Center 不 import 这个文件，而是走 HTTP 调这里（依赖方向：mcp-center → Center）。
+    if (req.method === 'GET' && url.pathname === '/tools') {
+      sendJson(res, 200, { tools: listToolMeta() });
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/mcp') {
+      sendJson(res, 200, {
+        name: SERVER_NAME,
+        version: SERVER_VERSION,
+        transport: 'streamable-http',
+        protocol: MCP_PROTOCOL_VERSION,
+        endpoint: `${url.origin}/mcp`,
+        tool_count: activeTools.length,
+        how: 'POST 一条 JSON-RPC（initialize → tools/list → tools/call）到 /mcp',
+        auth: 'Authorization: Bearer <Center 授权码>',
+      });
+      return;
+    }
+
+    if (req.method !== 'POST' || url.pathname !== '/mcp') {
+      sendJson(res, 404, {
+        ok: false,
+        code: 'NOT_FOUND',
+        error: `未知路径：${req.method ?? '?'} ${url.pathname}`,
+      });
+      return;
+    }
+
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks).toString('utf8').trim();
+    if (!raw) {
+      sendJson(res, 200, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: '解析失败：请求体为空' },
+      });
+      return;
+    }
+
+    // 客户端带来的令牌透传给工具调用；写工具的权限仍由 Center 按令牌判定。
+    const bearer = String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, '').trim();
+    const actorHeader = String(req.headers['x-sap-actor'] ?? '').trim();
+    const config = {
+      ...baseConfig,
+      token: bearer || baseConfig.token,
+      actorId: actorHeader || baseConfig.actorId,
+    };
+    // 没显式给主体时按令牌反解：HTTP 客户端一般只带 Bearer
+    if (!config.actorId) {
+      config.actorId = await resolveActorFromToken(config, fetchImpl);
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      sendJson(res, 200, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: '解析失败：消息不是合法 JSON' },
+      });
+      return;
+    }
+
+    try {
+      if (Array.isArray(parsed)) {
+        const out = [];
+        for (const one of parsed) {
+          const response = await handleMessage(one, { config, fetchImpl });
+          if (response) out.push(response);
+        }
+        if (out.length === 0) {
+          res.writeHead(202);
+          res.end();
+          return;
+        }
+        sendJson(res, 200, out);
+        return;
+      }
+      const response = await handleMessage(parsed, { config, fetchImpl });
+      if (!response) {
+        res.writeHead(202);
+        res.end();
+        return;
+      }
+      sendJson(res, 200, response);
+    } catch (err) {
+      stderr.write(`[sap-mcp] 处理请求失败：${err?.message ?? err}\n`);
+      sendJson(res, 500, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32603, message: `服务内部错误：${err?.message ?? err}` },
+      });
+    }
+  });
+
+  server.on('error', (err) => {
+    stderr.write(`[sap-mcp] HTTP 服务出错：${err?.message ?? err}\n`);
+  });
+
+  server.listen(port, host, () => {
+    stderr.write(`[sap-mcp] HTTP 传输已就绪：http://${host}:${port}/mcp（${activeTools.length} 个工具）\n`);
+  });
+
+  return server;
+}
+
 const entry = process.argv[1];
-const isMain = Boolean(entry) && import.meta.url === pathToFileURL(entry).href;
+// PM2 的 fork 模式会用 ProcessContainerFork.js 做入口，process.argv[1] 不是脚本本身，
+// 所以除了「直接 node 跑」，还要认 PM2 的 pm_id 环境变量（pm2 必设）。
+const isMain = Boolean(entry)
+  && (import.meta.url === pathToFileURL(entry).href || process.env.pm_id !== undefined);
 if (isMain) {
   try {
-    startServer();
+    const transport = String(process.env.MCP_TRANSPORT || 'stdio').toLowerCase();
+    if (transport === 'http') {
+      startHttp();
+    } else {
+      startServer();
+    }
   } catch (err) {
     process.stderr.write(`[sap-center-mcp] 启动失败：${err?.message ?? err}\n`);
     process.exitCode = 1;

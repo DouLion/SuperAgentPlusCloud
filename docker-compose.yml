@@ -108,7 +108,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    command: ["/usr/local/bin/sap-center-main.sh", "node", "center/bin/center.mjs"]
+    command: ["/usr/local/bin/sap-center-main.sh"]
     # 显式清掉镜像里的 entrypoint，否则会先跑一遍 sap-entrypoint.sh
     entrypoint: []
     environment:
@@ -158,16 +158,20 @@ services:
       # 浏览器用 https://HOST:8787（录音 getUserMedia 需要安全上下文），
       # 本机脚本/健康检查继续用 http://127.0.0.1:8787。
       - "8787:8787"
+      # mcp-center 独立端口：MCP 入口不挂 Center 的端口下（否则又要有转发层，
+      # 依赖方向会反过来）。DSH 等客户端连 http://HOST:8788/mcp
+      - "8788:8788"
     healthcheck:
+      # 两个进程都要活：PM2 管 sap-center，mcp-center 是独立的 MCP 入口
       test:
         - CMD
         - node
         - "-e"
-        - 'fetch("http://127.0.0.1:"+(process.env.SAP_CENTER_PORT||8787)+"/sap-cloud/api/healthz").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
+        - 'Promise.all([fetch("http://127.0.0.1:"+(process.env.SAP_CENTER_PORT||8787)+"/sap-cloud/api/healthz"),fetch("http://127.0.0.1:8788/healthz")]).then(([a,b])=>process.exit(a.ok&&b.ok?0:1)).catch(()=>process.exit(1))'
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 30s
+      start_period: 45s
     logging:
       driver: json-file
       options:
