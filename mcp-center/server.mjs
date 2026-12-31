@@ -1833,7 +1833,8 @@ export const TOOLS = [
   /* ── 直连数据库（只读）：不经过 Center 的 HTTP 接口 ─────────────── */
   {
     name: 'sap_db_sources',
-    description: `列出当前项目可以直接查的数据库源（SQLite / MySQL / 达梦），返回 source_id、类型、库名/文件与只读状态。${READ_ONLY_NOTE}`,
+    description: `列出当前项目可以直接查的数据库源（SQLite / MySQL / 达梦），返回 source_id、类型、库名/文件与只读状态。
+先想清楚要的是「行业标准表结构」还是「实际库数据」：前者查领域知识 L4（sap_search_domain_knowledge），不用连库。${READ_ONLY_NOTE}`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1858,7 +1859,8 @@ export const TOOLS = [
   },
   {
     name: 'sap_db_tables',
-    description: `列出数据库源里的表 / 视图（只读）。用于先摸清有哪些表再写 SQL。`,
+    description: `列出数据库源里的表 / 视图（只读）。用于摸清实际库里有什么再写 SQL。
+注意：行业标准表（如 SL323-2011 雨水情库的 ST_* 表）的清单、字段定义与业务含义已经在领域知识 L4 里（sap_search_domain_knowledge 搜「雨水情库」「降水」等就能命中），问「某个业务表是什么结构」先查那里，不必连数据库。`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1880,7 +1882,8 @@ export const TOOLS = [
   },
   {
     name: 'sap_db_schema',
-    description: `看一张表的列定义（列名、类型、是否可空、主键）。写 SQL 前先查它，别猜字段。`,
+    description: `看一张表的列定义（列名、类型、是否可空、主键）。写 SQL 前先查它，别猜字段。
+注意：行业标准表（如 SL323 雨水情库的 ST_*）请先查领域知识 L4（sap_search_domain_knowledge），那里有标准字段定义，不用连数据库；这里查的是实际库里的列定义。`,
     inputSchema: {
       type: 'object',
       properties: {
