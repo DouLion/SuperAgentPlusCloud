@@ -350,16 +350,35 @@ onMounted(load);
   display: flex;
   flex-direction: column;
   gap: var(--sap-gap);
+  /* 常驻 1px 透明边：悬停只换颜色，卡片不会因此晃 1px */
+  border: 1px solid transparent;
   padding: 12px var(--sap-pad);
   background: var(--sap-bg-card);
   border-radius: var(--sap-radius);
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease,
+    transform 0.15s ease;
 }
 
+/* 悬停要让卡片明显离开页面底色：--sap-bg-hover 与页面底色只差 1.006:1，
+   用了会整块糊进背景里，所以换深一档，再给一圈细边 + 浮起阴影 + 轻微上浮。 */
 .project-card:hover,
 .project-card:focus-within {
-  background: var(--sap-bg-hover);
+  background: var(--sap-bg-soft);
+  border-color: var(--sap-border);
+  box-shadow: var(--sap-shadow-float);
+  transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-card {
+    transition: none;
+  }
+
+  .project-card:hover,
+  .project-card:focus-within {
+    transform: none;
+  }
 }
 
 .project-card.is-archived {
