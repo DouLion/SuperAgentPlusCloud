@@ -320,3 +320,57 @@ test('领域知识：不写进 trunk_items，L5 权威记录不受影响', () =>
   const after = db.prepare('SELECT COUNT(*) AS n FROM trunk_items').get().n;
   assert.equal(after, before + 1, '领域知识不得写进 trunk_items');
 });
+
+// 可见性模型（dmem_ec91c2f9）：project_id 只是归属，scope 才决定谁能读到。
+test('领域知识：行业知识归平台侧、跨项目只读；项目专有只在本项目', () => {
+  const other = createProject(db, { name: '另一个项目' });
+
+  // 不传 project_id 的行业知识 → 归平台侧系统项目，不跟着任何业务项目走。
+  const industry = createDomainKnowledge(db, {
+    topic: '洪水频率',
+    statement: 'AEP 与重现期互为倒数：重现期 = 100 / 频率%',
+    kind: 'standard',
+    scope: 'industry',
+  });
+  assert.equal(industry.project_id, 'prj_platform', '行业知识应归平台侧系统项目');
+
+  const team = createDomainKnowledge(db, {
+    topic: '汇流',
+    statement: '单位线法适用于中小流域',
+    kind: 'process',
+    scope: 'team',
+  });
+  assert.equal(team.project_id, 'prj_platform', '团队级知识同样归平台侧');
+
+  const privateOne = createDomainKnowledge(db, {
+    project_id: project.project_id,
+    topic: '调度',
+    statement: '本项目调度规则（仅本项目可见）',
+    kind: 'rule',
+    scope: 'project',
+  });
+  assert.equal(privateOne.project_id, project.project_id);
+
+  const inOrigin = listDomainKnowledge(db, { project_id: project.project_id, limit: 50 });
+  assert.ok(inOrigin.some((one) => one.knowledge_id === privateOne.knowledge_id));
+
+  // 另一个项目：行业/团队知识可见，项目专有不可见。
+  const fromOther = listDomainKnowledge(db, { project_id: other.project_id, limit: 50 });
+  assert.ok(fromOther.some((one) => one.knowledge_id === industry.knowledge_id), '行业知识必须跨项目可见');
+  assert.ok(fromOther.some((one) => one.knowledge_id === team.knowledge_id), '团队知识必须跨项目可见');
+  assert.equal(
+    fromOther.some((one) => one.knowledge_id === privateOne.knowledge_id),
+    false,
+    '项目专有知识不得跨项目泄露',
+  );
+
+  // 关键词检索同一条可见性规则。
+  const hits = searchDomainKnowledge(db, { project_id: other.project_id, q: '重现期' });
+  assert.ok(hits.some((one) => one.knowledge_id === industry.knowledge_id));
+
+  // scope=project 必须有归属项目。
+  assert.throws(
+    () => createDomainKnowledge(db, { topic: 'x', statement: 'y', scope: 'project' }),
+    (err) => err.code === 'DOMAIN_KNOWLEDGE_FIELD_REQUIRED',
+  );
+});

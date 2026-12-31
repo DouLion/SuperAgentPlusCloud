@@ -2543,7 +2543,10 @@ const TOOLS = [
       'kind：concept 业务概念 / rule 业务规则 / standard 行业标准 / process 典型流程 /',
       'term 领域术语 / constraint 硬约束，默认 concept。',
       'scope：project 只属于当前项目（本项目与标准的差异）/ team 至少 2 项目验证过 /',
-      'industry 行业通用标准与知识（默认）。项目内优先，跨项目只读参考。',
+      'industry 行业通用标准与知识（默认）。可见性只看 scope：project 只在本项目可见，',
+      'team 与 industry 是跨项目只读参考，任何项目都能检索到。',
+      'project_id 只是归属（谁维护、记账落在哪），不决定谁能读：scope=project 时必须传；',
+      'team / industry 省略时自动挂平台侧系统项目 prj_platform，项目归档了行业知识仍在。',
       '一条只讲一件事：表结构一张表一条，主题概览一条，规则与流程各一条。',
       '写之前先 sap_search_domain_knowledge 查重，别写第二条一样的内容。',
       '标准换版或被新知识替代时：写新的一条，再用 sap_update_domain_knowledge 把旧的改成',
@@ -2553,7 +2556,10 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        project_id: {
+          type: 'string',
+          description: '归属项目（prj_…）：scope=project 时必填；team / industry 省略则挂平台侧 prj_platform',
+        },
         topic: { type: 'string', description: '主题（如「雨水情库」「水文」），必填' },
         statement: { type: 'string', description: '知识内容本身，必填' },
         kind: {
@@ -2565,27 +2571,25 @@ const TOOLS = [
         scope: { type: 'string', description: 'project / team / industry，默认 industry' },
         source_refs: { type: 'array', items: { type: 'string' }, description: '来源引用（标准号、文件、任务 ID）' },
       },
-      required: ['project_id', 'topic', 'statement'],
+      required: ['topic', 'statement'],
       additionalProperties: false,
     },
     outputSchema: TOOL_OUTPUT_SCHEMA,
     handler: async (args, ctx) => {
       const actor = requireWriteAuth(ctx.config, args);
-      const projectId = requireString(args, 'project_id');
       const topic = requireString(args, 'topic');
       const statement = requireString(args, 'statement');
-      const body = {
-        project_id: projectId,
-        topic,
-        statement,
-        created_by: actor,
-      };
+      const scope = optionalString(args, 'scope') ?? 'industry';
+      const projectId = optionalString(args, 'project_id');
+      if (scope === 'project' && !projectId) {
+        throw new ToolArgumentError('scope=project 时必须提供 project_id');
+      }
+      const body = { topic, statement, created_by: actor, scope };
+      if (projectId) body.project_id = projectId;
       const kind = optionalString(args, 'kind');
       if (kind) body.kind = kind;
       const rationale = optionalString(args, 'rationale');
       if (rationale) body.rationale = rationale;
-      const scope = optionalString(args, 'scope');
-      if (scope) body.scope = scope;
       const refs = optionalStringArray(args, 'source_refs');
       if (refs !== undefined) body.source_refs = refs;
       return postWrite(ctx, '/domain-knowledge-objects', body, args);
@@ -2596,14 +2600,15 @@ const TOOLS = [
     description: [
       '检索领域知识（L4）：命中主题、内容、依据都算。',
       '需求、设计、开发、验收前先查这里，确认行业标准、业务规则与硬约束。',
-      '默认只返回 active（当前有效）；scope 不填则项目内全范围（project 优先排序）。',
+      '可见范围：本项目自己的记录 ∪ 所有 team / industry 的行业知识（跨项目只读），',
+      'project 范围优先排序；默认只返回 active。',
       '留空 q 则按 topic / kind / scope 列出。只读。',
     ].join('\n'),
     inputSchema: {
       type: 'object',
       properties: {
         q: { type: 'string', description: '关键词；留空则按其他条件列出' },
-        project_id: { type: 'string', description: '项目 ID（prj_…），必填' },
+        project_id: { type: 'string', description: '当前项目（prj_…），必填：项目内记录 + 行业知识一起返回' },
         topic: { type: 'string', description: '主题精确匹配（仅列表模式）' },
         kind: {
           type: 'string',

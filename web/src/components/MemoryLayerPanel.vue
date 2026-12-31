@@ -374,7 +374,9 @@ async function submitEditor() {
       if (creating) {
         await api.createDomainKnowledge({
           ...payload,
-          project_id: props.projectId,
+          // scope=project 才需要归属项目；行业/团队级不传，由 Center 归平台侧系统项目，
+          // 避免行业知识跟着业务项目归档而消失。
+          ...(payload.scope === 'project' ? { project_id: props.projectId } : {}),
           created_by: actorId() || undefined,
         });
         ElMessage.success('领域知识已新建');

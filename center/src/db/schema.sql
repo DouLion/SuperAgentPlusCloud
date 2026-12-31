@@ -1424,7 +1424,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_decision_memories_source
 -- 跟 L5 trunk_items 的分工：trunk_items 是「这个项目定下来了什么」（目标/范围/能力/契约/架构决定），
 -- 本表是「这个行业的知识是什么」（标准原文、术语、业务规则、典型流程、硬约束）。
 -- 例：SL323-2011 的 77 张表结构是 L4；「本项目按 SL323-2011 建库」是 L5。
--- project_id 非空：范围隔离靠 project_id，跨项目共享走 scope='industry' 的只读参考。
+-- project_id 是归属（谁维护、记账落在哪），不是可见性边界；可见范围由 scope 决定：
+--   project 只在本项目可见，team / industry 跨项目只读（实现见 domain-knowledge.mjs）。
+-- 行业知识只存一份：scope 非 project 时写入默认挂平台侧系统项目 prj_platform，项目归档不影响它。
 CREATE TABLE IF NOT EXISTS domain_knowledge (
   knowledge_id  TEXT PRIMARY KEY,
   project_id    TEXT NOT NULL REFERENCES projects (project_id),

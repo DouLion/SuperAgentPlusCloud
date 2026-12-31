@@ -69,6 +69,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_project_glossary_term
 要点：
 
 - `project_id` **NOT NULL**：行业通用术语也挂在某个项目下（`scope='industry'` 表示「这是行业标准，不是本项目造的」）。理由见 §8 待拍板第 1 条。
+  **仅指本表（术语表）**：L4 领域知识 `domain_knowledge` 的 `project_id` 只作归属，可见性由 `scope` 决定，见 §8 的 2026-12-31 修正。
 - 唯一约束 `(project_id, term)`：同一项目里同一个词只能有一条定义，避免 AI 拿到两个互相矛盾的解释。**不做**「同词不同 scope」——真要区分，用 `topic` 或换词。
 - `status` 只有 `active` / `retired`，不做版本历史：改定义直接改行 + 写 events，历史在 `events` 里。
 
@@ -605,6 +606,15 @@ CREATE INDEX IF NOT EXISTS idx_project_models_status
 | 5 | 模型 `kind` 枚举 | 按规格给的 8 值 + `other` | 够分类；以后加值走 `ensureCheckValues` |
 | 6 | `callers` 存法 | 存 `{model_id, name, role}` 快照 | 设计要小。读取时若 `model_id` 命中本项目模型，用当前 `name` 覆盖，避免改名后过期 |
 | 7 | 写入权限 | 项目成员可写，但 **agent 一律拒绝**（返回 `HUMAN_ACTION_REQUIRED`） | 术语与模型清单是知识资产，写错会污染所有 AI 判断。当前「人写 AI 读」；等 Phase 4 有建议态再放开 agent 写 |
+
+> **2026-12-31 修正 —— 只针对 L4 领域知识，上面七条结论不动。**
+> 第 1 条「跨项目共享是 L7 的事，现在不做」的适用范围**限于 `project_glossary`（术语表）**。
+> `domain_knowledge`（L4）改为：`project_id` 只表示归属，可见性由 `scope` 决定 ——
+> `scope='project'` 只在本项目可见；`scope='team' / 'industry'` 是跨项目只读参考，任何项目都能检索到。
+> 写入时 `scope != 'project'` 且未指定 `project_id`，默认归平台侧系统项目 `prj_platform`（`project_kind='system'`，不进项目列表），
+> 项目归档/删除不影响行业知识。行业知识只存一份。
+> 依据 `dmem_ec91c2f9bb6342ea87078edf5c8db676`；实现见 `center/src/db/domain-knowledge.mjs`，
+> 归属机制复用 `center/src/db/platform-project.mjs`，与 `docs/平台与项目资产库.md` 的四档 scope 一致。
 
 补充两点：
 

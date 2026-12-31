@@ -7,10 +7,15 @@
 //   L6 experiences —— 「怎么摸清楚的」（过程、踩坑、被否方案），不是「知识本身是什么」。
 //   project_glossary —— 单个词的定义；本表放的是概念、规则、标准、流程这类成段的领域知识。
 //
-// scope 决定「这是谁的」知识，读取权重从高到低：
-//   project  —— 只属于当前项目（项目实际结构、本项目与标准的差异）
-//   team     —— 至少 2 个项目验证过
-//   industry —— 行业通用标准与领域知识（如 SL323-2011 雨水情库）
+// project_id 与 scope 是两件事，不能混用：
+//   project_id —— 归属（谁维护、记账落在哪个项目），不决定能不能被读到；
+//   scope      —— 可见范围，读取权重从高到低：
+//       project  —— 只属于当前项目（项目实际结构、本项目与标准的差异）
+//       team     —— 至少 2 个项目验证过，跨项目只读
+//       industry —— 行业通用标准与领域知识（如 SL323-2011 雨水情库），跨项目只读
+//
+// 行业知识只存一份：scope 非 project 时写入默认挂平台侧系统项目 prj_platform，
+// 项目归档/删除不影响它。同类资产的处理见 platform-project.mjs。
 //
 // 为什么单独建表而不是复用 trunk_items：trunk_items 的 kind 枚举是项目治理词
 // （goal/scope/capability/business_rule/…），L4 的 kind 是知识类型词
@@ -20,10 +25,14 @@
 import { appendEvent } from './events.mjs';
 import { getProject } from './projects.mjs';
 import { codedError, decodeJson, encodeJson, newId, nowIso, pick } from './json.mjs';
+import { resolveAssetProjectId } from './platform-project.mjs';
 
 const KINDS = ['concept', 'rule', 'standard', 'process', 'term', 'constraint'];
 const SCOPES = ['project', 'team', 'industry'];
 const STATUSES = ['active', 'superseded', 'retired'];
+
+// 跨项目只读的可见范围：team / industry 的记录对任何项目可读，project 的只在本项目内。
+const SHARED_SCOPE_FILTER = "scope IN ('team', 'industry')";
 
 function requireField(source, ...keys) {
   const value = pick(source, ...keys);
@@ -70,10 +79,10 @@ function parseRow(row) {
 }
 
 /**
- * 列领域知识。
+ * 列领域知识。可见范围 = 本项目自己的记录 ∪ 所有 team / industry 的行业知识。
  * @param {object} db
  * @param {object} [query]
- * @param {string} query.project_id 必填
+ * @param {string} query.project_id 必填（当前项目）
  * @param {string} [query.topic] 主题精确匹配
  * @param {string} [query.kind] 知识类型，逗号分隔多值
  * @param {string} [query.scope] project / team / industry
@@ -84,7 +93,7 @@ export function listDomainKnowledge(db, query = {}) {
   const projectId = requireField(query, 'project_id', 'projectId');
   requireProject(db, projectId);
 
-  const clauses = ['project_id = ?'];
+  const clauses = [`(project_id = ? OR ${SHARED_SCOPE_FILTER})`];
   const params = [projectId];
 
   const status = pick(query, 'status') ?? 'active';
@@ -150,8 +159,6 @@ export function getDomainKnowledge(db, knowledgeId) {
 }
 
 export function createDomainKnowledge(db, input = {}) {
-  const projectId = requireField(input, 'project_id', 'projectId');
-  requireProject(db, projectId);
   const topic = requireField(input, 'topic');
   const statement = requireField(input, 'statement');
   const kind = pick(input, 'kind') ?? 'concept';
@@ -162,6 +169,14 @@ export function createDomainKnowledge(db, input = {}) {
   if (!SCOPES.includes(scope)) {
     throw codedError('DOMAIN_KNOWLEDGE_SCOPE_INVALID', `范围只能是 ${SCOPES.join(' / ')}`, 400);
   }
+  // project_id 只是归属。项目侧必须有归属项目；行业/团队级省略时挂平台侧系统项目，
+  // 这样项目归档了行业知识还在（可见性由 scope 决定，不看 project_id）。
+  const requestedProjectId = pick(input, 'project_id', 'projectId') ?? null;
+  if (scope === 'project' && !requestedProjectId) {
+    throw codedError('DOMAIN_KNOWLEDGE_FIELD_REQUIRED', '缺少必填字段：project_id', 400);
+  }
+  const projectId = resolveAssetProjectId(db, { scope, project_id: requestedProjectId });
+  requireProject(db, projectId);
   const status = pick(input, 'status') ?? 'active';
   if (!STATUSES.includes(status)) {
     throw codedError('DOMAIN_KNOWLEDGE_STATUS_INVALID', `状态只能是 ${STATUSES.join(' / ')}`, 400);
@@ -295,7 +310,7 @@ export function listStaleDomainKnowledge(db, query = {}) {
     WHERE status = 'active' AND updated_at < ?`;
   const params = [cutoff];
   if (projectId) {
-    sql += ' AND project_id = ?';
+    sql += ` AND (project_id = ? OR ${SHARED_SCOPE_FILTER})`;
     params.push(projectId);
   }
   sql += ' ORDER BY updated_at ASC LIMIT ?';
@@ -303,7 +318,7 @@ export function listStaleDomainKnowledge(db, query = {}) {
   return db.prepare(sql).all(...params).map(parseRow);
 }
 
-/** 关键词检索：命中主题、内容、依据都算；按范围权重（project 先）排序。 */
+/** 关键词检索：命中主题、内容、依据都算；可见范围同列表（项目内 ∪ 跨项目团队/行业）。 */
 export function searchDomainKnowledge(db, query = {}) {
   const q = String(pick(query, 'q') ?? '').trim();
   const projectId = pick(query, 'project_id', 'projectId');
@@ -316,7 +331,7 @@ export function searchDomainKnowledge(db, query = {}) {
     WHERE status = 'active'
       AND (topic LIKE ? ESCAPE '\\' OR statement LIKE ? ESCAPE '\\' OR rationale LIKE ? ESCAPE '\\')`;
   if (projectId) {
-    sql += ' AND project_id = ?';
+    sql += ` AND (project_id = ? OR ${SHARED_SCOPE_FILTER})`;
     params.push(projectId);
   }
   const scope = pick(query, 'scope');

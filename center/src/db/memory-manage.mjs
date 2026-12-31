@@ -178,10 +178,11 @@ function layerGaps(db, projectId, layerId, healthGaps) {
       )
       .get(projectId);
     // 领域知识：没有依据（rationale）或没有来源引用（source_refs 为空数组）都算缺口。
+    // 可见范围同读取口径：本项目 + 跨项目的 team / industry 行业知识都算（dmem_ec91c2f9）。
     const knowledge = db
       .prepare(
         `SELECT COUNT(*) AS n FROM domain_knowledge
-         WHERE project_id = ? AND status = 'active'
+         WHERE (project_id = ? OR scope IN ('team', 'industry')) AND status = 'active'
            AND (rationale IS NULL OR TRIM(rationale) = ''
                 OR source_refs IS NULL OR TRIM(source_refs) IN ('', '[]'))`,
       )
@@ -443,6 +444,9 @@ export function searchMemory(db, input = {}) {
   const like = `%${keyword}%`;
   const projectSql = projectId ? ' AND project_id = ?' : '';
   const projectParams = projectId ? [projectId] : [];
+  // L4 领域知识：project_id 只是归属，team / industry 对任何项目可读（dmem_ec91c2f9）。
+  const domainScopeSql = projectId ? " AND (project_id = ? OR scope IN ('team', 'industry'))" : '';
+  const domainScopeParams = projectId ? [projectId] : [];
   const scopeSql = scope.length > 0 ? ` AND scope IN (${scope.map(() => '?').join(', ')})` : '';
   const topicSql = topic ? ' AND topic = ?' : '';
   const topicParams = topic ? [String(topic)] : [];
@@ -505,10 +509,10 @@ export function searchMemory(db, input = {}) {
       db.prepare(
         `SELECT * FROM domain_knowledge
          WHERE (topic LIKE ? OR statement LIKE ? OR rationale LIKE ?)
-           AND status = 'active'${projectSql}${topicSql}${scopeSql}
+           AND status = 'active'${domainScopeSql}${topicSql}${scopeSql}
          ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
                   created_at DESC LIMIT ?`,
-      ).all(like, like, like, ...projectParams, ...topicParams, ...scope, limit),
+      ).all(like, like, like, ...domainScopeParams, ...topicParams, ...scope, limit),
       (row) => ({
         layer: 'domain',
         type: 'domain_knowledge',
@@ -764,6 +768,9 @@ export function listLayerItems(db, input = {}) {
   const limit = Math.min(Number(pick(input, 'limit') ?? 200) || 200, 500);
   const projectSql = projectId ? ' AND project_id = ?' : '';
   const projectParams = projectId ? [projectId] : [];
+  // L4 领域知识：project_id 只是归属，team / industry 对任何项目可读（dmem_ec91c2f9）。
+  const domainScopeSql = projectId ? " AND (project_id = ? OR scope IN ('team', 'industry'))" : '';
+  const domainScopeParams = projectId ? [projectId] : [];
   const items = [];
 
   const add = (rows, mapper) => {
@@ -805,10 +812,10 @@ export function listLayerItems(db, input = {}) {
     add(
       db.prepare(
         `SELECT * FROM domain_knowledge
-         WHERE status NOT IN ('retired', 'superseded')${projectSql}
+         WHERE status NOT IN ('retired', 'superseded')${domainScopeSql}
          ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
                   created_at DESC LIMIT ?`,
-      ).all(...projectParams, limit),
+      ).all(...domainScopeParams, limit),
       (row) => ({
         type: 'domain_knowledge', type_label: DOMAIN_KIND_TEXT[row.kind] || row.kind,
         id: row.knowledge_id, title: row.statement,

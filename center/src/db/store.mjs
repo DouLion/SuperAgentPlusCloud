@@ -16,6 +16,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDialect, createDialectAsync, createSyncDialect, parseDbConfig } from './dialect.mjs';
 import { schemaStatements, findReservedWords } from './schema-translate.mjs';
+import { nowIso } from './json.mjs';
+import { PLATFORM_PROJECT_ID, PLATFORM_PROJECT_NAME, ensurePlatformProject } from './platform-project.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = path.join(HERE, 'schema.sql');
@@ -347,6 +349,51 @@ function ensureCredentialIdPrefix(db) {
   });
 }
 
+/**
+ * L4 领域知识的归属迁移：team / industry 级的记录归到平台侧系统项目。
+ *
+ * 依据 dmem_ec91c2f9 —— project_id 只是归属，可见性由 scope 决定。行业知识不该跟着
+ * 某个业务项目走：项目归档了，标准还在。同步版走迁移路径（生产默认同步外观）。
+ * 幂等：只改尚未落在 prj_platform 的行。
+ */
+function ensurePlatformDomainKnowledge(db) {
+  if (!db.listTables().includes('domain_knowledge')) return;
+  ensurePlatformProject(db);
+  const moved = db
+    .prepare("UPDATE domain_knowledge SET project_id = ? WHERE scope IN ('team', 'industry') AND project_id <> ?")
+    .run(PLATFORM_PROJECT_ID, PLATFORM_PROJECT_ID);
+  const count = Number(moved?.changes ?? 0);
+  if (count > 0) {
+    db.migrationLog?.push(`领域知识归属：${count} 条 team / industry 记录 → ${PLATFORM_PROJECT_ID}`);
+  }
+}
+
+/** 同上，异步方言版本（options.async: true 时走这里）。 */
+async function ensurePlatformDomainKnowledgeAsync(db) {
+  const tables = await db.listTables();
+  if (!tables.includes('domain_knowledge')) return;
+  const hit = await db.prepare('SELECT 1 AS hit FROM projects WHERE project_id = ?').get(PLATFORM_PROJECT_ID);
+  if (!hit) {
+    await db.prepare(
+      `INSERT INTO projects (
+         project_id, name, purpose, status, project_kind, created_at, created_by
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      PLATFORM_PROJECT_ID,
+      PLATFORM_PROJECT_NAME,
+      '承载平台侧共享资产：国家与行业规范、通用工具经验、平台约定、跨项目文档与数据登记。',
+      'active', 'system', nowIso(), 'system',
+    );
+  }
+  const moved = await db
+    .prepare("UPDATE domain_knowledge SET project_id = ? WHERE scope IN ('team', 'industry') AND project_id <> ?")
+    .run(PLATFORM_PROJECT_ID, PLATFORM_PROJECT_ID);
+  const count = Number(moved?.changes ?? 0);
+  if (count > 0) {
+    db.migrationLog?.push(`领域知识归属：${count} 条 team / industry 记录 → ${PLATFORM_PROJECT_ID}`);
+  }
+}
+
 /** 授权码内部 ID 统一前缀（异步版本：PostgreSQL）。 */
 async function ensureCredentialIdPrefixAsync(db) {
   const tables = await db.listTables();
@@ -551,6 +598,8 @@ export function migrateSync(db, options = {}) {
   }
   // 授权码内部 ID 统一为 sap_ 前缀（历史 cred_ 数据就地改写，幂等）。
   ensureCredentialIdPrefix(handle);
+  // 行业/团队级领域知识归平台侧系统项目（归属，非可见性；见 dmem_ec91c2f9）。
+  ensurePlatformDomainKnowledge(handle);
   applyFeatures(handle, { projects: handle.listColumns('projects') });
   return handle;
 }
@@ -672,6 +721,7 @@ export async function migrate(db = null, options = {}) {
     await ensure('project_repositories', column, type);
   }
   await ensureCredentialIdPrefixAsync(handle);
+  await ensurePlatformDomainKnowledgeAsync(handle);
   applyFeatures(handle, { projects: await handle.listColumns('projects') });
   return handle;
 }

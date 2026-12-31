@@ -513,11 +513,14 @@ function addKeywordMemory(db, projectId, tokens, add, seen) {
       text: `材料类型：${row.kind}；内容：${clip(row.content || '', 500)}${row.source_ref ? `；来源：${row.source_ref}` : ''}`,
     });
   }
-  // L4 领域知识：行业标准、术语、业务规则、典型流程、硬约束
+  // L4 领域知识：行业标准、术语、业务规则、典型流程、硬约束。
+  // 检索口径同读取：本项目 + 跨项目 team / industry 行业知识（dmem_ec91c2f9）。
   const knowledgeRows = db.prepare(
     `SELECT * FROM domain_knowledge
-     WHERE project_id = ? AND status NOT IN ('retired', 'superseded')
-     ORDER BY created_at DESC LIMIT 300`,
+     WHERE (project_id = ? OR scope IN ('team', 'industry'))
+       AND status NOT IN ('retired', 'superseded')
+     ORDER BY CASE scope WHEN 'project' THEN 0 WHEN 'team' THEN 1 ELSE 2 END,
+              created_at DESC LIMIT 300`,
   ).all(projectId);
   for (const { row } of scoreRows(knowledgeRows, tokens, (one) => `${one.topic || ''} ${one.statement} ${one.rationale || ''}`, 4)) {
     add('domain', 'domain_knowledge', row.knowledge_id, row.statement, {
