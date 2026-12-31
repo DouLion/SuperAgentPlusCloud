@@ -135,3 +135,35 @@ test('splitDirtyByClaims：认领关系按意图拆分', () => {
   assert.deepEqual(unclaimed.map((one) => one.path), ['z.mjs']);
   assert.equal(claimed.find((one) => one.path === 'y.mjs').intent_ids.length, 2, '一个文件可被两个意图同时认领');
 });
+
+// 开工前先拉代码：落后远程时工具要主动提示，不能只靠人记得。
+test('快照：落后远程时 needs_pull 为 true', () => {
+  const ws = 'D:\\work\\behind-ws';
+  saveWorkspaceSnapshot(db, {
+    workspace_dir: ws,
+    branch: 'master',
+    behind_count: 3,
+    ahead_count: 0,
+  });
+  const state = workspaceState(db, ws);
+  assert.equal(state.behind_count, 3);
+  assert.equal(state.ahead_count, 0);
+  assert.equal(state.needs_pull, true, '落后远程必须提示先拉');
+});
+
+test('快照：没有落后时 needs_pull 为 false', () => {
+  const ws = 'D:\\work\\uptodate-ws';
+  saveWorkspaceSnapshot(db, { workspace_dir: ws, behind_count: 0, ahead_count: 2 });
+  const state = workspaceState(db, ws);
+  assert.equal(state.needs_pull, false);
+  assert.equal(state.ahead_count, 2, '领先远程不算 needs_pull');
+});
+
+test('快照：非法 count 归零，不抛错也不猜', () => {
+  const ws = 'D:\\work\\bad-count-ws';
+  saveWorkspaceSnapshot(db, { workspace_dir: ws, behind_count: -5, ahead_count: 'abc' });
+  const state = workspaceState(db, ws);
+  assert.equal(state.behind_count, 0);
+  assert.equal(state.ahead_count, 0);
+  assert.equal(state.needs_pull, false);
+});

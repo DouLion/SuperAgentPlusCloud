@@ -2735,6 +2735,7 @@ const TOOLS = [
       '开工前必调。返回 overlaps（对方 goal 与重叠文件）与 workspace（工作区事实）。',
       'workspace.unclaimed 是「工作区里有改动、但没有任何活跃意图认领」的文件 ——',
       '有人没公告就动手时，这里会冒出来；overlaps 为空只说明没人公告，不代表工作区干净。',
+      'workspace.needs_pull 为 true 说明本地落后远程，开工前先 git pull（有未提交改动先 stash）。',
       'file_scope 可以不传：只传 workspace_dir 就是「先看看这地方有没有人在动」。',
     ].join('\n'),
     inputSchema: {
@@ -2775,15 +2776,21 @@ const TOOLS = [
   {
     name: 'sap_workspace_report',
     description: [
-      '上报工作区事实快照（MPAC workspace）：把 git 的分支 / HEAD / 未提交文件报给 Center。',
+      '上报工作区事实快照（MPAC workspace）：把 git 的分支 / HEAD / 未提交文件 / 落后领先报给 Center。',
       '',
       '为什么需要：sap_check_overlap 只能看见「主动公告过」的意图，不公告的人 Invisible；',
       '这里报的是 git 的既成事实，Center 用它算出「被改了但没人认领」的文件（workspace.unclaimed）。',
       '',
-      '采集方法（在客户端跑，再按输出填 dirty_files）：',
+      '采集方法（在客户端跑，再按输出填字段）：',
       '  git rev-parse --abbrev-ref HEAD        → branch',
       '  git rev-parse HEAD                     → head',
-      '  git status --porcelain=v1              → 每行 "XY 路径"，XY 是状态、路径是文件',
+      '  git status --porcelain=v1              → 每行 "XY 路径"，填进 dirty_files',
+      '',
+      '开工前「要不要先拉代码」的判据（先 fetch 再算）：',
+      '  git rev-list --count HEAD..@{u}        → behind_count',
+      '  git rev-list --count @{u}..HEAD        → ahead_count',
+      'behind_count > 0 就是落后远程；此时如果工作区还有未提交改动，',
+      '必须先 stash 或提交再 pull，否则 rebase 会把你的改动带乱。',
       '',
       '建议开工前报一次、收尾前再报一次。快照超过 10 分钟，中心侧会标 stale=true。',
     ].join('\n'),
@@ -2795,6 +2802,8 @@ const TOOLS = [
         project_id: { type: 'string', description: '项目 ID（可选，便于按项目检索）' },
         branch: { type: 'string', description: '当前分支名' },
         head: { type: 'string', description: '当前 HEAD 的 commit hash' },
+        behind_count: { type: 'integer', description: '落后上游多少个提交（先 git fetch 再算）' },
+        ahead_count: { type: 'integer', description: '领先上游多少个提交' },
         dirty_files: {
           type: 'array',
           description: '未提交文件：元素可以是 "路径" 或 {path, status}',
@@ -2822,6 +2831,13 @@ const TOOLS = [
       if (branch) body.branch = branch;
       const head = optionalString(args, 'head');
       if (head) body.head = head;
+      for (const key of ['behind_count', 'ahead_count']) {
+        const raw = args?.[key];
+        if (raw === undefined || raw === null || raw === '') continue;
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n < 0) throw new ToolArgumentError(`${key} 必须是非负整数`);
+        body[key] = n;
+      }
       if (Array.isArray(args?.dirty_files)) body.dirty_files = args.dirty_files;
       return postWrite(ctx, '/mpac/workspace-snapshot', body, args);
     },

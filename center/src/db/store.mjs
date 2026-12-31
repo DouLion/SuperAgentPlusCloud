@@ -582,6 +582,9 @@ export function migrateSync(db, options = {}) {
   ensureColumn(handle, 'tasks', 'is_simple', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(handle, 'tasks', 'simple_change', 'TEXT');
   ensureColumn(handle, 'tasks', 'updated_at', 'TEXT');
+  // 工作区快照：相对上游的落后/领先（客户端上报），用于「开工前先拉代码」提示。
+  ensureColumn(handle, 'workspace_snapshots', 'behind_count', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(handle, 'workspace_snapshots', 'ahead_count', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(handle, 'submissions', 'changed_files', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn(handle, 'submissions', 'changed_files_source', "TEXT NOT NULL DEFAULT 'none'");
   ensureColumn(handle, 'external_facts', 'repository_id', 'TEXT');

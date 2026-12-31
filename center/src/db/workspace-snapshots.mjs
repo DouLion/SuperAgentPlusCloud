@@ -10,6 +10,12 @@
 
 import { codedError, decodeJson, encodeJson, newId, nowIso, pick } from './json.mjs';
 
+/** 非负整数；非法值一律按 0（拿不到就报 0，不猜）。 */
+function toCount(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
 /** 快照超过这个时间算过期：客户端应该在开工前重新采一次。 */
 export const SNAPSHOT_FRESH_MS = 10 * 60 * 1000;
 
@@ -50,6 +56,8 @@ function parseRow(row) {
     captured_by: row.captured_by ?? null,
     branch: row.branch ?? null,
     head: row.head ?? null,
+    behind_count: Number(row.behind_count ?? 0),
+    ahead_count: Number(row.ahead_count ?? 0),
     dirty_files: decodeJson(row.dirty_files, []),
     captured_at: row.captured_at,
   };
@@ -67,8 +75,9 @@ export function saveWorkspaceSnapshot(db, input = {}) {
 
   db.prepare(
     `INSERT INTO workspace_snapshots (
-       snapshot_id, project_id, workspace_dir, captured_by, branch, head, dirty_files, captured_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       snapshot_id, project_id, workspace_dir, captured_by, branch, head,
+       behind_count, ahead_count, dirty_files, captured_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     snapshotId,
     pick(input, 'project_id', 'projectId') ?? null,
@@ -76,6 +85,8 @@ export function saveWorkspaceSnapshot(db, input = {}) {
     pick(input, 'captured_by', 'capturedBy') ?? null,
     pick(input, 'branch') ?? null,
     pick(input, 'head') ?? null,
+    toCount(pick(input, 'behind_count', 'behindCount')),
+    toCount(pick(input, 'ahead_count', 'aheadCount')),
     encodeJson(files),
     capturedAt,
   );

@@ -1496,6 +1496,10 @@ CREATE TABLE IF NOT EXISTS workspace_snapshots (
   captured_by   TEXT,
   branch        TEXT,
   head          TEXT,
+  -- 相对上游的落后/领先提交数（客户端跑 git rev-list 得到）。
+  -- behind > 0 说明开工前得先拉代码，否则是在旧基线上改。
+  behind_count  INTEGER NOT NULL DEFAULT 0,
+  ahead_count   INTEGER NOT NULL DEFAULT 0,
   dirty_files   TEXT NOT NULL DEFAULT '[]',
   captured_at   TEXT NOT NULL
 );
