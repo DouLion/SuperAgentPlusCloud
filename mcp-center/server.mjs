@@ -19,7 +19,7 @@ import { exec, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   DbGuardError,
   describeTable,
@@ -566,7 +566,7 @@ async function findInterpreter(language) {
   });
 }
 
-const TOOLS = [
+export const TOOLS = [
   /* ── 只读 ─────────────────────────────────────────────────────── */
   {
     name: 'sap_today',
@@ -3091,9 +3091,18 @@ const TOOLS = [
   },
 ];
 
+/**
+ * 当前生效的工具清单。
+ *
+ * 与 TOOLS（模块首次求值时的定义）分开，是为了支持「改完代码不重开会话」：
+ * reloadToolset() 重新求值本模块后把新清单换到这里，tools/list 与 tools/call
+ * 立即生效，再发 notifications/tools/list_changed 让客户端重新同步。
+ */
+let activeTools = TOOLS;
+
 /** 工具清单（MCP tools/list 用）。 */
 export function listTools() {
-  return TOOLS.map(({ name, description, inputSchema, outputSchema }) => ({
+  return activeTools.map(({ name, description, inputSchema, outputSchema }) => ({
     name,
     description,
     inputSchema,
@@ -3106,11 +3115,123 @@ export function listTools() {
  * MCP 协议本身不需要 write 字段，所以 listTools 不带它。
  */
 export function listToolMeta() {
-  return TOOLS.map(({ name, description, write }) => ({
+  return activeTools.map(({ name, description, write }) => ({
     name,
     write: write === true,
     summary: String(description || '').split('\n')[0].slice(0, 120),
   }));
+}
+
+/* ── 工具清单热重载 ───────────────────────────────────────────────── */
+
+/** 工具清单变化时通知客户端；由传输层注册（stdio 写一行 JSON-RPC 通知）。 */
+let onToolListChanged = null;
+
+/**
+ * 注册「工具清单已变化」通知的发送方。
+ * @returns {() => void} 注销函数
+ */
+export function setToolListChangedListener(listener) {
+  onToolListChanged = typeof listener === 'function' ? listener : null;
+  const registered = onToolListChanged;
+  return () => {
+    if (onToolListChanged === registered) onToolListChanged = null;
+  };
+}
+
+/** 工具定义自检：清单非空、名称唯一、handler 与两个 schema 齐全。 */
+function validateToolset(tools) {
+  if (!Array.isArray(tools) || tools.length === 0) throw new Error('工具清单为空');
+  const seen = new Set();
+  for (const tool of tools) {
+    if (!tool || typeof tool !== 'object') throw new Error('工具项必须是对象');
+    if (typeof tool.name !== 'string' || tool.name === '') throw new Error('工具缺少 name');
+    if (seen.has(tool.name)) throw new Error(`工具名重复：${tool.name}`);
+    seen.add(tool.name);
+    if (typeof tool.handler !== 'function') throw new Error(`工具 ${tool.name} 缺少 handler`);
+    if (!tool.inputSchema || tool.inputSchema.type !== 'object') {
+      throw new Error(`工具 ${tool.name} 缺少 object 入参 schema`);
+    }
+    if (!tool.outputSchema || tool.outputSchema.type !== 'object') {
+      throw new Error(`工具 ${tool.name} 缺少 outputSchema`);
+    }
+  }
+  return tools;
+}
+
+/** 重载序号：只用来给 import 加 query，绕过 ESM 模块缓存。 */
+let reloadSeq = 0;
+
+/**
+ * 重新求值本模块并换上新的工具清单 —— 不重启进程、不断开连接、不重开会话。
+ *
+ * 为什么可行：带 query 的 import 会重新求值模块；而模块底部的入口判断用的是
+ * `import.meta.url === pathToFileURL(process.argv[1]).href`，带 query 时两边天然不等，
+ * 所以重新求值只会重新定义常量与 TOOLS，不会重复 startServer。
+ *
+ * 校验失败时保留旧清单并抛出，调用方据此回到「上次可用的状态」。
+ *
+ * @param {{ tools?: Array<object>, notify?: boolean }} [options] 测试可注入 tools
+ * @returns {Promise<{ok: boolean, count: number, source: string, seq: number}>}
+ */
+export async function reloadToolset(options = {}) {
+  let nextTools = options.tools;
+  let source = 'injected';
+  if (nextTools === undefined) {
+    reloadSeq += 1;
+    const url = new URL(import.meta.url);
+    url.searchParams.set('reload', String(reloadSeq));
+    const fresh = await import(url.href);
+    nextTools = fresh.TOOLS;
+    source = 'module';
+  }
+  const valid = validateToolset(nextTools);
+  activeTools = valid;
+  if (options.notify !== false && onToolListChanged) {
+    try {
+      onToolListChanged();
+    } catch {
+      // 通知失败不影响已经生效的清单；下次 tools/list 客户端自己会拉到新的。
+    }
+  }
+  return { ok: true, count: valid.length, source, seq: reloadSeq };
+}
+
+/**
+ * 监听 mcp-center 目录下的 .mjs 变化，自动重载工具清单。
+ * 改完工具定义存盘即生效，不需要重开客户端会话。
+ *
+ * @param {{ dir?: string, stderr?: object }} [options]
+ * @returns {() => void} 停止监听
+ */
+export function watchToolset(options = {}) {
+  const dir = options.dir ?? path.dirname(fileURLToPath(import.meta.url));
+  const stderr = options.stderr ?? process.stderr;
+  let timer = null;
+  let watcher;
+  try {
+    watcher = fs.watch(dir, { recursive: true }, (eventType, filename) => {
+      if (!filename || !filename.endsWith('.mjs')) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(async () => {
+        timer = null;
+        try {
+          const out = await reloadToolset();
+          stderr.write(`[sap-center-mcp] 工具清单已热重载：${out.count} 个工具（${out.source}）\n`);
+        } catch (err) {
+          stderr.write(`[sap-center-mcp] 工具清单重载失败，保留旧清单：${err?.message ?? err}\n`);
+        }
+      }, 250);
+    });
+  } catch (err) {
+    stderr.write(`[sap-center-mcp] 无法监听工具文件，热重载不可用：${err?.message ?? err}\n`);
+    return () => {};
+  }
+  watcher.on('error', (err) => stderr.write(`[sap-center-mcp] 监听工具文件出错：${err?.message ?? err}\n`));
+  return () => {
+    if (timer) clearTimeout(timer);
+    watcher.close();
+  };
 }
 
 /* ── 直连数据库（只读） ───────────────────────────────────────────── */
@@ -3307,11 +3428,11 @@ function successResult(payload) {
 export async function callTool(name, args, options = {}) {
   const config = options.config ?? resolveConfig(options.env);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  const tool = TOOLS.find((item) => item.name === name);
+  const tool = activeTools.find((item) => item.name === name);
   if (!tool) {
     return failureResult({
       code: 'TOOL_NOT_FOUND',
-      error: `未知工具：${name}。可用工具：${TOOLS.map((item) => item.name).join('、')}`,
+      error: `未知工具：${name}。可用工具：${activeTools.map((item) => item.name).join('、')}`,
       httpStatus: 404,
     });
   }
@@ -3371,7 +3492,9 @@ export async function handleMessage(message, options = {}) {
     case 'initialize':
       response = resultResponse(id, {
         protocolVersion: MCP_PROTOCOL_VERSION,
-        capabilities: { tools: {} },
+        // listChanged: true —— 工具清单热重载后会发 notifications/tools/list_changed，
+        // 客户端（如 dsh-mcp-client）收到会重新 tools/list，不需要重连或重开会话。
+        capabilities: { tools: { listChanged: true } },
         serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
       });
       break;
@@ -3381,6 +3504,16 @@ export async function handleMessage(message, options = {}) {
     case 'tools/list':
       response = resultResponse(id, { tools: listTools() });
       break;
+    case 'tools/reload': {
+      // 非标准方法，给运维/调试用：手动触发一次热重载（重载成功后同样会发 list_changed）。
+      try {
+        const out = await reloadToolset();
+        response = resultResponse(id, { reloaded: true, ...out });
+      } catch (err) {
+        response = errorResponse(id, -32603, `工具清单重载失败：${err?.message ?? err}`);
+      }
+      break;
+    }
     case 'tools/call': {
       const name = params?.name;
       if (typeof name !== 'string' || name === '') {
@@ -3483,7 +3616,21 @@ export function startServer(options = {}) {
   input.on('data', (chunk) => reader.push(chunk));
   input.on('error', (err) => stderr.write(`[sap-center-mcp] 输入流错误：${err?.message ?? err}\n`));
 
-  return { reader, write, config };
+  // 工具清单变化时通知客户端重新同步；不监听时也要保证 write 可用。
+  const disposeListener = setToolListChangedListener(() => {
+    write({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+  });
+  const stopWatching = options.watchTools === false ? null : watchToolset({ stderr });
+
+  return {
+    reader,
+    write,
+    config,
+    stop() {
+      disposeListener();
+      if (stopWatching) stopWatching();
+    },
+  };
 }
 
 const entry = process.argv[1];

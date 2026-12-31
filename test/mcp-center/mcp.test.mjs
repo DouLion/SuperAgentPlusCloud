@@ -711,7 +711,7 @@ after(async () => {
 test('initialize 返回协议版本、能力与 serverInfo', async () => {
   const response = await request('initialize', { protocolVersion: '2025-11-25' });
   assert.equal(response.result.protocolVersion, '2025-11-25');
-  assert.deepEqual(response.result.capabilities, { tools: {} });
+  assert.deepEqual(response.result.capabilities, { tools: { listChanged: true } });
   assert.deepEqual(response.result.serverInfo, { name: 'sap-center', version: '0.1.0' });
 });
 
