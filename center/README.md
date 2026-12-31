@@ -4,7 +4,7 @@
 当前进度：**T0–T15 + P0 产品表面**（核心链、主干变更、模型建议、面板/初始化、约定包、编排模板、项目制品、OpenAPI 校验、同源接口文档与 Mock、Today/Inbox/Search/Quick Change 可用）。
 
 - 运行时：Node.js v26+（本机 v26.12.1），全部 ESM。
-- 依赖：零第三方依赖，仅 Node 内置模块（`node:http`、`node:sqlite`、`node:test`、`node:fs`、`node:path`、`node:url`、`node:crypto`）。
+- 依赖：运行时只有 `pg`（PostgreSQL 驱动）；其余用 Node 内置模块（`node:http`、`node:test`、`node:fs`、`node:path`、`node:url`、`node:crypto`）。
 
 ## 目录
 
@@ -167,29 +167,24 @@ npm run e2e    # = node client/bin/e2e.mjs
 | `npm run client` | 运行 Client（等价于 `node client/bin/sap.mjs`） |
 | `npm run export-data` | 导出当前库为 JSON |
 | `npm run import-data` | 把导出的 JSON 写入新库 |
-| `npm run sqlite-to-sql` | 生成通用 SQL DDL 草案 |
 
 ## 数据库与迁移
 
 ### 方言层
 
-`src/db/dialect.mjs` 定义数据库方言契约，`src/db/dialects/sqlite.mjs` 是当前唯一实现。
-`db/*.mjs` 只调用 `prepare / exec / transaction / close`，不直接依赖 `node:sqlite`。
+`src/db/dialect.mjs` 定义数据库方言契约，`src/db/dialects/postgres.mjs` 是当前唯一实现（`sync-bridge.mjs` + `worker.mjs` 把异步驱动桥成同步外观）。
+`db/*.mjs` 只调用 `prepare / exec / transaction / close`，不直接依赖具体驱动。
 
 - `openStore(path, { type })` 返回方言外观对象，原有调用方式不变；
 - `transaction(fn)` 支持嵌套（内层用保存点），回滚内层不影响外层；
 - `insertReturning(table, columns, values)` 供将来需要 `RETURNING` 的方言使用。
 
-### 当前只支持 SQLite
+### 当前只支持 PostgreSQL
 
-`db.type` 可以是 `sqlite` / `postgres` / `mysql`，但**运行期只放行 `sqlite`**。
-选择 `postgres` 或 `mysql` 时启动会抛 `UNSUPPORTED_DB_TYPE`（HTTP 501 语义），并提示需要：
+`SAP_CENTER_DB` 必须是 PostgreSQL 连接串（`postgres://…`）；SQLite 文件路径与 `mysql://` 都会在解析阶段报错。
+选 PG 的原因：后续 RAG 向量检索依赖 pgvector（决策 `dmem_450ce83c`）。
 
-1. 安装对应驱动（`pg` 或 `mysql2`）；
-2. 新增 `src/db/dialects/postgres.mjs` 或 `mysql.mjs`，实现同一契约；
-3. 用 `sqlite-to-sql` 的草案人工复核索引、CHECK 与外键后再迁移。
-
-> 引入驱动会打破 Center「零第三方依赖」，因此这一步只在确有并发或运维需求时进行。
+业务侧仍统一写 SQLite 风格 SQL，差异由 `sql-rewrite.mjs` / `schema-translate.mjs` 收口。
 
 ### 导出与导入
 
@@ -207,11 +202,6 @@ node center/bin/import-data.mjs --in dump.json --target new.db
 导出文件包含 `schema_version`、`exported_at`、`dialect` 与按表分组的行数据。
 导入按内置外键顺序写入，整个导入在单事务内完成，失败自动回滚。
 
-### DDL 草案
-
-```powershell
-node center/bin/sqlite-to-sql.mjs --out schema-draft.sql
-```
 
 只做 `TEXT / INTEGER` 的基本映射，索引、CHECK 约束、部分唯一索引与级联行为**需人工复核**。
 
@@ -221,7 +211,7 @@ node center/bin/sqlite-to-sql.mjs --out schema-draft.sql
 |---|---|---|
 | `CENTER_PORT` | `8787` | HTTP 监听端口 |
 | `CENTER_HOST` | `127.0.0.1` | HTTP 监听地址 |
-| `CENTER_DB` | `center/data/center.db`（相对包目录） | SQLite 文件路径 |
+| `SAP_CENTER_DB` | 无默认，必须显式设置 | PostgreSQL 连接串 |
 | `SAP_CONFIG_PATH` | `center/config.json`（相对包目录） | 配置文件路径；设置页写入的文件 |
 | `SAP_LLM_BASE_URL` | 空 | OpenAI 兼容根地址，如 `https://api.deepseek.com`；为空则 AI 功能不可用 |
 | `SAP_LLM_API_KEY` | 空 | 模型 API Key；与 `SAP_LLM_BASE_URL` 同时非空才启用 AI 功能 |

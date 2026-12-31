@@ -28,7 +28,7 @@ if (args.help || !args.out) {
 
 const resolved = resolveConfig();
 const dbPath = args.db || resolved.db.path;
-const db = await openStoreAsync(dbPath, { type: 'sqlite', migrate: false });
+const db = await openStoreAsync(dbPath, { migrate: false });
 
 try {
   const allTables = db.listTables();

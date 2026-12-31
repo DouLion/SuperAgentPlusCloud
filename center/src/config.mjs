@@ -11,7 +11,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_DB_PATH } from './db/store.mjs';
 import { SETTING_DEFAULTS } from './db/settings.mjs';
 import { detectDbType, normalizeDbType, parseDbConfig } from './db/dialect.mjs';
 
@@ -24,8 +23,8 @@ export const CONFIG_FILE_NAME = 'config.json';
 /** 前端构建产物默认目录：center/../web/dist。 */
 const DEFAULT_WEB_DIST = path.resolve(CENTER_DIR, '..', 'web', 'dist');
 
-/** 支持的数据库类型：sqlite（默认）/ postgres。业务数据源另行登记，不受此限。 */
-export const DB_TYPES = ['sqlite', 'postgres'];
+/** 支持的数据库类型：只有 postgres。业务数据源另行登记，不受此限。 */
+export const DB_TYPES = ['postgres'];
 
 /** 默认配置骨架（同时作为旧配置文件的模板）。 */
 export const DEFAULT_CONFIG = Object.freeze({
@@ -33,7 +32,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   initialized: false,
   port: 8787,
   host: '0.0.0.0',
-  db: Object.freeze({ type: 'sqlite', path: 'center/data/center.db' }),
+  db: Object.freeze({ type: 'postgres', connectionString: null }),
   llm: Object.freeze({
     base_url: SETTING_DEFAULTS['llm.base_url'],
     api_key: SETTING_DEFAULTS['llm.api_key'],
@@ -91,7 +90,6 @@ function normalizePort(value) {
  * 解析数据库配置：文件路径（SQLite）或连接串（PostgreSQL）。
  *
  * 支持三种写法：
- *   · `/data/center.db`、`center/data/center.db`           SQLite 文件
  *   · `postgres://user:pass@host:5432/dbname?sslmode=require`
  *   · `mysql://user:pass@host:3306/dbname?charset=utf8mb4`
  *
@@ -99,15 +97,13 @@ function normalizePort(value) {
  * 相对路径按 center 包目录解析（兼容旧写法 `center/data/center.db`）。
  */
 function resolveDb(value, explicitType) {
-  const raw = typeof value === 'string' && value.trim() ? value.trim() : DEFAULT_DB_PATH;
-  const type = normalizeDbType(explicitType || detectDbType(raw) || 'sqlite');
+  const raw = typeof value === 'string' ? value.trim() : '';
+  // 未配置时返回空连接：配置读取不能抛错（配置页要先能渲染出「还没配」），
+  // 真正打开连接时由 openStoreAsync 报 DB_CONFIG_REQUIRED。
+  if (!raw) return { type: 'postgres', connectionString: null, path: null };
+  const type = normalizeDbType(explicitType || detectDbType(raw) || 'postgres');
   const parsed = parseDbConfig(raw, { type });
-
-  if (type === 'sqlite' && parsed.database && !path.isAbsolute(parsed.database)) {
-    const rel = parsed.database.replace(/^(?:center[\\/])+/, '');
-    return { ...parsed, type, path: path.resolve(CENTER_DIR, rel) };
-  }
-  // 非 SQLite：path 保存完整连接串（type 已由连接串 scheme 或显式配置确定）。
+  // path 保存完整连接串（type 由连接串 scheme 或显式配置确定）。
   return { ...parsed, type, path: parsed.connectionString ?? parsed.database };
 }
 

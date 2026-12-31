@@ -4,27 +4,28 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import { openStore, openStoreAsync } from '../../center/src/db/store.mjs';
+import { openStoreAsync } from '../../center/src/db/store.mjs';
 import { createDialect, createDialectAsync, parseDbConfig, detectDbType } from '../../center/src/db/dialect.mjs';
 import { rewriteSql, splitSql, findUnrewritten } from '../../center/src/db/sql-rewrite.mjs';
 import { translateSchema, findReservedWords } from '../../center/src/db/schema-translate.mjs';
 
+// 测试库在 os.tmpdir() 下：openStoreAsync 会把它映射成 SAP_TEST_PG_URL 里的隔离 schema。
 function tmpFile(name) {
   return path.join(os.tmpdir(), `${name}-${process.pid}-${Date.now()}.db`);
 }
 
-test('方言接口：type / prepare / exec / transaction 可用', () => {
+test('方言接口：type / prepare / exec / transaction 可用', async () => {
   const file = tmpFile('dialect-shape');
-  const db = openStore(file);
+  const db = await openStoreAsync(file);
   try {
-    assert.equal(db.type, 'sqlite');
+    assert.equal(db.type, 'postgres');
     assert.equal(db.dialect, db);
     assert.equal(typeof db.placeholder, 'function');
-    assert.equal(db.placeholder(1), '?');
-    assert.equal(db.jsonType(), 'TEXT');
-    assert.equal(db.supportsReturning, false);
+    assert.equal(db.placeholder(1), '$1');
+    assert.equal(db.jsonType(), 'jsonb');
+    assert.equal(db.supportsReturning, true);
 
-    db.exec('CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY, name TEXT)');
+    db.exec('CREATE TABLE IF NOT EXISTS t (id serial PRIMARY KEY, name TEXT)');
     db.prepare('INSERT INTO t (name) VALUES (?)').run('a');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM t').get().n, 1);
     assert.deepEqual(db.prepare('SELECT name FROM t').all().map((r) => r.name), ['a']);
@@ -36,11 +37,11 @@ test('方言接口：type / prepare / exec / transaction 可用', () => {
   }
 });
 
-test('transaction：成功提交，抛错回滚', () => {
+test('transaction：成功提交，抛错回滚', async () => {
   const file = tmpFile('dialect-tx');
-  const db = openStore(file);
+  const db = await openStoreAsync(file);
   try {
-    db.exec('CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY, name TEXT)');
+    db.exec('CREATE TABLE IF NOT EXISTS t (id serial PRIMARY KEY, name TEXT)');
     db.transaction(() => {
       db.prepare('INSERT INTO t (name) VALUES (?)').run('ok');
     });
@@ -59,11 +60,11 @@ test('transaction：成功提交，抛错回滚', () => {
   }
 });
 
-test('transaction：嵌套用保存点，内层回滚不影响外层', () => {
+test('transaction：嵌套用保存点，内层回滚不影响外层', async () => {
   const file = tmpFile('dialect-nested');
-  const db = openStore(file);
+  const db = await openStoreAsync(file);
   try {
-    db.exec('CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY, name TEXT)');
+    db.exec('CREATE TABLE IF NOT EXISTS t (id serial PRIMARY KEY, name TEXT)');
     db.transaction(() => {
       db.prepare('INSERT INTO t (name) VALUES (?)').run('outer');
       assert.throws(() => {
@@ -84,9 +85,9 @@ test('transaction：嵌套用保存点，内层回滚不影响外层', () => {
 
 test('transaction：async 回调也能正确提交/回滚', async () => {
   const file = tmpFile('dialect-async-tx');
-  const db = openStore(file);
+  const db = await openStoreAsync(file);
   try {
-    db.exec('CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY, name TEXT)');
+    db.exec('CREATE TABLE IF NOT EXISTS t (id serial PRIMARY KEY, name TEXT)');
     await db.transaction(async () => {
       db.prepare('INSERT INTO t (name) VALUES (?)').run('a');
     });
@@ -103,9 +104,7 @@ test('transaction：async 回调也能正确提交/回滚', async () => {
   }
 });
 
-test('方言选择：同步入口只放行 sqlite，异步入口覆盖两种类型', async () => {
-  // 同步入口：sqlite 正常，postgres 给出「请用异步」的明确指引。
-  assert.equal(createDialect({ type: 'sqlite', database: tmpFile('sync-sqlite') }).type, 'sqlite');
+test('方言选择：只有 postgres，同步入口给出「请用异步」的指引', async () => {
   assert.throws(
     () => createDialect({ type: 'postgres', database: 'ignored' }),
     (error) => error.code === 'DB_DIALECT_ASYNC_REQUIRED',
@@ -133,9 +132,11 @@ test('方言选择：同步入口只放行 sqlite，异步入口覆盖两种类�
   }
 });
 
-test('连接串解析：文件路径 / postgres', () => {
-  assert.equal(parseDbConfig('/data/center.db').type, 'sqlite');
-  assert.equal(parseDbConfig('center/data/center.db').database, 'center/data/center.db');
+test('连接串解析：只接受 postgres', () => {
+  assert.throws(
+    () => parseDbConfig('/data/center.db'),
+    (error) => error.code === 'DB_CONFIG_INVALID' || error.code === 'DB_CONFIG_REQUIRED',
+  );
 
   const pg = parseDbConfig('postgres://alice:secret@db.local:5433/sap?sslmode=require');
   assert.equal(pg.type, 'postgres');
@@ -159,7 +160,7 @@ test('连接串解析：文件路径 / postgres', () => {
   assert.equal(detectDbType('postgresql://x'), 'postgres');
   assert.equal(detectDbType('/tmp/a.db'), null);
 
-  // 非 sqlite 类型必须给连接串。
+  // 非连接串一律拒绝。
   assert.throws(
     () => parseDbConfig('/data/center.db', { type: 'postgres' }),
     (error) => error.code === 'DB_CONFIG_INVALID',
@@ -213,7 +214,7 @@ test('SQL 重写：占位符 / UPSERT / 日期算术 / 函数名', () => {
     'SELECT MAX(created_at) FROM t',
     '单参数 MAX 是聚合，不能被改写',
   );
-  // SQLite 自身不做改写。
+  // SQLite 是源方言：不做改写。
   assert.equal(rewriteSql('SELECT ?', 'sqlite'), 'SELECT ?');
 });
 
@@ -255,11 +256,11 @@ test('schema 翻译：PostgreSQL DDL', () => {
   assert.deepEqual(findReservedWords(schema, 'postgres'), []);
 });
 
-test('openStoreAsync：SQLite 路径与 openStore 一致', async () => {
-  const file = tmpFile('async-sqlite');
+test('openStoreAsync：临时路径映射成 PG 隔离 schema', async () => {
+  const file = tmpFile('async-probe');
   const db = await openStoreAsync(file);
   try {
-    assert.equal(db.type, 'sqlite');
+    assert.equal(db.type, 'postgres');
     const tables = await db.listTables();
     assert.ok(tables.includes('projects'));
     assert.ok(tables.includes('settings'));

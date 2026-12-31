@@ -288,8 +288,8 @@ test('决策记忆：scope 过滤与 platform 共享可见', async () => {
 test('决策记忆：确认有效刷新计时，过期标记可列出', async () => {
   const old = createDecisionMemory(db, {
     project_id: project.project_id,
-    title: '过期候选：本地存 SQLite',
-    decision: '单机部署用 SQLite 文件。',
+    title: '过期候选：本地部署',
+    decision: '单机部署用内置存储。',
     rationale: '免运维。',
     created_by: 'test',
   });

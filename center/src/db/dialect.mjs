@@ -16,7 +16,6 @@
 //   业务代码（db/*.mjs）一行都不用改。
 
 import { codedError } from './json.mjs';
-import * as sqlite from './dialects/sqlite.mjs';
 
 /** 方言实现模块的延迟加载表：只有真正选到该方言时才 import 对应驱动。 */
 const DIALECT_MODULES = {
@@ -24,14 +23,12 @@ const DIALECT_MODULES = {
 };
 
 /** 已实现的方言。只用 PostgreSQL（PG 能支撑后续 RAG 向量检索）。 */
-export const SUPPORTED_DB_TYPES = ['sqlite', 'postgres', 'postgresql'];
+export const SUPPORTED_DB_TYPES = ['postgres', 'postgresql'];
 /** 已声明、尚未实现的方言（国产库预留）。 */
 export const PLANNED_DB_TYPES = ['dm', 'dameng', 'kingbase', 'goldendb', 'opengauss', 'oscar', 'tidb'];
 
 /** 类型别名归一：postgresql → postgres，dameng → dm … */
 const DB_TYPE_ALIASES = {
-  sqlite: 'sqlite',
-  sqlite3: 'sqlite',
   postgres: 'postgres',
   postgresql: 'postgres',
   pg: 'postgres',
@@ -46,8 +43,6 @@ const DB_TYPE_ALIASES = {
 
 /** 连接串 scheme → 方言名。 */
 const URI_SCHEMES = {
-  sqlite: 'sqlite',
-  file: 'sqlite',
   postgres: 'postgres',
   postgresql: 'postgres',
   'postgres+ssl': 'postgres',
@@ -87,7 +82,7 @@ export function detectDbType(value) {
 
 /** 归一化类型名；未知返回原值的小写形式。 */
 export function normalizeDbType(type) {
-  const raw = String(type || 'sqlite').trim().toLowerCase();
+  const raw = String(type || '').trim().toLowerCase();
   return DB_TYPE_ALIASES[raw] ?? raw;
 }
 
@@ -95,12 +90,10 @@ export function normalizeDbType(type) {
  * 解析数据库配置。
  *
  * 支持两种写法：
- *   · 文件路径（SQLite）：`/data/center.db`、`center/data/center.db`
- *   · 连接串：`postgres://user:pass@host:5432/dbname`、`mysql://user:pass@host:3306/dbname`
+ *   · 连接串：`postgres://user:pass@host:5432/dbname`
  *
  * 连接串里的参数会覆盖显式传入的 host/port/database：
  *   postgres: sslmode=require → ssl: { rejectUnauthorized: false }
- *   mysql:    charset=utf8mb4
  *
  * @param {string} [value] SAP_CENTER_DB 的值
  * @param {{type?: string}} [options] 显式指定的类型（优先于连接串推断）
@@ -112,26 +105,20 @@ export function parseDbConfig(value, options = {}) {
   const raw = String(value ?? '').trim();
   const explicitType = options.type ? normalizeDbType(options.type) : null;
   const detected = detectDbType(raw);
-  const type = explicitType ?? detected ?? 'sqlite';
-
-  // 形如 `scheme://` 但协议不认识时，必须报错而不是当成本地文件路径：
-  // 否则 `mysql://...` 会静默变成 SQLite，在项目目录下建出一个名为 `mysql:` 的文件。
+  const type = explicitType ?? detected ?? '';
+  // 形如 scheme:// 但协议不认识：明确报「不认识的协议」，不要含糊成「没配数据库」。
   if (!explicitType && !detected && /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
     const scheme = raw.slice(0, raw.indexOf(':'));
+    throw codedError('DB_CONFIG_INVALID', `无法识别的连接串协议「${scheme}://」：只支持 postgres://`, 400);
+  }
+  if (!type) {
     throw codedError(
-      'DB_CONFIG_INVALID',
-      `无法识别的连接串协议「${scheme}://」：支持 postgres:// 与 sqlite 文件路径`,
+      'DB_CONFIG_REQUIRED',
+      '缺少数据库配置：请把 SAP_CENTER_DB 设为 PostgreSQL 连接串，例如 postgres://user:pass@host:5432/db',
       400,
     );
   }
 
-  if (type === 'sqlite') {
-    // SQLite 的 database 是文件路径；连接串形式（sqlite:///abs/path）也接受。
-    const filePath = detected === 'sqlite' && /^[a-z0-9+.-]+:\/\//i.test(raw)
-      ? raw.replace(/^[a-z0-9+.-]+:\/\//i, '').replace(/^\/(\?|#)/, '')
-      : raw;
-    return { type, database: filePath || undefined };
-  }
 
   if (!/^postgres(ql)?:\/\//i.test(raw)) {
     throw codedError(
@@ -171,7 +158,7 @@ export function isRunnableDbType(type) {
 
 /**
  * 按类型创建方言实例（同步）。
- * 只有 SQLite 能同步创建：它的驱动是 Node 内置、同步 API。
+ * 没有同步方言：PostgreSQL 的驱动是异步的，必须走 createDialectAsync / openStoreAsync。
  * PostgreSQL 要动态 import 第三方驱动，请用 createDialectAsync()。
  *
  * @param {object} options parseDbConfig() 的返回值，或直接给 { type, database }
@@ -179,8 +166,6 @@ export function isRunnableDbType(type) {
  */
 export function createDialect(options = {}) {
   const type = normalizeDbType(options.type);
-
-  if (type === 'sqlite') return sqlite.create({ database: options.database, readOnly: options.readOnly });
 
   if (DIALECT_MODULES[type]) {
     throw codedError(
@@ -192,7 +177,7 @@ export function createDialect(options = {}) {
   if (PLANNED_DB_TYPES.includes(type)) {
     throw codedError(
       'UNSUPPORTED_DB_TYPE',
-      `尚未实现 ${type} 方言：请新增 db/dialects/${type}.mjs。当前支持 sqlite / postgres。`,
+      `尚未实现 ${type} 方言：请新增 db/dialects/${type}.mjs。当前支持 postgres。`,
       501,
     );
   }
@@ -209,12 +194,10 @@ export function createDialect(options = {}) {
  */
 export async function createDialectAsync(options = {}) {
   const type = normalizeDbType(options.type);
-  if (type === 'sqlite') return createDialect(options);
-
   if (PLANNED_DB_TYPES.includes(type)) {
     throw codedError(
       'UNSUPPORTED_DB_TYPE',
-      `尚未实现 ${type} 方言：请新增 db/dialects/${type}.mjs。当前支持 sqlite / postgres。`,
+      `尚未实现 ${type} 方言：请新增 db/dialects/${type}.mjs。当前支持 postgres。`,
       501,
     );
   }
@@ -238,8 +221,8 @@ export async function createDialectAsync(options = {}) {
 /**
  * 按类型创建「同步外观」的方言实例。
  *
- * SQLite 直接返回同步实现；PostgreSQL 通过工作线程桥接
- * （见 dialects/sync-bridge.mjs），让 db/*.mjs 的同步写法在三种库上都能用。
+ * PostgreSQL 通过工作线程桥接（见 dialects/sync-bridge.mjs），
+ * 让 db/*.mjs 的同步写法不需要改成 async。
  *
  * 与 createDialectAsync 的区别：
  *   · 本函数返回的实例，prepare().get/all/run 与 transaction 都是同步的；
@@ -250,7 +233,6 @@ export async function createDialectAsync(options = {}) {
  */
 export async function createSyncDialect(options = {}) {
   const type = normalizeDbType(options.type);
-  if (type === 'sqlite') return createDialect(options);
   if (DIALECT_MODULES[type]) {
     const { createSyncBridge } = await import('./dialects/sync-bridge.mjs');
     return createSyncBridge({ ...options, type });

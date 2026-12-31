@@ -18,11 +18,9 @@ import { createDialect, createDialectAsync, createSyncDialect, parseDbConfig } f
 import { schemaStatements, findReservedWords } from './schema-translate.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PACKAGE_ROOT = path.dirname(path.dirname(HERE));
 const SCHEMA_PATH = path.join(HERE, 'schema.sql');
 
 /** 默认数据库文件：center/data/center.db */
-export const DEFAULT_DB_PATH = path.join(PACKAGE_ROOT, 'data', 'center.db');
 
 // reset() 按依赖倒序删表；表名硬编码以避免解析 SQL 文本。
 const TABLES = [
@@ -94,7 +92,7 @@ function applyFeatures(db, columns) {
 /**
  * 补齐旧库缺失的列（T1 → T2 增量）。仅新增可空列，不改动已有数据。
  * schema.sql 仍是唯一建表来源，这里只处理已存在的安全阀。
- * 同步版本：SQLite 专用（驱动是同步 API）。
+ * 同步版本：PG 走 sync-bridge 时用。
  */
 function ensureColumn(db, table, column, definition) {
   const columns = db.listColumns(table);
@@ -191,10 +189,6 @@ async function ensureClaimLeaseColumnsAsync(db) {
 /** 把「改 CHECK 约束取值」抽成一个动作：三库行为不同，由方言自己实现。 */
 function ensureCheckValues(db, table, column, values, label) {
   if (db.checkConstraintHas(table, column, values)) return;
-  if (db.type === 'sqlite') {
-    db.replaceCheckConstraint(table, column, values);
-    return;
-  }
   // PG：先删旧约束再加新的。
   const existing = db.findCheckConstraint(table, column);
   if (existing) db.dropCheckConstraint(table, existing);
@@ -252,7 +246,6 @@ const ACTOR_TYPE_COLUMNS = [
 /**
  * impact_items 并入契约来源：change_id 允许为空，并新增 source_type/source_id。
  *
- * SQLite 无法直接放宽 NOT NULL，只能重建表；PostgreSQL 用 ALTER TABLE 就够。
  * 注意：重建必须保留 target_id——漏掉它会让登记影响项直接报错，且历史数据不可恢复。
  */
 function ensureImpactSourceColumns(db) {
@@ -328,7 +321,7 @@ async function ensureImpactSourceColumnsAsync(db) {
  * 授权码内部 ID 统一前缀：历史库里 credential_id 形如 cred_xxx，现统一为 sap_xxx。
  * 同步改写 definition_events.object_id（object_type='credential'），保证事件仍能对回凭据。
  * 幂等：只处理仍以 cred_ 开头的行；改前缀后若撞主键则追加序号，保持唯一。
- * 同步版本：SQLite 专用。
+ * 同步版本：PG 走 sync-bridge 时用。
  */
 function ensureCredentialIdPrefix(db) {
   const tables = db.listTables();
@@ -412,7 +405,7 @@ function ensureClaimLeaseColumns(db) {
       .run(new Date().toISOString(), row.task_id, keep.claim_id);
   }
 
-  // 唯一索引：SQLite / PG 支持部分索引；MySQL 不支持，靠 db/claims.mjs 在事务里兜唯一性。
+  // 唯一索引：用部分索引保证「每个任务只有一条 active owner 认领」。
   db.defineIndex(`CREATE UNIQUE INDEX uq_claims_active_owner
     ON claims (task_id) WHERE status = 'active' AND role = 'owner'`);
 }
@@ -423,9 +416,8 @@ function ensureImpactSourceColumnsLegacy(db) {
 }
 
 /**
- * 执行建表迁移（同步路径，仅 SQLite）。
- * SQLite 的驱动是同步 API，迁移可以一次跑完，因此 openStore() 能保持同步。
- * @param {object} db SQLite 方言实例
+ * 执行建表迁移（同步路径）：PostgreSQL 通过 sync-bridge 提供同步外观，也走这里。
+ * @param {object} db 同步外观的方言实例（openStoreAsync 返回的那个）
  * @returns {object} 同一个 db
  */
 export function migrateSync(db, options = {}) {
@@ -448,8 +440,7 @@ export function migrateSync(db, options = {}) {
   // 1) 建表：schema.sql 翻译成目标库 DDL 后逐条执行（逐条执行才能定位到具体哪条失败）。
   for (const statement of schemaStatements(schema, handle.type)) {
     // 索引走 defineIndex：MySQL 没有 CREATE INDEX IF NOT EXISTS，由方言先查再建。
-    // SQLite 的实现是同步的，所以这里不需要 await。
-    if (/^\s*CREATE\s+(UNIQUE\s+)?INDEX\b/i.test(statement)) handle.defineIndex(statement);
+       if (/^\s*CREATE\s+(UNIQUE\s+)?INDEX\b/i.test(statement)) handle.defineIndex(statement);
     else handle.exec(statement);
   }
 
@@ -527,7 +518,7 @@ export function migrateSync(db, options = {}) {
   ensureColumn(handle, 'actors', 'org', 'TEXT');
   // 授权码明文：管理员需要随时查看并复制给成员（内网自用）。
   ensureColumn(handle, 'actor_credentials', 'token_plain', 'TEXT');
-  handle.defineIndex('CREATE UNIQUE INDEX uq_actors_username ON actors (username) WHERE username IS NOT NULL');
+  handle.defineIndex('CREATE UNIQUE INDEX uq_actors_username ON actors (username) WHERE username IS NOT NULL');
   // LLM 多模型（P16）：建表语句在 schema.sql 里（唯一建表来源）。
   // 旧库没有这张表时，上面的 schema 迁移已经建好了；这里只补索引。
   handle.defineIndex('CREATE INDEX idx_llm_models_default ON llm_models (is_default)');
@@ -566,15 +557,14 @@ export function migrateSync(db, options = {}) {
 
 /**
  * 执行建表迁移；可重复执行（IF NOT EXISTS）。
- * SQLite 走同步路径（openStore 能保持同步）；PostgreSQL 走异步路径。
  * @param {object} db 方言实例（openStore / openStoreAsync 返回的那个）
  * @returns {Promise<object>} 同一个 db
  */
 export async function migrate(db = null, options = {}) {
   const handle = db ?? (await openStoreAsync());
-  // SQLite 与「同步桥接」的 PG 都走同步路径：
-  // 桥接实例的 prepare/get/all/run 与 listColumns 都是同步的，和 SQLite 形状一致。
-  if (handle.type === 'sqlite' || handle.bridged) {
+  // 「同步桥接」的 PG 走同步路径：
+  // 桥接实例的 prepare/get/all/run 与 listColumns 都是同步的。
+  if (handle.bridged) {
     migrateSync(handle, options);
     return handle;
   }
@@ -652,7 +642,7 @@ export async function migrate(db = null, options = {}) {
   await ensure('actors', 'password_hash', 'TEXT');
   await ensure('actors', 'org', 'TEXT');
   await ensure('actor_credentials', 'token_plain', 'TEXT');
-  await handle.defineIndex('CREATE UNIQUE INDEX uq_actors_username ON actors (username) WHERE username IS NOT NULL');
+  await handle.defineIndex('CREATE UNIQUE INDEX uq_actors_username ON actors (username) WHERE username IS NOT NULL');
   // LLM 多模型：建表语句在 schema.sql 里（唯一建表来源），这里只补索引。
   await handle.defineIndex('CREATE INDEX idx_llm_models_default ON llm_models (is_default)');
   await ensure('submissions', 'external_fact_ids', "TEXT NOT NULL DEFAULT '[]'");
@@ -687,30 +677,6 @@ export async function migrate(db = null, options = {}) {
 }
 
 /**
- * 打开数据库（同步）。
- * 只有 SQLite 能同步打开；PostgreSQL 请用 openStoreAsync。
- *
- * 返回方言外观对象：向上暴露 prepare / exec / close / type / dialect / raw / transaction，
- * 因此现有 db/*.mjs 的调用方式不需要改动。
- *
- * @param {string} [dbPath] 文件路径或连接串
- * @param {{type?: string, readOnly?: boolean, migrate?: boolean}} [options]
- * @returns {object} 方言外观对象
- */
-export function openStore(dbPath = DEFAULT_DB_PATH, options = {}) {
-  // 允许直接传配置对象（config.db），也允许传路径 + options。
-  const config = typeof dbPath === 'object' && dbPath !== null
-    ? { ...dbPath, type: dbPath.type ?? options.type }
-    : parseDbConfig(dbPath, options);
-  const dialect = createDialect({ ...config, readOnly: options.readOnly });
-  dialect.dialect = dialect;
-  dialect.migrationLog = [];
-  // SQLite 的迁移是同步的，直接跑完再返回；其它方言请用 openStoreAsync。
-  if (!options.readOnly && options.migrate !== false) migrateSync(dialect);
-  return dialect;
-}
-
-/**
  * 打开数据库（异步，推荐）。
  * PostgreSQL 需要异步加载驱动与连接，服务启动一律走这里。
  * 迁移在返回前完成，因此拿到实例就可以直接查询。
@@ -720,10 +686,10 @@ export function openStore(dbPath = DEFAULT_DB_PATH, options = {}) {
  * @returns {Promise<object>} 方言外观对象
  */
 /**
- * 测试模式：设置了 SAP_TEST_PG_URL 时，把 `os.tmpdir()` 下的「临时 SQLite 文件路径」
+ * 测试模式：设置了 SAP_TEST_PG_URL 时，把 `os.tmpdir()` 下的临时路径
  * 映射成 PostgreSQL 的隔离 schema（每次 DROP + CREATE 同名 schema）。
  *
- * 目的：让全量测试跑在真实 PostgreSQL 上，而不是只验 SQLite。SQLite 全绿不代表 PG 正确：
+ * 目的：让全量测试跑在真实 PostgreSQL 上。只在小库上验过不代表 PG 正确：
  * 方言转换、布尔类型、CHECK 约束命名这几处都只在真实 PG 上暴露过问题（见 docs/数据库适配层.md §4）。
  *
  * 生产路径不受影响：不设该变量时行为与从前完全一致。
@@ -768,7 +734,7 @@ async function openTestSchema(target) {
   return dialect;
 }
 
-export async function openStoreAsync(dbPath = DEFAULT_DB_PATH, options = {}) {
+export async function openStoreAsync(dbPath, options = {}) {
   const testSchema = await openTestSchema(dbPath);
   if (testSchema) return testSchema;
   const config = typeof dbPath === 'object' && dbPath !== null

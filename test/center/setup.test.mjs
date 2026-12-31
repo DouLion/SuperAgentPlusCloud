@@ -98,7 +98,7 @@ test('initSetup：写入数据库，端口与库路径仍来自环境变量', as
   );
   assert.equal(status.initialized, true);
   assert.equal(status.port, 8787);
-  assert.equal(status.db_type, 'sqlite');
+  assert.equal(status.db_type, 'postgres');
   // 没传的键保留原值（配置在库里，不会重置）
   assert.equal(readSettings(db)['llm.model'], 'm3');
 });
@@ -135,7 +135,7 @@ test('校验：非法值抛 400 + code', async () => {
   }
 });
 
-test('方言：postgres 可保存；同步 openStore 只放行 sqlite', async () => {
+test('方言：只支持 postgres', async () => {
   // 类型可以保存（配置层不限制），实际连接由 openStoreAsync 负责。
   const status = initSetup({ db: { type: 'postgres', path: 'pg-placeholder' } }, process.env, db);
   assert.equal(status.db_type, 'sqlite');

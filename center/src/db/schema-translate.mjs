@@ -12,7 +12,7 @@
 //   · 不改表名、列名、约束名。改名会让数据无法互导，也会让历史库对不上。
 //   · 不把 TEXT 改成 VARCHAR。VARCHAR 的长度限制会静默截断数据。
 //
-// 部署只跑 PostgreSQL（见 decision dmem_450ce83c）；SQLite 仍是「源语法」与本地/测试载体。
+// 部署只跑 PostgreSQL（见 decision dmem_450ce83c）。
 // MySQL 方言已下线，相关分支一并删除。
 
 import { splitSql } from './sql-rewrite.mjs';
@@ -102,8 +102,6 @@ export function translateStatement(statement, dialect = 'postgres') {
   const raw = stripComments(statement).trim();
   if (!raw) return null;
   const target = String(dialect || 'postgres').toLowerCase();
-  // SQLite 是源方言：原样返回，不翻译（本地库与测试仍用它）。
-  if (target === 'sqlite') return raw;
   // 整条语句里出现 SQLite 专有指令就丢弃。
   // 注意不能只匹配开头：语句可能带着前导注释，或者一条语句里混了 PRAGMA。
   if (SQLITE_ONLY_STATEMENT.test(raw) || /\bPRAGMA\b/i.test(raw)) return null;
@@ -123,11 +121,6 @@ export function translateStatement(statement, dialect = 'postgres') {
  */
 export function translateSchema(schema, dialect = 'postgres') {
   const target = String(dialect || 'postgres').toLowerCase();
-  if (target === 'sqlite') {
-    const statements = splitStatements(schema);
-    return { sql: String(schema ?? ''), statements, skipped: 0 };
-  }
-
   const raw = splitStatements(schema);
 
   const statements = [];

@@ -342,7 +342,7 @@ test('Review List：SLA 只对 awaiting 生效，24 小时为边界', async () =
   const recent = seedAwaiting(db, project.project_id, itemId, actor, {
     submitted_at: new Date(Date.now() - 23 * 3_600_000).toISOString(),
   });
-  // 截断到整秒：SQLite datetime() 计算 sla_deadline 会丢掉毫秒，避免边界断言抖动。
+  // 截断到整秒：避免 datetime 计算 sla_deadline 时毫秒边界抖动。
   const overdueAt = new Date(
     Math.floor((Date.now() - 25 * 3_600_000) / 1000) * 1000,
   ).toISOString();

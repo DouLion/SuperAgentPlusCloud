@@ -43,7 +43,7 @@ test('migrate 幂等：重复执行不报错且表齐全', async () => {
 
   const rows = db
     .prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      SELECT tablename AS name FROM pg_catalog.pg_tables WHERE schemaname = current_schema() ORDER BY tablename,
     )
     .all();
   const names = rows.map((row) => row.name);

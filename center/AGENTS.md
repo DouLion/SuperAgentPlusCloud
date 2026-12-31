@@ -13,8 +13,8 @@
     HTTP 与 HTTPS（`src/http/connection-server.mjs` 按首字节分流），
     浏览器用 `https://HOST:8787`，本机脚本继续用 `http://127.0.0.1:8787`。
     证书由 mkcert 生成，见 `docs/HTTPS与录音.md`。
-  - `SAP_CENTER_DB` 是 SQLite 文件路径或 PostgreSQL 连接串
-    （`postgres://user:pass@host:5432/db`）；MySQL 方言已下线（PG 能支撑后续 RAG 向量检索）。
+  - `SAP_CENTER_DB` 必须是 PostgreSQL 连接串（`postgres://user:pass@host:5432/db`）；
+    SQLite 与 MySQL 方言均已下线（PG 能支撑后续 RAG 向量检索）。
     `SAP_CENTER_DB_TYPE` 只在连接串无法推断类型时才需要。方言架构见 `docs/数据库适配层.md`。
   - 其余全部在数据库 `settings` 表：读写走 `src/db/settings.mjs`，界面在「平台设置 → 运行配置」，
     HTTP 是 `GET/PATCH /settings`。加配置项先往 `SETTING_DEFAULTS` 里登记。
@@ -84,14 +84,17 @@ npm test
 
 # 数据库相关（需要外部库时）
 npm run db:doctor            # 连库、建表、读写与事务回滚（跟 SAP_CENTER_DB 走）
-npm run db:smoke             # SQLite 业务冒烟（31 步）
-npm run db:smoke -- all      # 两库业务冒烟（SQLite + PG，需 PG 容器已启动）
+npm run db:smoke             # PG 业务冒烟（31 步，需 sap-postgres 容器已启动）
+npm test                     # SQLite 已下线；全量测试跑在 PG 上（见 test/center/setup-env-pg.mjs）
 ```
 
 - 用 `node:test` + `node:assert/strict`。
-- 测试库必须落在 `os.tmpdir()`，`after()` 里关闭连接并删除文件。
+- 测试库用 `os.tmpdir()` 下的临时路径命名，`openStoreAsync` 会映射成 PG 隔离 schema；`after()` 里 `db.close()` 即清理。
 - 每层新增功能配一个同名测试文件；不要依赖真实 `data/center.db`。
-- `../test/center/db-smoke.mjs` 需要外部数据库，因此**不进默认 `npm test`**；改方言后手动跑一次两库冒烟。
+- `../test/center/db-smoke.mjs` 需要外部数据库，因此**不进默认 `npm test`**；改方言后手动跑一次 `npm run db:smoke`。
+- 全量测试默认跑在真实 PostgreSQL 上：`test/center/setup-env-pg.mjs` 设 `SAP_TEST_PG_URL`，
+  `openStoreAsync` 把 `os.tmpdir()` 下的路径映射成 `sap_test` 里的隔离 schema。
+  想跑纯 SQLite 语义（现已无此方言）或换库：`$env:SAP_TEST_PG_URL = "postgres://…"; npm run test:pg`。
 - 方言层的纯函数（`sql-rewrite.mjs` / `schema-translate.mjs`）由 `../test/center/dialect.test.mjs` 覆盖，改这两层必须同步更新该测试。
 
 ## 禁止事项

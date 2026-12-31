@@ -75,8 +75,8 @@ if (!payload || typeof payload !== 'object' || !payload.tables || typeof payload
   console.error('导入文件缺少 tables 字段，或结构不正确');
   process.exit(1);
 }
-if (payload.dialect && payload.dialect !== 'sqlite') {
-  console.error(`暂不支持从 ${payload.dialect} 导入；本脚本面向 SQLite 导出文件`);
+if (payload.dialect && payload.dialect !== 'postgres') {
+// 只支持 PostgreSQL 导出文件。
   process.exit(1);
 }
 
@@ -118,7 +118,7 @@ if (args.dryRun) {
   process.exit(0);
 }
 
-const db = await openStoreAsync(targetPath, { type: 'sqlite' });
+const db = await openStoreAsync(targetPath);
 try {
   db.exec('PRAGMA foreign_keys = OFF');
   db.transaction(() => {

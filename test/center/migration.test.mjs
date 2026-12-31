@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { openStoreAsync } from '../../center/src/store.mjs';
 
 function tmpDb(name) {
@@ -90,7 +89,7 @@ test('旧库升级：重建 impact_items 时保留 target_id 与历史数据', a
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM impact_items').get().n, 2);
 
     const index = db.prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_impact_items_source'",
+      SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_impact_items_source',
     ).get();
     assert.ok(index, '依赖新列的索引应在补列之后创建');
   } finally {

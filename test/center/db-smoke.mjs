@@ -34,10 +34,9 @@ const PG_URL = process.env.SAP_SMOKE_PG_URL ?? 'postgres://sap:sap@127.0.0.1:543
 
 const targets = process.argv[2] === 'all'
   ? [
-      { name: 'sqlite', config: { type: 'sqlite', database: path.join(os.tmpdir(), `smoke-${process.pid}.db`) } },
-      { name: 'postgres', config: { type: 'postgres', connectionString: PG_URL } },
+            { name: 'postgres', config: { type: 'postgres', connectionString: PG_URL } },
     ]
-  : [{ name: 'sqlite', config: { type: 'sqlite', database: path.join(os.tmpdir(), `smoke-${process.pid}.db`) } }];
+  : [{ name: 'postgres', config: { type: 'postgres', connectionString: PG_URL } }];
 
 const results = [];
 
@@ -167,10 +166,7 @@ for (const target of targets) {
 }
 
 for (const target of targets) {
-  if (target.name === 'sqlite' && target.config.database) {
-    try { fs.rmSync(target.config.database, { force: true }); } catch { /* 忽略 */ }
   }
-}
 
 const failed = results.filter((one) => !one.ok);
 console.log(`\n${results.length - failed.length}/${results.length} 个库通过`);

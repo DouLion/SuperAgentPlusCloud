@@ -117,7 +117,8 @@ export function listPrefs(db, actorId) {
 export function isEnabled(db, actorId, kind) {
   const row = db.prepare('SELECT enabled FROM notification_prefs WHERE actor_id = ? AND kind = ?')
     .get(actorId, kind);
-  return row === undefined ? true : Number(row.enabled) === 1;
+  // PG 上无行时 .get() 返回 null（SQLite 返回 undefined），两者都要当「未设置」。
+  return row ? Number(row.enabled) === 1 : true;
 }
 
 /** 批量更新偏好；只接受已知类型。 */

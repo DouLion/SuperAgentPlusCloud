@@ -53,7 +53,7 @@
 | **材料接入** | 会议纪要/文档导入 → 提取需求、约定、决定草稿（强制出处）→ 人采纳 |
 | **运行保障** | 通知与偏好、备份与校验、健康检查、卡住任务识别、outbox 订阅与签名投递 |
 | **外部工具** | Git/CI 只读事实摄入，作为提交证据与任务关联，不改任务状态 |
-| **数据可迁移** | 数据库方言层（当前 SQLite）、整库导出/导入、DDL 草案 |
+| **数据可迁移** | PostgreSQL 存储（pgvector 可支撑 RAG）、整库导出/导入 |
 | **P0 产品表面** | Today 今日聚合、Inbox 统一待办、全局搜索、Quick Change 低影响快速通道、Actor picker、`sap.project.json` 工作区清单 |
 | **P1 评审与记忆** | Review Workspace（三栏、commit patch、逐条检查、评论）、Memory Panel（分层 registry、项目记忆健康、缺口跳转）、Center MCP（16 个 Agent 工具） |
 | **P2 评审列表与跨项目** | Review List（提交维度、5 状态、SLA）、跨项目 Today/Inbox、Memory 缺口深链高亮 |
@@ -108,7 +108,7 @@ npm run memory:validate  # 校验分层记忆 registry
 npm run memory:render    # 重新生成分层表（层数可 5/7/9 或更多）
 ```
 
-首次启动无需配置：默认 SQLite、端口 8787。打开 `/sap-cloud/setup` 可完成初始化；模型可在设置页填入，未配置时 AI 功能返回 503，核心链不受影响。
+首次启动需设置 `SAP_CENTER_DB`（PostgreSQL 连接串），端口 8787。打开 `/sap-cloud/setup` 可完成初始化；模型可在设置页填入，未配置时 AI 功能返回 503，核心链不受影响。
 
 Center 的项目记录与本地 `AGENTS.md` 分离：Center 只保存项目元数据，本地仓库初始化时用 `npm run init:project` 生成 `AGENTS.md`；已有文件不会被覆盖。分层结构由 `center/src/db/memory-layers.json` 驱动，层数不写死。
 
@@ -120,7 +120,7 @@ docs/templates/  新项目基线模板（含 AGENTS.md 公共记忆维护原则�
 tools/   项目初始化与记忆入口工具（原 scripts/）
 test/    测试，按模块分 center / client / mcp-center 三个二级目录
 mcp-center/ 零依赖 stdio MCP server（Agent 接入 Center）
-center/    中心服务（HTTP + SQLite，零第三方依赖）
+center/    中心服务（HTTP + PostgreSQL，运行时依赖只有 pg）
 client/    命令行客户端（只与 Center 交互）
 web/       面板（Vue 3 + Element Plus，构建产物由 Center 托管）
 logo.svg / logo.png / logo.ico / logo-preview.png   标识资源
