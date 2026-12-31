@@ -167,7 +167,7 @@ services:
         - CMD
         - node
         - "-e"
-        - 'Promise.all([fetch("http://127.0.0.1:"+(process.env.SAP_CENTER_PORT||8787)+"/sap-cloud/api/healthz"),fetch("http://127.0.0.1:8788/healthz")]).then(([a,b])=>process.exit(a.ok&&b.ok?0:1)).catch(()=>process.exit(1))'
+        - 'Promise.all([fetch("http://127.0.0.1:"+(process.env.SAP_CENTER_PORT||8787)+"/sap-cloud/api/healthz"),fetch("http://127.0.0.1:8788/sap-cloud/healthz")]).then(([a,b])=>process.exit(a.ok&&b.ok?0:1)).catch(()=>process.exit(1))'
       interval: 30s
       timeout: 10s
       retries: 5

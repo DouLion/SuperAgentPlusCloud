@@ -3698,10 +3698,15 @@ export function startHttp(options = {}) {
     res.end(body);
   };
 
+  // 统一挂在 /sap-cloud/ 前缀下：以后加反向代理（按路径转发）时好配，
+  // 也和 Center 的 /sap-cloud/api/... 保持同一命名习惯（只是它没有 /api）。
+  const base = '/sap-cloud';
+
   const server = createHttpServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
 
-    if (req.method === 'GET' && url.pathname === '/healthz') {
+    // 存活探针：/sap-cloud/healthz 是正式路径；/healthz 保留给旧 healthcheck/脚本兼容
+    if (req.method === 'GET' && (url.pathname === `${base}/healthz` || url.pathname === '/healthz')) {
       sendJson(res, 200, {
         ok: true,
         transport: 'http',
@@ -3713,30 +3718,30 @@ export function startHttp(options = {}) {
 
     // 工具元信息（含 write 标记与一句话摘要）：给 Center 的接入指引页用。
     // Center 不 import 这个文件，而是走 HTTP 调这里（依赖方向：mcp-center → Center）。
-    if (req.method === 'GET' && url.pathname === '/tools') {
+    if (req.method === 'GET' && url.pathname === `${base}/tools`) {
       sendJson(res, 200, { tools: listToolMeta() });
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/mcp') {
+    if (req.method === 'GET' && url.pathname === `${base}/mcp`) {
       sendJson(res, 200, {
         name: SERVER_NAME,
         version: SERVER_VERSION,
         transport: 'streamable-http',
         protocol: MCP_PROTOCOL_VERSION,
-        endpoint: `${url.origin}/mcp`,
+        endpoint: `${url.origin}${base}/mcp`,
         tool_count: activeTools.length,
-        how: 'POST 一条 JSON-RPC（initialize → tools/list → tools/call）到 /mcp',
+        how: 'POST 一条 JSON-RPC（initialize → tools/list → tools/call）到上面这个端点',
         auth: 'Authorization: Bearer <Center 授权码>',
       });
       return;
     }
 
-    if (req.method !== 'POST' || url.pathname !== '/mcp') {
+    if (req.method !== 'POST' || url.pathname !== `${base}/mcp`) {
       sendJson(res, 404, {
         ok: false,
         code: 'NOT_FOUND',
-        error: `未知路径：${req.method ?? '?'} ${url.pathname}`,
+        error: `未知路径：${req.method ?? '?'} ${url.pathname}（MCP 端点是 POST ${base}/mcp）`,
       });
       return;
     }

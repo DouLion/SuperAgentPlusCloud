@@ -9,13 +9,13 @@
 
 const GUIDE_VERSION = '2026-12-31';
 
-/** mcp-center 的 HTTP 端点：独立端口 8788，不走 Center 的 8787。 */
+/** mcp-center 的 HTTP 端点：独立端口 8788，统一挂在 /sap-cloud/ 下。 */
 function mcpEndpoint(baseUrl) {
   try {
     const url = new URL(baseUrl);
-    return `http://${url.hostname}:8788/mcp`;
+    return `http://${url.hostname}:8788/sap-cloud/mcp`;
   } catch {
-    return 'http://<host>:8788/mcp';
+    return 'http://<host>:8788/sap-cloud/mcp';
   }
 }
 
@@ -115,7 +115,7 @@ function humanGuide() {
 async function toolGuide() {
   let tools = [];
   try {
-    const response = await fetch(`${mcpInternalBase()}/tools`, {
+    const response = await fetch(`${mcpInternalBase()}/sap-cloud/tools`, {
       signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
         ? AbortSignal.timeout(3000)
         : undefined,
