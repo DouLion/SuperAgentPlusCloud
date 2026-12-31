@@ -25,3 +25,16 @@ functions:
   - web/src/components/AutomationPanel.vue
   changelog:
   - 2026-12-28 新增：Center 自动化任务表与运行记录、rrule 子集、后台调度循环、HTTP 接口与平台/项目两侧页面
+- name: L4 领域知识跨项目可见
+  type: feature
+  status: active
+  summary: 行业/团队级领域知识跨项目只读可见，project_id 只作归属
+  entry: center/src/db/domain-knowledge.mjs
+  endpoints:
+  - GET /sap-cloud/api/domain-knowledge-objects
+  design:
+  - 可见性由 scope 决定，project_id 只作归属；industry/team 写入默认归平台侧 prj_platform
+  files:
+  - center/src/db/domain-knowledge.mjs
+  changelog:
+  - 2026-12-31 从 project_id 强制隔离改为按 scope 决定可见性，并迁移存量
