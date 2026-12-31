@@ -325,11 +325,17 @@ export function searchDomainKnowledge(db, query = {}) {
   const limit = Math.min(Number(pick(query, 'limit')) || 20, 50);
   if (!q) return listDomainKnowledge(db, { ...query, limit });
 
-  const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-  const params = [like, like, like];
-  let sql = `SELECT * FROM domain_knowledge
-    WHERE status = 'active'
-      AND (topic LIKE ? ESCAPE '\\' OR statement LIKE ? ESCAPE '\\' OR rationale LIKE ? ESCAPE '\\')`;
+  // 多词查询：按空白拆词，每个词都要命中（AND）。
+  // 中文用户习惯一次敲几个词（「data 目录契约 时间后缀」），整串 LIKE 会把它们
+  // 拼成一个不存在的长串，永远搜不到——这是实测踩过的坑。
+  const terms = q.split(/\s+/).filter(Boolean).slice(0, 8);
+  const params = [];
+  let sql = `SELECT * FROM domain_knowledge WHERE status = 'active'`;
+  for (const term of terms) {
+    const like = `%${term.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    sql += ` AND (topic LIKE ? ESCAPE '\\' OR statement LIKE ? ESCAPE '\\' OR rationale LIKE ? ESCAPE '\\')`;
+    params.push(like, like, like);
+  }
   if (projectId) {
     sql += ` AND (project_id = ? OR ${SHARED_SCOPE_FILTER})`;
     params.push(projectId);
