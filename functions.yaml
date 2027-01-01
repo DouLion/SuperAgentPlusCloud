@@ -93,3 +93,32 @@ functions:
   - mcp-center/server.mjs
   changelog:
   - 2026-12-31 从 Center 内置 /mcp 迁到 mcp-center；容器 PM2 化
+- name: 成员对话记忆与偏好注入
+  type: feature
+  status: active
+  summary: 对话落库（原话/最终回答+时间戳）；每日04:00分析生成成员画像并注入对话
+  entry: center/src/db/member-memory.mjs
+  design:
+  - 信息去重：画像每日一版、可过时；注入标注自动学习
+  files:
+  - center/src/ai/agent-session.mjs
+  changelog:
+  - 2026-01-01 成员域对话记录+每日分析+注入
+- name: 页面设计规范能力
+  type: feature
+  status: active
+  summary: 设计规范入领域知识(17条)；tokens提取与一致性检查(off-system/off-scale)
+  entry: center/src/design/extract.mjs
+  files:
+  - center/bin/seed-design-knowledge.mjs
+  changelog:
+  - 2026-01-01 第一版：seed + 提取器 + 一致性检查
+- name: 工具失败反思与自我改进
+  type: feature
+  status: active
+  summary: 工具失败→结构化反思回灌→重试→失败沉淀 ai_suggestions(tool_reflection)
+  entry: center/src/ai/tool-loop.mjs
+  files:
+  - center/src/ai/tool-reflection.mjs
+  changelog:
+  - 2026-01-01 第一版：反思/防重复/上限/脱敏沉淀
