@@ -9,6 +9,8 @@
 // - 落库失败不影响对话主流程：写库失败返回 ok:false，调用方也不得不兜底。
 // - 历史会话不回填：只保证新消息进库。
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { codedError, decodeJson, encodeJson, newId, nowIso } from './json.mjs';
 
 /** 允许入库的对话角色。 */
@@ -89,6 +91,116 @@ export function listMemberChatMessages(db, { since = '', until = '', limit = 200
        ORDER BY created_at ASC LIMIT ?`,
     )
     .all(...params, Number(limit) || 2000);
+}
+
+/**
+ * 历史会话回填：把文件里的会话消息补进 member_chat_messages。
+ *
+ * 为什么需要：早期只保证「新消息进库」，历史会话一直躺在 data/agent-sessions 的
+ * jsonl 里，画像分析看不到。这个函数只做补写，不动会话文件本身。
+ *
+ * 幂等：以 message_id 为主键，ON CONFLICT DO NOTHING（已存在的跳过）。
+ * 只取 role 为 user / assistant 且有 message_id、有内容的行；其它（system / tool
+ * 等）与空内容一律跳过，不猜。
+ *
+ * @param {object} db 数据库连接
+ * @param {string[]} dirs 会话根目录列表（每个目录下是一个会话目录：meta.json + messages.jsonl）
+ * @returns {{ scanned: number, inserted: number, skipped: number }}
+ */
+export function backfillMemberChatMessages(db, dirs = []) {
+  const roots = (Array.isArray(dirs) ? dirs : [dirs])
+    .map((one) => String(one ?? '').trim())
+    .filter(Boolean);
+  let scanned = 0;
+  let inserted = 0;
+  let skipped = 0;
+
+  for (const root of roots) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      // 目录不存在就跳过：默认目录列表里两个根通常只有一个存在
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const dir = path.join(root, entry.name);
+      const meta = readSessionMeta(dir);
+      const sessionDir = entry.name;
+      const actorId = String(meta.actor_id ?? '').trim();
+      const sessionId = String(meta.session_id ?? '').trim() || sessionDir;
+      const scopeKey = String(meta.scope_key ?? '').trim() || 'platform';
+
+      for (const line of readSessionMessages(path.join(dir, 'messages.jsonl'))) {
+        scanned += 1;
+        const role = String(line?.role ?? '');
+        const messageId = String(line?.message_id ?? '').trim();
+        // 非 user/assistant 的行（system / tool 等）与无 id、无内容的行都不入库
+        const content = typeof line?.content === 'string' ? line.content : '';
+        if (!MEMBER_MESSAGE_ROLES.includes(role) || !messageId || content === '' || !actorId) {
+          skipped += 1;
+          continue;
+        }
+        // 已存在的先跳过：recordMemberChatMessage 靠主键冲突忽略，分不出「新插」还是「撞了」，
+        // 这里先查一次，inserted 才是「这次真写进去的条数」（重复跑应为 0）
+        if (hasMemberChatMessage(db, messageId)) {
+          skipped += 1;
+          continue;
+        }
+        const result = recordMemberChatMessage(db, {
+          messageId,
+          actorId,
+          sessionId,
+          scopeKey,
+          role,
+          content,
+          createdAt: String(line?.created_at ?? '').trim() || nowIso(),
+        });
+        if (result.ok) inserted += 1;
+        else skipped += 1;
+      }
+    }
+  }
+
+  return { scanned, inserted, skipped };
+}
+
+/** 这条消息是否已经在库里（回填用它把「已存在」与「真插入」分开计数）。 */
+function hasMemberChatMessage(db, messageId) {
+  return Boolean(
+    db.prepare('SELECT 1 AS hit FROM member_chat_messages WHERE message_id = ?').get(String(messageId)),
+  );
+}
+
+/** 读会话 meta；坏了返回空对象（回填不因为一个坏目录停摆）。 */
+function readSessionMeta(dir) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 逐行读 jsonl；损坏行跳过。 */
+function readSessionMessages(file) {
+  let text = '';
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      out.push(JSON.parse(line));
+    } catch {
+      // 跳过损坏行
+    }
+  }
+  return out;
 }
 
 function rowToProfile(row) {

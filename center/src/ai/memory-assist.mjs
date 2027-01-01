@@ -1542,6 +1542,7 @@ const repositories = projectId
     if (loop.cancelled) {
       return {
         answer: '',
+        answer_full: '',
         cancelled: true,
         used_refs: [],
         sources: [],
@@ -1555,12 +1556,15 @@ const repositories = projectId
 
     const parsed = extractJson(content);
     let draft;
+    // 完整回答（不截断）：answer 只用于前端与 ai_suggestions，库里的对话记录要全文
+    let answerFull = '';
     if (scope === 'platform') {
       // 平台侧不校验项目引用（本来就没有项目），但也不给编造的引用
+      answerFull = typeof parsed?.answer === 'string' && parsed.answer.trim() !== ''
+        ? parsed.answer.trim()
+        : content;
       draft = {
-        answer: typeof parsed?.answer === 'string' && parsed.answer.trim() !== ''
-          ? parsed.answer.trim().slice(0, 4000)
-          : content.slice(0, 4000),
+        answer: answerFull.slice(0, 4000),
         used_refs: [],
         sources: [],
       };
@@ -1568,6 +1572,8 @@ const repositories = projectId
       && typeof parsed.answer === 'string' && parsed.answer.trim() !== '') {
       try {
         draft = normalizeChat(db, parsed, items, projectId);
+        // normalizeChat 会把 answer 裁到 4000（给前端用），全文从模型原文取
+        answerFull = parsed.answer.trim();
       } catch (error) {
         createAiSuggestion(db, {
           project_id: suggestionProjectId,
@@ -1580,6 +1586,7 @@ const repositories = projectId
       }
     } else {
       // 模型没有按 JSON 回复：保留纯文本答案，但不给无法核实的引用
+      answerFull = content;
       draft = { answer: content.slice(0, 4000), used_refs: [], sources: [] };
     }
 
@@ -1600,6 +1607,8 @@ const repositories = projectId
     });
     return {
       answer: draft.answer,
+      // 未截断全文：库里的对话记录与 ai_suggestions 之外的用途用它，前端仍看 answer
+      answer_full: answerFull,
       used_refs: draft.used_refs,
       sources: draft.sources,
       context,

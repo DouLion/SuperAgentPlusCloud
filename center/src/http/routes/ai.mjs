@@ -5,6 +5,8 @@ import { aiConfigured, llmConfig } from '../../config.mjs';
 import { getRequirement } from '../../db/requirements.mjs';
 import { getTrunkChange } from '../../db/changes.mjs';
 import { listAiSuggestions } from '../../db/ai.mjs';
+import { recordMemberChatMessage } from '../../db/member-memory.mjs';
+import { newId, nowIso } from '../../db/json.mjs';
 import {
   proposeTasks,
   suggestAssessment,
@@ -38,6 +40,53 @@ import { actorIdForRequest } from '../../protocol/idempotency.mjs';
 /** 构造 404 响应。 */
 function notFound(label, id) {
   return { status: 404, body: { ok: false, error: `${label}不存在：${id}` } };
+}
+
+/** 记忆问答入口固定的会话标识：这个入口没有文件会话，用稳定名字让记录能按入口对上。 */
+const MEMORY_CHAT_SESSION_ID = 'memory-chat';
+
+/**
+ * 把一次记忆问答的两条消息落库（成员原话 + AI 完整回答）。
+ *
+ * 为什么写在路由里而不是 chatWithMemory 里：后者还被「问问」会话与自动化任务复用，
+ * 在里面记会把同一条消息写两遍。落库失败不影响返回——它只是画像分析的数据源。
+ */
+function recordMemoryChatMessages(db, { body, result, actorId }) {
+  try {
+    const actor = String(actorId ?? '').trim() || 'legacy';
+    const scopeKey = String(body?.project_id ?? body?.projectId ?? '').trim() || 'platform';
+    const createdAt = nowIso();
+    const sessionId = MEMORY_CHAT_SESSION_ID;
+    const messages = Array.isArray(body?.messages) ? body.messages : [];
+    const lastUser = [...messages].reverse().find((one) => one && one.role === 'user');
+    if (lastUser) {
+      recordMemberChatMessage(db, {
+        messageId: newId('amsg'),
+        actorId: actor,
+        sessionId,
+        scopeKey,
+        role: 'user',
+        // 原样保存，不 trim：前端传的原文就是成员的原话
+        content: typeof lastUser.content === 'string' ? lastUser.content : String(lastUser.content ?? ''),
+        createdAt,
+      });
+    }
+    // answer_full 是未截断全文（给前端的 answer 上限 4000）
+    const answer = String(result?.answer_full ?? result?.answer ?? '');
+    if (answer.trim()) {
+      recordMemberChatMessage(db, {
+        messageId: newId('amsg'),
+        actorId: actor,
+        sessionId,
+        scopeKey,
+        role: 'assistant',
+        content: answer,
+        createdAt,
+      });
+    }
+  } catch (error) {
+    console.error(`记忆问答对话记录落库失败：${error.message}`);
+  }
 }
 
 export const ROUTES = [
@@ -131,10 +180,10 @@ export const ROUTES = [
       // 把当前请求的身份透传给 MCP 工具服务：工具按当前用户的权限读取
       const token = bearerToken(req);
       const actorId = actorIdForRequest(db, req);
-      return {
-        status: 201,
-        body: await chatWithMemory(db, body ?? {}, { token: token || undefined, actorId }),
-      };
+      const result = await chatWithMemory(db, body ?? {}, { token: token || undefined, actorId });
+      // 这个入口的对话也要进成员画像的数据源（原话 + AI 完整回答）
+      recordMemoryChatMessages(db, { body: body ?? {}, result, actorId });
+      return { status: 201, body: result };
     },
   },
   /* ── AI 助手会话：文件存储（data/agent-sessions/<id>/），一人一会话，多会话互不打架 ── */
