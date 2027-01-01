@@ -1549,3 +1549,62 @@ CREATE INDEX IF NOT EXISTS idx_capabilities_execution
   ON capabilities (execution, status);
 CREATE INDEX IF NOT EXISTS idx_capabilities_scope
   ON capabilities (scope, status);
+
+-- 成员对话记录：把「问问」的每轮对话集中落一份库。
+--
+-- 为什么不只靠会话文件（data/agent-sessions/<ses_...>/messages.jsonl）：
+-- 文件是「一个会话一个目录」，只能按会话读，会话一删就没了；成员画像要按 actor
+-- 聚合过去 24 小时的**所有**会话，必须有一份能按人、按时间查的记录。
+--
+-- 边界：只记两样东西——成员的原话（原样保存，不裁剪不改写）与 AI 的最终回答。
+-- 思考过程、工具步骤、引用明细一律不入库（那是会话文件的事，也是噪声）。
+CREATE TABLE IF NOT EXISTS member_chat_messages (
+  message_id TEXT PRIMARY KEY,
+  actor_id   TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  -- 'platform' 或项目 id：与 agent-session 的 meta.scope_key 同口径
+  scope_key  TEXT NOT NULL DEFAULT 'platform',
+  role       TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+  content    TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_member_chat_messages_actor
+  ON member_chat_messages (actor_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_member_chat_messages_time
+  ON member_chat_messages (created_at);
+
+-- 成员画像：每天 04:00（北京时间）从过去 24 小时的对话里总结一次。
+-- 一个成员一个自然日一行，同一天重跑覆盖（upsert），不堆历史。
+CREATE TABLE IF NOT EXISTS member_profiles (
+  profile_id   TEXT PRIMARY KEY,
+  actor_id     TEXT NOT NULL,
+  -- 北京时间自然日 YYYY-MM-DD
+  profile_date TEXT NOT NULL,
+  -- 画像本体：说话风格、关注点、思维习惯、想要什么形式的产出
+  profile      TEXT NOT NULL DEFAULT '',
+  preferences  TEXT NOT NULL DEFAULT '[]',
+  -- AI 做得好的地方 / 导致来回拉扯的行为问题
+  ai_strengths TEXT NOT NULL DEFAULT '[]',
+  ai_issues    TEXT NOT NULL DEFAULT '[]',
+  -- 依据：用了哪些消息与会话（id 摘要），便于人复核画像从哪来
+  source       TEXT NOT NULL DEFAULT '[]',
+  message_count INTEGER NOT NULL DEFAULT 0,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  UNIQUE (actor_id, profile_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_member_profiles_actor
+  ON member_profiles (actor_id, profile_date);
+
+-- 每日分析的任务标记：跑过一次记一行（单行 upsert），当天不重复跑。
+-- 失败也记：模型服务坏了不该让调度器每 30 秒打一次。
+CREATE TABLE IF NOT EXISTS member_memory_jobs (
+  job_key       TEXT PRIMARY KEY,
+  last_run_date TEXT,
+  last_run_at   TEXT,
+  last_status   TEXT,
+  last_summary  TEXT,
+  updated_at    TEXT NOT NULL
+);

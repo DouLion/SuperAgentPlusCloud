@@ -12,12 +12,27 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { codedError } from '../db/json.mjs';
+import { recordMemberChatMessage } from '../db/member-memory.mjs';
 import { chatWithMemory } from './memory-assist.mjs';
 import { ROUTES as ALL_ROUTES } from '../http/server.mjs';
 import { resolveConfig } from '../config.mjs';
 
 /** 正在跑的会话：sessionId -> { cancelled: boolean }。同一会话串行，不打架。 */
 const active = new Map();
+
+/**
+ * 把一条消息集中入库（成员画像的数据源）。
+ *
+ * 为什么单独包一层：会话文件是对话的权威记录，库只是「给分析用的一份副本」，
+ * 副本写不进去时绝不能挡住对话本身——失败打一行日志就够。
+ */
+function recordChatMessage(db, payload) {
+  try {
+    recordMemberChatMessage(db, payload);
+  } catch (error) {
+    console.error(`成员对话记录落库失败：${error.message}`);
+  }
+}
 
 export function scopeKeyOf(projectId) {
   const id = String(projectId ?? '').trim();
@@ -233,15 +248,28 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
   const pageContext = input.page_context && typeof input.page_context === 'object'
     ? input.page_context
     : null;
+  // 先定好 message_id 与时间戳：入库要与文件里那条完全对上（同一 id 才能对账、去重）
+  const userMessageId = newId('amsg');
+  const userCreatedAt = nowIso();
   appendJsonl(dir, 'messages.jsonl', {
-    message_id: newId('amsg'),
+    message_id: userMessageId,
     role: 'user',
     content,
     payload: {
       ...(attached.length ? { attachments: attached.map((one) => one?.name || '附件') } : {}),
       ...(pageContext ? { page_context: pageContext } : {}),
     },
-    created_at: nowIso(),
+    created_at: userCreatedAt,
+  });
+  // 成员原话原样入库（供每日画像分析）；思考过程、附件清单都不落库
+  recordChatMessage(db, {
+    messageId: userMessageId,
+    actorId: meta.actor_id,
+    sessionId: String(id),
+    scopeKey: meta.scope_key,
+    role: 'user',
+    content,
+    createdAt: userCreatedAt,
   });
 
   const runId = newId('run');
@@ -302,8 +330,11 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
         outcome.status = 'cancelled';
         outcome.answer = '（已停止）';
       } else {
+        // 只记最终回答：思考过程、工具步骤、中间态都在 payload 里，一律不入库
+        const answerMessageId = newId('amsg');
+        const answerCreatedAt = nowIso();
         appendJsonl(dir, 'messages.jsonl', {
-          message_id: newId('amsg'),
+          message_id: answerMessageId,
           role: 'assistant',
           content: result.answer,
           payload: {
@@ -313,7 +344,16 @@ export function startSessionMessage(db, id, input = {}, options = {}) {
             tool_steps: result.tool_steps || [],
             tool_notes: result.tool_notes || [],
           },
-          created_at: nowIso(),
+          created_at: answerCreatedAt,
+        });
+        recordChatMessage(db, {
+          messageId: answerMessageId,
+          actorId: meta.actor_id,
+          sessionId: String(id),
+          scopeKey: meta.scope_key,
+          role: 'assistant',
+          content: String(result.answer ?? ''),
+          createdAt: answerCreatedAt,
         });
         meta.status = 'idle';
         meta.error = null;

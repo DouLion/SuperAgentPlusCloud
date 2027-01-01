@@ -373,6 +373,47 @@ export function memoryAgentSystemPrompt(context = {}) {
   ].filter(Boolean).join('\n');
 }
 
+/**
+ * 成员画像分析：系统提示词。
+ *
+ * 每天 04:00 跑一次，读一个人过去 24 小时与助手的真实对话，产出「这个人怎么想、想要什么形式的产出」
+ * 与「助手哪些行为导致了来回拉扯」。目的是让助手更贴合这位成员，不是评价这个人。
+ */
+export function memberProfileSystemPrompt() {
+  return [
+    '你是 SuperAgentPlus 的助手行为分析员：读一位成员与 AI 助手的真实对话记录，总结「这个人怎么想、想要什么」',
+    '以及「助手哪些行为导致来回拉扯」。这些结论会被注入助手下一轮的上下文，所以必须具体、可执行。',
+    '严格要求：',
+    '1. 只依据给出的对话记录判断；记录里没有的不要推测，也不要给这个人贴性格标签（如「内向」「固执」）。',
+    '2. 要点要具体可执行，例如「要结论先行、先给数据再讲道理」「不喜欢被反问，直接给方案」；',
+    '   禁止写「沟通顺畅」「工作认真」这类空话。',
+    '3. ai_issues 只写会导致来回拉扯的具体行为：反复澄清同一件事、答非所问、重复询问已经说过的信息、',
+    '   输出格式不符、没查就下结论等；ai_strengths 写确实起了作用的做法。两边都不许编造记录里没有的例子。',
+    '4. 每条一句话、40 字以内；三个数组各不超过 8 条。',
+    '5. 只输出一个 JSON 对象，不要 Markdown、不要解释文字。字段：',
+    '   profile（字符串，3 句以内概括说话风格 / 关注点 / 思维习惯 / 想要的产出形式）、',
+    '   preferences（字符串数组）、ai_strengths（字符串数组）、ai_issues（字符串数组）。',
+  ].join('\n');
+}
+
+/** 成员画像分析：用户提示词（把过去 24 小时的对话按时间顺序摊开）。 */
+export function memberProfileUserPrompt({ actorId = '', profileDate = '', messages = [] } = {}) {
+  const lines = messages.map((one, index) => {
+    const who = one.role === 'assistant' ? '助手' : '成员';
+    return `[${index + 1}] ${who}（${one.created_at || ''}）：${one.content}`;
+  });
+  return [
+    `【成员】${actorId}`,
+    `【分析日期】${profileDate}（统计过去 24 小时）`,
+    `【对话条数】${messages.length}`,
+    '',
+    '【对话记录（按时间顺序，成员的话原样保留）】',
+    lines.length ? lines.join('\n') : '（没有对话记录）',
+    '',
+    '请按系统要求只输出 JSON：{profile, preferences, ai_strengths, ai_issues}。',
+  ].join('\n');
+}
+
 /** 带初步检索结果的本轮用户消息；模型觉得不够可以再调用工具。 */
 export function memoryAgentUserContent(question, items = []) {
   return [

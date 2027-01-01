@@ -1,13 +1,23 @@
 // AI 工具循环：模型可多轮发起 tool_calls → 执行 → 把结果回灌 → 直到给出最终回答。
 // 工具只读；执行器（tool-registry）负责白名单与项目隔离。
 
-import { codedError } from '../db/json.mjs';
 import { chatToolTurn } from './provider.mjs';
+import {
+  buildReflectionMessage,
+  classifyToolError,
+  createReflectionRecorder,
+  summarizeArgumentsForRecord,
+  toolCallKey,
+} from './tool-reflection.mjs';
 
 // 装软件、摸表结构这类活要很多轮：8 轮 / 16 次在一次 vLLM 安装里直接被打断过。
 const DEFAULT_MAX_ROUNDS = 40;
 const DEFAULT_MAX_CALLS = 100;
 const DEFAULT_RESULT_CHARS = 12000;
+// 连续失败多少次就收手（防止同一条死路反复重试）。
+const DEFAULT_MAX_RETRIES = 3;
+// 收尾兜底：模型连收尾回答都给不出来时，给用户一句能看懂的话，而不是让上层 502。
+const GIVE_UP_ANSWER = '（工具连续失败，已停止重试，这次没能拿到结果。请换个说法、换个工具，或稍后再试。）';
 
 function clipText(value, max) {
   const text = String(value);
@@ -86,8 +96,21 @@ export function summarizeToolResult(name, data) {
 
 /**
  * 跑工具循环。messages 会被原地追加 assistant / tool 消息。
- * executeTool(name, args) → Promise<{ ok: boolean, data?: any, error?: string }>
- * @returns {Promise<{ content: string, steps: Array<object> }>}
+ * executeTool(name, args) → Promise<{ ok: boolean, data?: any, error?: string, code?: string }>
+ *
+ * 自我改进（第一版）：工具失败时先给模型一段结构化反思（错在哪 / 为什么 / 怎么修）再让它重试；
+ * 完全相同的调用会被直接拦截，连续失败到上限就收尾，未恢复的失败沉淀成记录。
+ *
+ * @param {object} options
+ * @param {Function} [options.chatTurn] 可注入的「模型一轮」，返回 { message }；默认走 chatToolTurn
+ * @param {number} [options.maxRetries] 连续失败上限（默认 3）
+ * @param {Function} [options.recordReflection] 失败沉淀钩子（不传且没传 db 时进内存）
+ * @param {boolean} [options.recordRecovered] 是否把后来恢复成功的样本也记下来
+ * @param {object} [options.db] 传了就默认沉淀到 ai_suggestions
+ * @param {string} [options.projectId] 沉淀归属项目（默认平台侧系统项目）
+ * @param {string} [options.model] 沉淀记录里留的模型名
+ * @param {object} [options.reflectionContext] 并进每条沉淀记录的上下文，如 { session_id, user_id }
+ * @returns {Promise<{ content: string, steps: Array<object>, reflections?: Array<object> }>}
  */
 export async function runToolLoop({
   messages,
@@ -98,27 +121,91 @@ export async function runToolLoop({
   maxRounds = DEFAULT_MAX_ROUNDS,
   maxCalls = DEFAULT_MAX_CALLS,
   resultChars = DEFAULT_RESULT_CHARS,
+  chatTurn = chatToolTurn,
+  maxRetries = DEFAULT_MAX_RETRIES,
+  recordReflection,
+  recordRecovered = false,
+  db,
+  projectId,
+  model,
+  reflectionContext,
 }) {
   const steps = [];
+  const failures = [];
+  const record = createReflectionRecorder({
+    db,
+    projectId,
+    model,
+    recordReflection,
+    context: reflectionContext,
+  });
   let calls = 0;
+  let lastKey = '';
+  let consecutiveFailures = 0;
+
+  // 出口统一收口：把「没恢复的失败」沉淀掉（重复失败算一类，恢复了也算反复出现）。
+  const flushReflections = () => {
+    const repeated = new Map();
+    for (const failure of failures) {
+      const key = `${failure.name}|${failure.category}`;
+      repeated.set(key, (repeated.get(key) || 0) + 1);
+    }
+    const list = [];
+    for (const failure of failures) {
+      const sameKind = repeated.get(`${failure.name}|${failure.category}`) || 0;
+      let status = '';
+      if (!failure.recovered) status = 'unrecovered';
+      else if (recordRecovered || sameKind >= 2) status = 'recovered';
+      if (!status) continue;
+      list.push(record({
+        status,
+        tool: failure.name,
+        code: failure.code,
+        category: failure.category,
+        category_label: failure.label,
+        args_summary: summarizeArgumentsForRecord(failure.args),
+        error: clipText(failure.error, 300),
+        round: failure.round,
+        call_index: failure.call_index,
+        suggestion: failure.next_step,
+        source: 'tool_loop',
+      }));
+    }
+    failures.length = 0;
+    return list;
+  };
+
+  const finish = (result) => ({ ...result, reflections: flushReflections() });
+
+  // 收尾：最后再给模型一次「不带工具」的机会，逼它综合已有结果直接回答，而不是让上层拿到空回答。
+  const wrapUp = async (instruction, flag) => {
+    messages.push({ role: 'user', content: instruction });
+    try {
+      const final = await chatTurn({ messages, tools: [] });
+      const content = String(final?.message?.content ?? '').trim();
+      return finish({ content: content || GIVE_UP_ANSWER, steps, [flag]: true });
+    } catch {
+      return finish({ content: GIVE_UP_ANSWER, steps, [flag]: true });
+    }
+  };
 
   for (let round = 0; round < maxRounds; round += 1) {
-    if (isCancelled?.()) return { content: '', steps, cancelled: true };
-    const { message } = await chatToolTurn({ messages, tools });
-    const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+    if (isCancelled?.()) return finish({ content: '', steps, cancelled: true });
+    const { message } = await chatTurn({ messages, tools });
+    const toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
     if (toolCalls.length === 0) {
-      if (isCancelled?.()) return { content: '', steps, cancelled: true };
-      return { content: String(message.content ?? '').trim(), steps };
+      if (isCancelled?.()) return finish({ content: '', steps, cancelled: true });
+      return finish({ content: String(message?.content ?? '').trim(), steps });
     }
 
     messages.push({
       role: 'assistant',
-      content: message.content ?? '',
+      content: message?.content ?? '',
       tool_calls: toolCalls,
     });
 
     for (const call of toolCalls) {
-      if (isCancelled?.()) return { content: '', steps, cancelled: true };
+      if (isCancelled?.()) return finish({ content: '', steps, cancelled: true });
       const name = call.function?.name || '';
       const started = Date.now();
       let args = {};
@@ -133,18 +220,29 @@ export async function runToolLoop({
         parseError = `工具参数解析失败：${error.message}`;
       }
 
+      // 防呆：同一工具 + 同一参数（规范化 JSON）连续出现第二次就拦截，避免同一条死路反复走。
+      const key = toolCallKey(name, args);
+      const duplicate = key === lastKey;
+      lastKey = key;
+
       calls += 1;
       let result;
-      if (calls > maxCalls) {
-        result = { ok: false, error: `工具调用次数超过上限（${maxCalls}）` };
+      let code = '';
+      if (duplicate) {
+        code = 'AI_TOOL_DUPLICATE_CALL';
+        result = { ok: false, error: '重复相同调用已被拦截，请改变策略（换参数或换工具）', code };
+      } else if (calls > maxCalls) {
+        code = 'AI_TOOL_CALLS_EXCEEDED';
+        result = { ok: false, error: `工具调用次数超过上限（${maxCalls}）`, code };
       } else if (parseError) {
-        result = { ok: false, error: parseError };
+        code = 'AI_TOOL_ARGS_INVALID';
+        result = { ok: false, error: parseError, code };
       } else {
         try {
           result = await executeTool(name, args);
           if (!result || typeof result !== 'object') result = { ok: true, data: result };
         } catch (error) {
-          result = { ok: false, error: String(error?.message || error) };
+          result = { ok: false, error: String(error?.message || error), code: error?.code };
         }
       }
 
@@ -155,8 +253,51 @@ export async function runToolLoop({
         ok,
         duration_ms: Date.now() - started,
       };
-      if (ok) step.summary = summarizeToolResult(name, result.data);
-      else step.error = clipText(result.error || '工具调用失败', 400);
+      let reflection = '';
+      if (ok) {
+        step.summary = summarizeToolResult(name, result.data);
+        // 同一工具之前失败过、这次成功：标记「改对了」，沉淀里按恢复样本处理。
+        let recovered = false;
+        for (const failure of failures) {
+          if (failure.name === name && !failure.recovered) {
+            failure.recovered = true;
+            recovered = true;
+          }
+        }
+        if (recovered) step.recovered = true;
+        consecutiveFailures = 0;
+      } else {
+        const failureCode = result.code || code || 'AI_TOOL_FAILED';
+        const classification = classifyToolError({ code: failureCode, error: result.error });
+        consecutiveFailures += 1;
+        step.error = clipText(result.error || '工具调用失败', 400);
+        step.code = failureCode;
+        step.category = classification.label;
+        step.retry_hint = classification.next_step;
+        step.attempt = consecutiveFailures;
+        if (duplicate) step.blocked = 'duplicate_call';
+        failures.push({
+          name,
+          args,
+          code: failureCode,
+          category: classification.category,
+          label: classification.label,
+          next_step: classification.next_step,
+          error: result.error || '',
+          round,
+          call_index: calls,
+          recovered: false,
+        });
+        reflection = buildReflectionMessage({
+          tool: name,
+          code: failureCode,
+          error: result.error,
+          classification,
+          attempt: consecutiveFailures,
+          maxAttempts: maxRetries,
+          blocked: duplicate ? 'duplicate_call' : '',
+        });
+      }
       steps.push(step);
       try {
         onStep?.(step);
@@ -167,21 +308,23 @@ export async function runToolLoop({
       messages.push({
         role: 'tool',
         tool_call_id: call.id,
-        content: clipText(safeJson(ok ? result.data : { error: result.error || '工具调用失败' }), resultChars),
+        content: clipText(ok ? safeJson(result.data) : reflection, resultChars),
       });
+    }
+
+    // 连续失败到上限：停止重试，直接收尾（不让同一条死路把整轮对话拖到 502）。
+    if (consecutiveFailures >= maxRetries) {
+      return wrapUp(
+        `（工具连续失败 ${consecutiveFailures} 次且没有恢复，已停止重试。请依据已有结果给出收尾回答：`
+        + '说明哪一步失败、为什么失败、接下来建议怎么做；不要再调用工具。）',
+        'aborted',
+      );
     }
   }
 
-  // 工具轮数到上限：最后再给模型一次「不带工具」的收尾机会，逼它综合已有结果直接回答，
-  // 而不是把整轮对话以 502 结束（工具过程已经在 steps 里，界面仍能看到）。
-  messages.push({
-    role: 'user',
-    content: '（工具调用已达到上限。请立刻依据上面的工具结果给出最终回答，不要再调用工具；没有依据就如实说明没查到。）',
-  });
-  const final = await chatToolTurn({ messages, tools: [] });
-  const content = String(final.message?.content ?? '').trim();
-  if (!content) {
-    throw codedError('AI_TOOL_LOOP_EXCEEDED', `AI 调用工具超过 ${maxRounds} 轮仍未给出回答`, 502);
-  }
-  return { content, steps, exhausted: true };
+  // 工具轮数到上限：最后再给模型一次「不带工具」的收尾机会（工具过程已经在 steps 里，界面仍能看到）。
+  return wrapUp(
+    '（工具调用已达到上限。请立刻依据上面的工具结果给出最终回答，不要再调用工具；没有依据就如实说明没查到。）',
+    'exhausted',
+  );
 }

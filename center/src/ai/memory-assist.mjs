@@ -27,6 +27,7 @@ import { createToolRuntime, createPlatformToolRuntime } from './tool-registry.mj
 import { extractFiles } from './file-extract.mjs';
 import { describeDataEndpoints } from './data-query.mjs';
 import { behaviorContextBlock, resolveBehaviorFor } from '../db/behaviors.mjs';
+import { getLatestMemberProfile, memberProfileContextBlock } from '../db/member-memory.mjs';
 import { describeCurrentPage, listAllPages, pageContextBlock } from './page-features.mjs';
 
 const MAX_FILE_CHARS_TEXT = 60000;
@@ -1482,12 +1483,23 @@ const repositories = projectId
       // 页面清单读不到不影响主流程
     }
 
+    // 成员画像：系统每天 04:00 从他自己的对话里学到的偏好与思维习惯。
+    // 平台侧与项目侧都生效（按 actor 取，与 scope 无关）；没有画像就不加这个块。
+    let profileBlock = '';
+    try {
+      const actorId = String(options.actorId ?? '').trim();
+      profileBlock = actorId ? memberProfileContextBlock(getLatestMemberProfile(db, actorId)) : '';
+    } catch {
+      // 画像读不到不影响主流程
+    }
+
     const chatMessages = [
       {
         role: 'system',
         content: memoryAgentSystemPrompt({ scope, project, dataEndpoints, repositories }),
       },
       ...(behaviorBlock ? [{ role: 'system', content: behaviorBlock }] : []),
+      ...(profileBlock ? [{ role: 'system', content: profileBlock }] : []),
       ...(pageBlock ? [{ role: 'system', content: pageBlock }] : []),
       ...history.map((message) => ({ role: message.role, content: message.content })),
       {
@@ -1521,6 +1533,11 @@ const repositories = projectId
       executeTool: (name, args) => runtime.execute(name, args),
       onStep: options.onStep,
       isCancelled: options.isCancelled,
+      // 工具失败且未恢复时把结构化反思沉淀到 ai_suggestions（kind=tool_reflection），供汇总成改进项
+      db,
+      projectId: suggestionProjectId,
+      model,
+      reflectionContext: { scope },
     });
     if (loop.cancelled) {
       return {
